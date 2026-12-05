@@ -159,3 +159,27 @@ describe("prompts", () => {
     expect(run([MainMsg.cases.PromptButtonClicked.make({ allow: true })]).cmds).toEqual([]);
   });
 });
+
+describe("the find", () => {
+  const stop = MainMsg.cases.FindStopped.make({});
+
+  const told = LinkCmd.cases.SendToMain.make({
+    intent: ChromeIntent.cases.FindStopped.make({}),
+  });
+
+  test("stopping a search that is over leaves the model alone, so no effect reruns", () => {
+    const { model, cmds } = run([stop]);
+
+    expect(model.main).toBe(program.init.model.main);
+    expect(cmds).toEqual([told]);
+  });
+
+  test("stopping a live search clears the count, and still tells the page", () => {
+    const live = run([E.FindResultChanged.make({ result: { query: "a", active: 1, matches: 2 } })]);
+    const { model, cmds } = run([stop], live.model);
+
+    expect(model.main.findResult).toBe(null);
+    expect(model.main).not.toBe(live.model.main);
+    expect(cmds).toEqual([told]);
+  });
+});
