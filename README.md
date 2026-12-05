@@ -29,7 +29,7 @@ published on the Kvist website (address to follow).
 | [Keybindings](docs/guide/keybindings.md)     | Vim and standard keys, commands, modes, rebinding      |
 | [Configuration](docs/guide/configuration.md) | `config.toml`, first run, layout, downloads, bookmarks |
 | [Ad blocking](docs/guide/ad-blocking.md)     | Built-in ad and tracker blocking                       |
-| [Theming](docs/guide/theming.md)             | `config.css`, theme tokens, icons                      |
+| [Theming](docs/guide/theming.md)             | `config.css`, tokens, icons, window buttons, new tab   |
 | [Recipes](docs/guide/recipes.md)             | `modern`, `neobrutalism`, `tui`, and your own          |
 | [Colorschemes](docs/guide/colorschemes.md)   | Palettes in light and dark                             |
 | [User styles](docs/guide/user-styles.md)     | Per-site CSS, Stylus-style                             |

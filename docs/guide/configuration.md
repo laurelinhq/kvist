@@ -35,8 +35,8 @@ yet, so an upgrade never shows it.
 ## `config.toml`
 
 ```toml
-recipe = "tui" # the look and defaults to start from. See "Recipes" below.
-colorscheme = "rose-pine" # optional: the recipe's own when absent. See "Colorschemes".
+recipe = "tui" # the look and defaults to start from. See the Recipes page.
+colorscheme = "rose-pine" # optional: the recipe's own when absent. See the Colorschemes page.
 appearance = "dark" # optional: "dark", "light" or "system"; the recipe's own when absent
 homepage = "https://example.com"
 adblock = true # ad and tracker blocking

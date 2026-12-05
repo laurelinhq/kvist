@@ -4,6 +4,19 @@ description: "What Kvist is, who it is for, and what it can do."
 order: 1
 ---
 
+Kvist is a hackable, TUI-styled, vim-modal browser: Electron and Chromium
+underneath, Svelte 5 chrome on top, retheme it from a plain-text config file.
+
+It borrows two things from other projects: the
+[textfox](https://github.com/adriankarlen/textfox) look (minimal, no chrome
+chrome, theme from a config file) and a [Vimium](https://vimium.github.io/)-style
+interaction model (normal, insert, and command modes, keyboard-first
+navigation).
+
+> **Status:** early and incomplete. This is a personal hobby project. Expect
+> missing features, rough edges, and breaking changes to config format and
+> keybindings.
+
 ## Why Electron
 
 I wanted to build a hackable browser with a Chromium core. Electron is a
