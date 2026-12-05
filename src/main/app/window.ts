@@ -97,7 +97,7 @@ const rendererHtml = join(import.meta.dirname, "../renderer/index.html");
 const overlayHtml = join(import.meta.dirname, "../renderer/overlay.html");
 const palettePreload = join(import.meta.dirname, "../preload/palette.cjs");
 const paletteHtml = join(import.meta.dirname, "../renderer/palette.html");
-const iconPath = join(app.getAppPath(), "images/kvist-logo.png");
+const iconPath = join(app.getAppPath(), "images/icon.png");
 
 /** The echo area, as the imperative code that has not moved onto the store calls it. */
 const messages: Messenger = {

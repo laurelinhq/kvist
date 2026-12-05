@@ -52,11 +52,11 @@
   "build": {
     "appId": "dev.kvist.browser",
     "productName": "Kvist",
-    "icon": "images/kvist-logo.png",
+    "icon": "images/icon  .png",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "files": [
       "dist/**/*",
-      "images/kvist-logo.png"
+      "images/icon.png"
     ],
     "directories": {
       "output": "release"
