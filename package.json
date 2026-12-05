@@ -2,7 +2,7 @@
   "name": "kvist",
   "version": "0.0.0",
   "description": "A highly configurable TUI-styled browser built upon Chromium",
-  "homepage": "https://github.com/adriankarlen/kvist-browser",
+  "homepage": "https://github.com/laurelinhq/kvist",
   "license": "MIT",
   "author": {
     "name": "Adrian Malmodin",
@@ -10,7 +10,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/adriankarlen/kvist-browser.git"
+    "url": "git+https://github.com/laurelinhq/kvist.git"
   },
   "type": "module",
   "main": "dist/main/index.js",
