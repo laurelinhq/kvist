@@ -68,7 +68,12 @@ export function update(msg: Msg, model: Model): Next<Model, LayoutMsg, LinkCmd> 
     PromptChanged: ({ prompt }) => next({ ...model, prompt }),
     FindResultChanged: ({ result }) => next({ ...model, findResult: result }),
     WindowStateChanged: ({ window }) => next({ ...model, window }),
-    FindStopped: () => next({ ...model, findResult: null }, [send(I.FindStopped.make({}))]),
+    // A no-op keeps the slice as it was, so nothing downstream reruns. The
+    // intent still goes, or an emptied prompt would leave the page's find open.
+    FindStopped: () =>
+      next(model.findResult === null ? model : { ...model, findResult: null }, [
+        send(I.FindStopped.make({})),
+      ]),
     PromptButtonClicked: ({ allow }) =>
       model.prompt === null
         ? next(model)

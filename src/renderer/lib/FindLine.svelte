@@ -12,10 +12,15 @@
   // when the prompt reopens, so nothing would tell the input to clear itself.
   let query = $state("");
 
+  // Derived, so only entering find mode reruns the effect. Reading the mode
+  // directly reran it on every model change, and the dispatch below made that
+  // an endless loop.
+  const finding = $derived(vim.mode === "find");
+
   // Opening is driven by main switching mode, so focus follows the mode rather
   // than a click, as it does for the command line.
   $effect(() => {
-    if (vim.mode !== "find") return;
+    if (!finding) return;
     query = "";
     find.stop();
     input?.focus();
@@ -63,7 +68,7 @@
     onsubmit={submit}
   >
     <span class="kv-line__prompt"><Icon role="find" glyph="/" /></span>
-    {#if vim.mode === "find"}
+    {#if finding}
       <input
         class="kv-line__input"
         bind:this={input}
