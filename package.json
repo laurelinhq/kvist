@@ -25,24 +25,24 @@
     "icons": "node tools/icons/generate.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.4",
-    "@effect/sql-sqlite-node": "4.1.4",
-    "@ghostery/adblocker-electron": "^2.18.2",
-    "effect": "4.1.4",
-    "tldts-experimental": "^7.4.13"
+    "@effect/platform-node": "4.2.0",
+    "@effect/sql-sqlite-node": "4.2.0",
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "effect": "4.2.0",
+    "tldts-experimental": "^7.6.4"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.73.2",
-    "@effect/vitest": "4.1.4",
-    "@sveltejs/vite-plugin-svelte": "^7.3.0",
-    "@types/node": "^24.13.6",
-    "electron": "^44.9.1",
-    "electron-builder": "^26.15.3",
-    "lucide-static": "1.79.0",
-    "svelte": "^5.57.1",
+    "@effect/tsgo": "0.75.0",
+    "@effect/vitest": "4.2.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^24.19.4",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "lucide-static": "1.87.0",
+    "svelte": "^5.60.2",
     "typescript": "^7.0.2",
     "vite": "catalog:",
-    "vite-plugin-electron": "^1.1.2",
+    "vite-plugin-electron": "^1.2.0",
     "vite-plus": "catalog:"
   },
   "engines": {
