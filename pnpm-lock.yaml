@@ -28,7 +28,7 @@ importers:
         version: 4.1.4(effect@4.1.4)
       '@ghostery/adblocker-electron':
         specifier: ^2.18.2
-        version: 2.18.2(electron@44.4.3(supports-color@7.2.0))
+        version: 2.18.2(electron@44.9.1(supports-color@7.2.0))
       effect:
         specifier: 4.1.4
         version: 4.1.4
@@ -49,8 +49,8 @@ importers:
         specifier: ^24.13.6
         version: 24.13.6
       electron:
-        specifier: ^44.4.3
-        version: 44.4.3(supports-color@7.2.0)
+        specifier: ^44.9.1
+        version: 44.9.1(supports-color@7.2.0)
       electron-builder:
         specifier: ^26.15.3
         version: 26.15.3(electron-builder-squirrel-windows@26.15.3)(supports-color@7.2.0)
@@ -1356,8 +1356,8 @@ packages:
     resolution: {integrity: sha512-bO3y10YikuUwUuDUQRM4KfwNkKhnpVO7IPdbsrejwN9/AABJzzTQ4GeHwyzNSrVO+tEH3/Np255a3sVZpZDjvg==}
     engines: {node: '>=8.0.0'}
 
-  electron@44.4.3:
-    resolution: {integrity: sha512-LTpSFTB40qVCXIX5xMo+cgHI/Jjkbjw7VpB26PccEbroqOn72LBukeaDwPVo1fBYzSzs0c9iPuAucFCO7Tw81Q==}
+  electron@44.9.1:
+    resolution: {integrity: sha512-x/tECFFDa2OFNjMObFH0EGKWrCnFZPOR1wP2iMIVt0STecGl8FmDXdaiaryY0kf8mtw9kSLP2yK8dfdaWkfDmw==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -2391,10 +2391,12 @@ packages:
   yuku-core@0.19.0:
     resolution: {integrity: sha512-kYK9e1XdfirNhkipzW0wmMcSWcVF/CWnuugodfVYRCUwvoBefweL9HzB96OiKEhsx78V5WbUxbJqlizMX869Qg==}
     engines: {node: '>=14.18.0'}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-parser@0.19.0:
     resolution: {integrity: sha512-XrBh9ZiQK5mJVRxZBAvD6LwRyAYrK3MFtH3+onyuxFL5hFD44EC3QOmIC1FjTj6H2MMwq46/NAI+NZxLZPZgxg==}
     engines: {node: '>=14.18.0'}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   zimmerframe@1.1.5:
     resolution: {integrity: sha512-msJxIvYDYcoNL+PJsu+7qmpDWsYmAxTY+2TNYXXF0hzBzBk0BMecOqDOG/EckUoKCuKwObfbugIl8QpqHDXeFA==}
@@ -2570,16 +2572,16 @@ snapshots:
     dependencies:
       '@ghostery/adblocker-extended-selectors': 2.18.2
 
-  '@ghostery/adblocker-electron-preload@2.18.2(electron@44.4.3(supports-color@7.2.0))':
+  '@ghostery/adblocker-electron-preload@2.18.2(electron@44.9.1(supports-color@7.2.0))':
     dependencies:
       '@ghostery/adblocker-content': 2.18.2
-      electron: 44.4.3(supports-color@7.2.0)
+      electron: 44.9.1(supports-color@7.2.0)
 
-  '@ghostery/adblocker-electron@2.18.2(electron@44.4.3(supports-color@7.2.0))':
+  '@ghostery/adblocker-electron@2.18.2(electron@44.9.1(supports-color@7.2.0))':
     dependencies:
       '@ghostery/adblocker': 2.18.2
-      '@ghostery/adblocker-electron-preload': 2.18.2(electron@44.4.3(supports-color@7.2.0))
-      electron: 44.4.3(supports-color@7.2.0)
+      '@ghostery/adblocker-electron-preload': 2.18.2(electron@44.9.1(supports-color@7.2.0))
+      electron: 44.9.1(supports-color@7.2.0)
       tldts-experimental: 7.4.13
 
   '@ghostery/adblocker-extended-selectors@2.18.2': {}
@@ -3494,7 +3496,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@44.4.3(supports-color@7.2.0):
+  electron@44.9.1(supports-color@7.2.0):
     dependencies:
       '@electron-internal/extract-zip': 1.0.5
       '@electron/get': 5.1.0(supports-color@7.2.0)
