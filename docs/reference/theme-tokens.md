@@ -4,9 +4,9 @@ description: "The three token tiers, the palette roles, and the metrics."
 order: 4
 ---
 
-Kvist's theme is three tiers of CSS custom properties. `src/shared/styles/tokens.css`
-declares every one with a default. A colorscheme sets the palette. A recipe and
-your `config.css` set metrics and parts.
+Kvist's theme is three tiers of CSS custom properties. Every token has a
+built-in default. A colorscheme sets the palette. A recipe and your
+`config.css` set metrics and parts.
 
 ## Tiers
 
@@ -96,23 +96,18 @@ Part tokens follow the element they style. Each group is declared together in
 | New tab          | `--kv-newtab-*`                   | Both new tab styles.                                                   |
 | Icons            | `--kv-icon-<role>`                | One picture per role, as a CSS image.                                  |
 
-The `--kv-icon-<role>` tokens are generated. See
-[Theme the chrome](../how-to/theme-the-chrome.md#swap-the-icons) and
-`src/shared/icons/roles.ts`.
+The `--kv-icon-<role>` tokens are generated from the icons Kvist ships. See
+[Theme the chrome](../how-to/theme-the-chrome.md#swap-the-icons).
 
-## Rules the tests enforce
+## Rules Kvist keeps
 
-`src/shared/styles/tokens.test.ts` fails on:
+- Components take colours from part tokens. They never hard-code a colour,
+  border, or shadow.
+- Every token is declared, and the layer order is fixed.
+- A recipe never sets `--kv-color-*` or `color-scheme`.
+- A colorscheme sets every role, in both schemes.
 
-- A colour literal in a component. Components read part tokens.
-- A literal border or shadow value. They use metrics.
-- An undeclared token.
-- A layer order that differs from the one above.
-- A recipe that sets `--kv-color-*` or `color-scheme`.
-- A colorscheme that misses a role.
-
-`light-dark()` stays native in the build. A polyfill for older targets ignores
-a `color-scheme` set in `config.css`, so the build target keeps it native.
+`light-dark()` stays native, so a `color-scheme` in `config.css` takes effect.
 
 ## Related
 

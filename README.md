@@ -23,12 +23,12 @@ The documentation lives in [`docs/`](docs/), split into tutorials, how-to
 guides, reference, and explanation. Start with
 [Get started](docs/tutorials/get-started.md).
 
-| Part                                             | What it covers                                        |
-| ------------------------------------------------ | ----------------------------------------------------- |
-| [Tutorials](docs/tutorials/get-started.md)       | Install, first run, and the first keys                |
-| [How-to guides](docs/how-to/configure-layout.md) | Layout, theming, keys, settings, recipes, downloads   |
-| [Reference](docs/reference/config-toml.md)       | `config.toml`, keys, commands, tokens, paths, scripts |
-| [Explanation](docs/explanation/architecture.md)  | Architecture, configuration, input modes, ad blocking |
+| Part                                             | What it covers                                      |
+| ------------------------------------------------ | --------------------------------------------------- |
+| [Tutorials](docs/tutorials/get-started.md)       | Install, first run, and the first keys              |
+| [How-to guides](docs/how-to/configure-layout.md) | Layout, theming, keys, settings, recipes, downloads |
+| [Reference](docs/reference/config-toml.md)       | `config.toml`, keys, commands, tokens, paths        |
+| [Explanation](docs/explanation/why-electron.md)  | Why Electron, configuration, recipes, ad blocking   |
 
 ## Install & run
 
@@ -42,10 +42,11 @@ pnpm check   # format + lint + typecheck
 pnpm test
 ```
 
-See [Scripts](docs/reference/scripts.md) for every script, and
-[Cut a release](docs/how-to/release.md) for releasing. For the deeper
-architectural notes, read [`AGENTS.md`](./AGENTS.md) and
-[`docs/explanation/architecture.md`](docs/explanation/architecture.md).
+See [Scripts](internal/scripts.md) for every script, and
+[Cut a release](internal/release.md) for releasing. For the deeper architectural
+notes, read [`AGENTS.md`](./AGENTS.md) and
+[`internal/architecture.md`](internal/architecture.md). Contributor docs live
+in [`internal/`](internal/README.md).
 
 When you change behaviour, update the matching page in `docs/`.
 

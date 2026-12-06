@@ -73,9 +73,7 @@ goes in
 }
 ```
 
-Copy a built-in from
-[`src/main/colorschemes/`](../../src/main/colorschemes/) to start. The full role
-list is in each file.
+Copy the role list above to start. It covers every role, in both schemes.
 
 A user colorscheme with the same name as a built-in one replaces it. Editing
 the one in use restyles the chrome live. An open `kvist://newtab` keeps its

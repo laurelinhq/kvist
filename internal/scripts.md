@@ -1,8 +1,4 @@
----
-title: "Scripts"
-description: "The pnpm scripts, the toolchain behind them, and the contributor rules."
-order: 6
----
+# Scripts
 
 The toolchain is [Vite+](https://npmjs.com/package/vite-plus). `vp` is the entry
 point behind every script. The `pnpm` scripts in `package.json` map to `vp`
@@ -84,7 +80,7 @@ events. Check with a frame counter before concluding that a handler is broken.
 
 ## See also
 
-- [Cut a release](../how-to/release.md).
-- [Architecture](../explanation/architecture.md): the rules the code follows.
-- [`AGENTS.md`](../../AGENTS.md): the full contributor notes, including the
+- [Cut a release](release.md).
+- [Architecture](architecture.md): the rules the code follows.
+- [`AGENTS.md`](../AGENTS.md): the full contributor notes, including the
   styling rules and known traps.

@@ -116,8 +116,8 @@ Kvist hides the character and paints the `--kv-icon-<role>` picture as a mask
 in the current text colour.
 
 The shipped pictures are [Lucide](https://lucide.dev) icons under the ISC
-licence. The role names are in
-[`src/shared/icons/roles.ts`](../../src/shared/icons/roles.ts).
+licence. Each role is named after the control it belongs to, such as `close`,
+`reload`, or `search`.
 
 ## Show window buttons
 

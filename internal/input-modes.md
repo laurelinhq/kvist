@@ -1,11 +1,7 @@
----
-title: "Input modes"
-description: "Why the keyboard has modes, and where a key is decided."
-order: 4
----
+# Input modes
 
-A browser shares the keyboard with web pages, text fields, and the chrome. Something
-must decide who owns each key. Kvist does it with modes.
+A browser shares the keyboard with web pages, text fields, and the chrome.
+Something must decide who owns each key. Kvist does it with modes.
 
 ## The two engines
 

@@ -13,7 +13,10 @@ Node version is pinned in `.node-version`; `pnpm` is the package manager.
 User docs live in `docs/`, split the way the Divio system splits them:
 `tutorials/`, `how-to/`, `reference/`, and `explanation/`. Every page carries
 `title`, `description` and `order` frontmatter, and the kvist website renders
-them. When you change behaviour, config, keys or theming, update the matching
+them. They are for users, not contributors: no release steps, tooling, tests,
+or source layout. Contributor docs live in `internal/`.
+
+When you change behaviour, config, keys or theming, update the matching
 page in the same change. Put a task in `how-to/`, an exact value in
 `reference/`, and a reason in `explanation/`; keep `README.md` short and
 link to the docs.
@@ -36,8 +39,7 @@ when the two drift.
 
 ## Architecture
 
-**Read [`docs/explanation/architecture.md`](docs/explanation/architecture.md)
-first.** It is the
+**Read [`internal/architecture.md`](internal/architecture.md) first.** It is the
 rulebook: Effect services and layers, an Elm-style loop (Model, Msg, pure
 `update`, Cmds, view) in every process, scopes for lifetimes, and Schema at
 every boundary.
@@ -73,7 +75,7 @@ Where things are, with the _why_ living next to the code it constrains.
   omnibox) is `features/layout/layout.program.ts`.
 - **IPC is Effect RPC over a `MessagePort` per surface**, full snapshots
   main → renderer and `dispatch(intent)` back. The port is the capability:
-  see [IPC](docs/explanation/architecture.md#ipc).
+  see [IPC](internal/architecture.md#ipc).
 - **The mode machine lives in main** (`features/vim`). `before-input-event`
   is synchronous and per-webContents, so keys are intercepted on both the
   page and the chrome, and `resolveKey` answers "consumed?" on the same tick.
@@ -90,7 +92,7 @@ Where things are, with the _why_ living next to the code it constrains.
 
 ## Resource lifetimes
 
-See [Lifetimes](docs/explanation/architecture.md#lifetimes). Everything with a lifetime
+See [Lifetimes](internal/architecture.md#lifetimes). Everything with a lifetime
 past its call is acquired in a `Scope`, and scopes nest app → window → tab.
 
 Nothing may cancel a quit. `will-quit` is cancellable, and Electron drops an

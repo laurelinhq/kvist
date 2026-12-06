@@ -1,8 +1,4 @@
----
-title: "Architecture"
-description: "The rules Kvist code follows: loops, services, scopes, IPC, and layers."
-order: 1
----
+# Architecture
 
 This is the rulebook. If code does not fit one of these shapes, either the
 shape is wrong or this page needs a deliberate change. Do not add a third way.
@@ -238,7 +234,7 @@ validation utility.
   recorder fakes for Electron services, and `TestClock` for debounce and
   throttle. Use `@effect/vitest` `it.effect` and `layer(...)`.
 - End to end: CDP plus the main-process inspector, as
-  [Scripts](../reference/scripts.md#local-ui-testing) describes.
+  [Scripts](scripts.md#local-ui-testing) describes.
 - No module mocking. Layers make it unnecessary.
 
 ## Effect code style

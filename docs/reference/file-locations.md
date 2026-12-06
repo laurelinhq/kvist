@@ -77,20 +77,3 @@ top.
 The new tab page reads `config.json` for its links and clock timezone. The
 settings page talks to main over the scheme's own handler; only requests from
 the `kvist://settings` frame are accepted.
-
-## Repository paths
-
-These are for working on Kvist, not for using it:
-
-| Path            | What it holds                                       |
-| --------------- | --------------------------------------------------- |
-| `src/main/`     | Electron main process and the main loop.            |
-| `src/preload/`  | The five preloads.                                  |
-| `src/renderer/` | The Svelte chrome.                                  |
-| `src/overlay/`  | The completion list's own view.                     |
-| `src/palette/`  | The command palette's own view.                     |
-| `src/setup/`    | The setup wizard's own view.                        |
-| `src/shared/`   | The TEA kernel, schemas, RPC groups, icons, styles. |
-| `public/`       | Static local pages: newtab, error, settings.        |
-| `dist/`         | Build output.                                       |
-| `release/`      | Packaged apps and installers.                       |

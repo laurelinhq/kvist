@@ -144,10 +144,3 @@ because a command line cannot leave you in the mode they need:
 - `prompt.allow` and `prompt.deny`
 
 The dotted name still runs if you type it.
-
-## Sources
-
-The registry is `src/main/commands.ts`. It is the single list of commands,
-their descriptions, and their default keys. Tests compare the compiled default
-keys for each preset as a set, so the registry and its tests cannot drift
-apart.

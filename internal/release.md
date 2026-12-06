@@ -1,8 +1,4 @@
----
-title: "Cut a release"
-description: "Build installers, publish a draft, and keep the workflow locks current."
-order: 12
----
+# Cut a release
 
 Releases build in CI from a version bump on `main`.
 
@@ -67,5 +63,4 @@ vp run build
 vp run test
 ```
 
-Run the same three locally. See [Scripts](../reference/scripts.md) for what
-each one does.
+Run the same three locally. See [Scripts](scripts.md) for what each one does.
