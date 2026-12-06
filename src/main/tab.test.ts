@@ -66,8 +66,12 @@ function createHost() {
 
       return ++state.requestId;
     },
-    stopFindInPage: () => void calls.stopFind++,
-    focus: () => void calls.focus++,
+    stopFindInPage: () => {
+      calls.stopFind++;
+    },
+    focus: () => {
+      calls.focus++;
+    },
     isFocused: () => true,
     sendInputEvent: () => {},
     cut: () => {},
@@ -75,9 +79,13 @@ function createHost() {
     paste: () => {},
     selectAll: () => {},
     inspectElement: () => {},
-    close: () => void calls.close++,
+    close: () => {
+      calls.close++;
+    },
     isDestroyed: () => false,
-    forcefullyCrashRenderer: () => void calls.crash++,
+    forcefullyCrashRenderer: () => {
+      calls.crash++;
+    },
     setWindowOpenHandler: (handler: (details: { url: string; disposition: string }) => unknown) => {
       openHandler = handler;
     },
@@ -117,6 +125,7 @@ function createHost() {
 
   return {
     host,
+    webContents,
     loaded,
     sent,
     finds,
@@ -479,7 +488,7 @@ test("a closed tab does not reach through the view for its page", () => {
   expect(tab.snapshot()).toMatchObject({ canGoBack: false, canGoForward: false });
   expect(tab.committed).toBe(false);
   expect(tab.isFocused()).toBe(false);
-  void tab.contents;
+  expect(tab.contents).toBe(host.webContents);
   // Reaching through a view for a destroyed webContents hangs the process, so
   // the reference taken at construction is the only one there ever is.
   expect(host.state.webContentsReads).toBe(before);

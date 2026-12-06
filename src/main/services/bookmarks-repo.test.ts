@@ -275,7 +275,7 @@ describe("changes", () => {
           const repo = yield* BookmarksRepo;
 
           yield* repo.changes.pipe(
-            Stream.runForEach(() => Effect.sync(() => void seen++)),
+            Stream.runForEach(() => Effect.sync(() => seen++)),
             Effect.forkScoped,
           );
           yield* Effect.yieldNow;
