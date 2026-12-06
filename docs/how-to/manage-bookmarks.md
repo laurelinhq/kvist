@@ -6,18 +6,16 @@ order: 10
 
 ## Bookmark a page
 
-Press `B`. Kvist bookmarks the page with its title and URL.
+Press `Mod+D`. Kvist bookmarks the page with its title and URL.
 
-Press `B` again on a page that is already bookmarked. Kvist removes every
+Press `Mod+D` again on a page that is already bookmarked. Kvist removes every
 bookmark that page has.
-
-In standard mode the key is `Mod+D`.
 
 ## Open the bookmarks panel
 
-Press `gb` in vim mode, or `Mod+Shift+O` in standard mode, or run
-`:bookmarks`. The panel lists the newest bookmark first, and the keyboard
-starts in its filter. Type to narrow the list by title or URL.
+Press `Mod+Shift+O`, or run `:bookmarks`. The panel lists the newest bookmark
+first, and the keyboard starts in its filter. Type to narrow the list by title
+or URL.
 
 | Key                   | Action                         |
 | --------------------- | ------------------------------ |
@@ -51,5 +49,4 @@ visible = false
 ```
 
 The panel shows only while it is open, so this changes little. The panel still
-opens with `gb`. `gb` is a key, not a command-line call, so it works while the
-element is hidden.
+opens with `Mod+Shift+O` or `:bookmarks`.

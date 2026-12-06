@@ -42,11 +42,11 @@ Kvist opens a window, then shows the setup wizard over the first page.
 
 The wizard asks six questions, then shows a Ready step:
 
-1. **Pick a look.** A recipe sets the shape and style. `tui` is the classic
-   Kvist look. `modern` uses the shortcuts of a usual browser.
+1. **Pick a look.** A recipe sets the shape and style. `modern` uses the
+   shortcuts of a usual browser. `tui` is the classic terminal look.
 2. **Colours.** Pick a colorscheme and light, dark, or system appearance.
-3. **How do you drive it?** Pick `Vim` for modal keys, or `Standard` for the
-   shortcuts every other browser uses.
+3. **How do you drive it?** Pick `Standard` for the shortcuts every other
+   browser uses, or `Vim` for modal keys.
 4. **Where does the URL bar go?** Top, bottom, or a command palette that
    floats over the page.
 5. **Tabs and spacing.** Pick the edge for tabs, and compact, normal, or
@@ -61,51 +61,52 @@ of a usual browser. Neither replaces a file that already exists.
 
 ## Step 4: Move around
 
-These are the default keys of the vim mode. If you chose Standard in Step 3,
-or pressed Skip, they do nothing. Run `:setup` and pick Vim, or set
-`[input] mode = "vim"` in `config.toml`.
+These are the standard keys. `Mod` is Cmd on macOS and Ctrl elsewhere.
 
-| Key    | Action                     |
-| ------ | -------------------------- |
-| `t`    | Open a new tab             |
-| `o`    | Type in the URL bar        |
-| `j`    | Scroll down                |
-| `k`    | Scroll up                  |
-| `gt`   | Go to the next tab         |
-| `gT`   | Go to the previous tab     |
-| `x`    | Close the active tab       |
-| `X`    | Reopen the last closed tab |
-| `:`    | Open the command line      |
-| `f`    | Label links on the page    |
-| `/`    | Find text on the page      |
-| `i`    | Type into the page         |
-| Escape | Return to normal mode      |
+| Key                         | Action                     |
+| --------------------------- | -------------------------- |
+| `Mod+T`                     | Open a new tab             |
+| `Mod+L`                     | Type in the URL bar        |
+| `Mod+W`                     | Close the active tab       |
+| `Mod+Shift+T`               | Reopen the last closed tab |
+| `Ctrl+Tab`                  | Go to the next tab         |
+| `Ctrl+Shift+Tab`            | Go to the previous tab     |
+| `Mod+[` / `Mod+]`           | Back / forward             |
+| `Mod+F`                     | Find text on the page      |
+| `Mod+G` / `Mod+Shift+G`     | Next / previous match      |
+| `Mod+D`                     | Bookmark the page          |
+| `Mod+Shift+O`               | Open the bookmarks panel   |
+| `Mod+Shift+P`               | Open the command line      |
+| `Mod+=` / `Mod+-` / `Mod+0` | Zoom in / out / reset      |
 
-Type a URL or a search in the URL bar and press Enter. To run a command, type
-`:` and then the command name, for example `:tabnew` or `:bookmarks`.
+Type a URL or a search in the URL bar and press Enter. To run a command, press
+`Mod+Shift+P` and type its name, for example `tabnew` or `bookmarks`.
 
-Press `f` and type the label shown on a link to follow it. Labels appear on
-every link, button and field on screen. Scroll first if the link is not
-visible yet.
+Press `Mod+D` to bookmark a page. Press `Mod+Shift+O` to open the bookmarks
+panel, then type to filter it.
+
+Vim mode adds link hints and single-key scrolling. If you picked Vim in Step 3,
+see [Keybindings](../reference/keybindings.md#vim-mode) for its keys.
 
 ## Step 5: Change the look live
 
-Commands change the look without a restart:
+Commands change the look without a restart. Open the command line with
+`Mod+Shift+P`, then run:
 
 ```text
-:recipe neobrutalism
-:colorscheme violet
-:appearance light
+recipe neobrutalism
+colorscheme violet
+appearance light
 ```
 
-Run `:recipe` with no argument to see the current recipe. The same works for
-`:colorscheme` and `:appearance`. Each command writes its own line in
+Run `recipe` with no argument to see the current recipe. The same works for
+`colorscheme` and `appearance`. Each command writes its own line in
 `config.toml` and leaves the rest of the file alone.
 
-For everything else, open the settings page:
+For everything else, run `settings` from the command line:
 
 ```text
-:settings
+settings
 ```
 
 Change the layout, the theme tokens, or a setup choice. The chrome previews

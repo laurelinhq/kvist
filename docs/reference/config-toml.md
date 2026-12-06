@@ -56,25 +56,25 @@ reports the old key as a problem.
 
 ## `[input]`
 
-| Key    | Type   | Default | Notes                                         |
-| ------ | ------ | ------- | --------------------------------------------- |
-| `mode` | string | `"vim"` | A key preset: `vim`, `standard`, or your own. |
+| Key    | Type   | Default             | Notes                                         |
+| ------ | ------ | ------------------- | --------------------------------------------- |
+| `mode` | string | the recipe's preset | A key preset: `vim`, `standard`, or your own. |
 
 An unknown preset falls back to the recipe's, then `vim`. An unknown key in
 this table is reported.
 
 ## `[keys]`
 
-Bindings that go over the preset. Each sub-table is a key table: `normal`,
-`insert`, `hint`, `prompt`, or `chords`.
+Bindings that go over the preset. Each sub-table is a key table: `chords`,
+`normal`, `insert`, `hint`, or `prompt`.
 
 ```toml
+[keys.chords]
+"Mod+Shift+K" = "tab.close"
+
 [keys.normal]
 "J" = "tab.next"
 "x" = "" # unbinds x
-
-[keys.chords]
-"Mod+Shift+K" = "tab.close"
 ```
 
 An empty string unbinds the key. See [Rebind keys](../how-to/rebind-keys.md) for

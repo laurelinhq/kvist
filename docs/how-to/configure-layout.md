@@ -41,15 +41,15 @@ default order when it moves.
 
 ## What each element supports
 
-| Element      | Default region | Accepted regions      | Default order | `visible = false` means                           |
-| ------------ | -------------- | --------------------- | ------------- | ------------------------------------------------- |
-| `tabs`       | `top`          | any edge              | 0             | no tab strip                                      |
-| `omnibox`    | `top`          | top, bottom, floating | 1             | shown only while you use it (`o`)                 |
-| `bookmarks`  | `bottom`       | any edge              | 2             | nothing: the panel shows only while open (`gb`)   |
-| `downloads`  | `bottom`       | any edge              | 3             | no popup while downloading; `:downloads` shows it |
-| `status`     | `bottom`       | any edge              | 4             | command line, prompts and errors only             |
-| `find`       | `bottom`       | any edge              | 5             | shown while you type; `n` and `N` still work      |
-| `completion` | `overlay`      | overlay only          | 6             | no completion lists                               |
+| Element      | Default region | Accepted regions      | Default order | `visible = false` means                                    |
+| ------------ | -------------- | --------------------- | ------------- | ---------------------------------------------------------- |
+| `tabs`       | `top`          | any edge              | 0             | no tab strip                                               |
+| `omnibox`    | `top`          | top, bottom, floating | 1             | shown only while you use it (`Mod+L`)                      |
+| `bookmarks`  | `bottom`       | any edge              | 2             | nothing: the panel shows only while open (`Mod+Shift+O`)   |
+| `downloads`  | `bottom`       | any edge              | 3             | no popup while downloading; `:downloads` shows it          |
+| `status`     | `bottom`       | any edge              | 4             | command line, prompts and errors only                      |
+| `find`       | `bottom`       | any edge              | 5             | shown while you type; `Mod+G` and `Mod+Shift+G` still work |
+| `completion` | `overlay`      | overlay only          | 6             | no completion lists                                        |
 
 A region the element does not accept is rejected with a message, and the
 recipe's region or the default applies. For example, the URL bar cannot go left
@@ -65,10 +65,10 @@ match the panels. See [Theme tokens](../reference/theme-tokens.md).
 
 Some elements hide themselves but still open when needed:
 
-- The **omnibox** appears when you press `o`, or `Mod+L` in standard mode.
+- The **omnibox** appears when you press `Mod+L`.
 - The **status** row still shows prompts and errors while hidden. It drops
   ordinary messages.
-- The **find** line appears when `/` opens it. Match highlighting stays off
+- The **find** line appears when `Mod+F` opens it. Match highlighting stays off
   when the element is hidden.
 - The **downloads** panel appears when you run `:downloads`, even while
   `visible = false`.
@@ -102,14 +102,13 @@ region = "floating"
 size = "80ch" # the palette's width
 ```
 
-There is no bar while the palette is closed. Press `o`, or `Mod+L` in standard
-mode, to open a box over the page with the current URL selected. Type a URL, a
-search, or part of an open tab's title, bookmark, or history entry, then press
-Enter.
+There is no bar while the palette is closed. Press `Mod+L` to open a box over
+the page with the current URL selected. Type a URL, a search, or part of an
+open tab's title, bookmark, or history entry, then press Enter.
 
-Press `:`, or `Mod+Shift+P` in standard mode, to open the same box with a
-colon. A leading colon turns it into the command line, with command completion.
-Escape, or a click outside the box, closes it.
+Press `Mod+Shift+P` to open the same box with a colon. A leading colon turns it
+into the command line, with command completion. Escape, or a click outside the
+box, closes it.
 
 While the palette is closed, a visible status row shows the mode and the URL.
 The palette has its own view above the page, so `[layout.completion] visible =

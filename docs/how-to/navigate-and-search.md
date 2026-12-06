@@ -6,7 +6,7 @@ order: 5
 
 ## Type in the URL bar
 
-Press `o` in vim mode, or `Mod+L` in standard mode. Then type and press Enter.
+Press `Mod+L`. Then type and press Enter.
 
 Kvist decides what the text means in this order:
 
@@ -56,39 +56,33 @@ does not send what you type to a search engine before you press Enter.
 
 ## Open a copied URL
 
-These are vim-mode keys:
+Run `:clipboard.yank` to copy the current page URL. Run `:clipboard.open` to
+open it in the active tab, or `:clipboard.openNewTab` to open it in a new tab.
+The clipboard is the system clipboard, so the URL is there for any other app.
 
-- `y` copies the current page URL.
-- `p` opens the copied URL in the active tab.
-- `P` opens the copied URL in a new tab.
-
-In standard mode, run `:clipboard.yank`, `:clipboard.open`, or
-`:clipboard.openNewTab`. The clipboard is the system clipboard, so `y` here and
-paste elsewhere work together.
+In vim mode, `y`, `p`, and `P` do the same.
 
 ## Zoom
 
 Zoom is remembered per origin:
 
-| Vim key         | Standard key     | Action         |
-| --------------- | ---------------- | -------------- |
-| `zi`            | `Mod+=`, `Mod++` | Zoom in        |
-| `zo`            | `Mod+-`          | Zoom out       |
-| `z0`            | `Mod+0`          | Reset the zoom |
-| `:zoom <level>` | `:zoom <level>`  | Set a level    |
+| Key              | Action         |
+| ---------------- | -------------- |
+| `Mod+=`, `Mod++` | Zoom in        |
+| `Mod+-`          | Zoom out       |
+| `Mod+0`          | Reset the zoom |
+| `:zoom <level>`  | Set a level    |
 
 A level of `0` is the original size. Each step of `1` is about 20%. Kvist
 clamps the level to the range Chromium accepts.
 
 ## Search the page
 
-Press `/` in vim mode, or `Mod+F` in standard mode, to find text on the page.
-Matches jump as you type. Enter keeps the matches and closes the line. Escape
-gives up.
+Press `Mod+F` to find text on the page. Matches jump as you type. Enter keeps
+the matches and closes the line. Escape gives up.
 
-Press `n` for the next match and `N` for the previous one, or `Mod+G` and
-`Mod+Shift+G` in standard mode. Escape in normal mode clears the highlighting.
-The search belongs to the tab, so switching tabs switches what is highlighted.
+Press `Mod+G` for the next match and `Mod+Shift+G` for the previous one. The
+search belongs to the tab, so switching tabs switches what is highlighted.
 
 ## Search from the new tab page
 
@@ -98,7 +92,6 @@ layout; see [Theme the chrome](theme-the-chrome.md#new-tab-page).
 
 ## Use the palette instead of a bar
 
-If the omnibox floats, there is no bar. Press `o`, or `Mod+L` in standard mode,
-to open the palette over the page. Press `:` or `Mod+Shift+P` for a command line
-with completion. See
+If the omnibox floats, there is no bar. Press `Mod+L` to open the palette over
+the page. Press `Mod+Shift+P` for a command line with completion. See
 [Configure the layout](configure-layout.md#use-the-command-palette).

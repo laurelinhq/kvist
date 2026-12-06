@@ -13,19 +13,19 @@ Map a key to a command line, written as you would type it after `:`. Aliases
 and arguments work.
 
 ```toml
+[keys.chords]
+"Mod+Shift+K" = "tab.close"
+"Mod+1" = "tab.select 1"
+
 [keys.normal]
 "J" = "tab.next"
 "K" = "tab.prev"
 "<C-d>" = "scroll.half-down"
 "x" = "" # removes x
-
-[keys.chords]
-"Mod+Shift+K" = "tab.close"
-"Mod+1" = "tab.select 1"
 ```
 
-The tables are `normal`, `insert`, `hint`, and `prompt` for vim's modes, plus
-`chords`.
+The tables are `chords`, plus `normal`, `insert`, `hint`, and `prompt` for
+vim's modes.
 
 A key in a mode table fires only in that mode. A chord works in any mode and
 wherever focus is, even while you type in the omnibox. Standard mode reads
@@ -83,16 +83,16 @@ it.
 
 ```toml
 format = 1 # required
-name = "Colemak"
-description = "Vim keys moved for Colemak."
-base = "vim"
+name = "My keys"
+description = "A few changes to the standard keys."
+base = "standard"
 
-[keys.normal]
-"n" = "scroll.down"
-"e" = "scroll.up"
-"j" = "find.next"
-"k" = "find.prev"
+[keys.chords]
+"Mod+Shift+K" = "tab.close"
 ```
+
+A preset that starts from `vim` can also set the modal tables. See
+[Keybindings](../reference/keybindings.md#preset-files) for an example.
 
 Preset names use lowercase letters, digits, and `-`. `[keys]` in
 `config.toml` still goes on top of the preset. A name Kvist does not know falls
