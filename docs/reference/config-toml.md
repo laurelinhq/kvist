@@ -1,0 +1,168 @@
+---
+title: "config.toml"
+description: "Every key, its type, its default, and how an invalid value is handled."
+order: 1
+---
+
+`config.toml` sets behaviour, layout, and keys. It lives in
+`~/.config/kvist/config.toml`, or `$XDG_CONFIG_HOME/kvist/config.toml`.
+
+Kvist reloads the file when you save it. An invalid value falls back to the
+value below it in the config stack, and the problem appears in the status row.
+A file that does not parse at all keeps the last config that parsed, so you can
+fix a mistake without losing your layout.
+
+## Top-level keys
+
+| Key           | Type                            | Default            | Notes                                                                    |
+| ------------- | ------------------------------- | ------------------ | ------------------------------------------------------------------------ |
+| `recipe`      | string                          | `"tui"`            | A look and its defaults. An unknown name falls back to `tui`.            |
+| `colorscheme` | string                          | the recipe's pick  | A palette. An unknown name falls back to the recipe's, then `rose-pine`. |
+| `appearance`  | `"dark"`, `"light"`, `"system"` | the recipe's pick  | Light or dark chrome. `system` follows the OS.                           |
+| `homepage`    | string                          | `"kvist://newtab"` | What a new tab opens.                                                    |
+| `search`      | string with `{q}`               | DuckDuckGo         | Where non-URL text in the URL bar goes.                                  |
+| `adblock`     | boolean                         | `true`             | Network and cosmetic filtering.                                          |
+
+Names for recipes, colorschemes, and presets use lowercase letters, digits, and
+`-`.
+
+`search` must contain `{q}`, the place for the encoded query. A template
+without it is rejected; the old value stays.
+
+```toml
+recipe = "modern"
+colorscheme = "violet"
+appearance = "system"
+homepage = "https://example.com"
+search = "https://www.google.com/search?q={q}"
+adblock = true
+```
+
+## `[tabs]`
+
+| Key          | Type    | Default | Notes                                              |
+| ------------ | ------- | ------- | -------------------------------------------------- |
+| `focus-page` | boolean | `true`  | Hands the keyboard to the page after a tab action. |
+
+Vim keys reach main only from a focused webContents. With `focus-page = false`,
+a tab switch leaves the keyboard on the chrome.
+
+`tabs.orientation` is removed. Use `[layout.tabs] region` instead. Kvist
+reports the old key as a problem.
+
+## `[input]`
+
+| Key    | Type   | Default | Notes                                         |
+| ------ | ------ | ------- | --------------------------------------------- |
+| `mode` | string | `"vim"` | A key preset: `vim`, `standard`, or your own. |
+
+An unknown preset falls back to the recipe's, then `vim`. An unknown key in
+this table is reported.
+
+## `[keys]`
+
+Bindings that go over the preset. Each sub-table is a key table: `normal`,
+`insert`, `hint`, `prompt`, or `chords`.
+
+```toml
+[keys.normal]
+"J" = "tab.next"
+"x" = "" # unbinds x
+
+[keys.chords]
+"Mod+Shift+K" = "tab.close"
+```
+
+An empty string unbinds the key. See [Rebind keys](../how-to/rebind-keys.md) for
+notation and [Keybindings](keybindings.md) for the defaults.
+
+## `[layout.<element>]`
+
+One table per element: `tabs`, `omnibox`, `bookmarks`, `downloads`, `status`,
+`find`, and `completion`.
+
+| Key        | Type    | Default            | Notes                                                       |
+| ---------- | ------- | ------------------ | ----------------------------------------------------------- |
+| `region`   | string  | depends on element | `top`, `bottom`, `left`, `right`, `floating`, or `overlay`. |
+| `order`    | integer | depends on element | Sorts elements inside one region.                           |
+| `size`     | length  | the theme's        | `px`, `ch`, `em`, `rem`, `%`, `vw`, or `vh`.                |
+| `visible`  | boolean | `true`             | What `false` does depends on the element.                   |
+| `autohide` | boolean | `false`            | Tabs only.                                                  |
+
+Not every element accepts every region. `completion` accepts only `overlay`.
+`omnibox` accepts `top`, `bottom`, and `floating`. The others accept any edge.
+A region or `autohide` that the element does not support is rejected and the
+previous value stays.
+
+```toml
+[layout.tabs]
+region = "left"
+size = "30ch"
+
+[layout.omnibox]
+region = "floating"
+size = "80ch"
+```
+
+See [Configure the layout](../how-to/configure-layout.md) for defaults and
+behaviour.
+
+## `[downloads]`
+
+| Key   | Type   | Default                | Notes                                       |
+| ----- | ------ | ---------------------- | ------------------------------------------- |
+| `dir` | string | XDG download directory | A leading `~` or `~/` expands to your home. |
+
+```toml
+[downloads]
+dir = "~/downloads"
+```
+
+See [Manage downloads](../how-to/manage-downloads.md) for the fallback order.
+
+## `[newtab]`
+
+| Key        | Type            | Default          | Notes                            |
+| ---------- | --------------- | ---------------- | -------------------------------- |
+| `timezone` | string          | your system zone | An IANA name or `UTC±n`.         |
+| `links`    | array of tables | GitHub, YouTube  | Quick links on `kvist://newtab`. |
+
+Each link has `name` and `url`:
+
+```toml
+[newtab]
+timezone = "Europe/Stockholm"
+
+[[newtab.links]]
+name = "github"
+url = "https://github.com"
+
+[[newtab.links]]
+name = "youtube"
+url = "https://youtube.com"
+```
+
+The link list is all-or-nothing. One entry without a `name` or `url` keeps the
+whole default list. Setting links replaces the default list; it does not add to
+it.
+
+An invalid timezone falls back to the system zone and is reported.
+
+## Validation rules
+
+Kvist reports these problems in the status row:
+
+- A value of the wrong type.
+- A missing `{q}` in `search`.
+- An unknown region, or a region the element does not support.
+- An `autohide` on an element other than tabs.
+- A size without a supported unit.
+- An invalid timezone.
+- A malformed link entry.
+- An unknown key inside `[input]` or a `[layout.<element>]` table.
+- A removed key, such as `tabs.orientation`.
+- A key notation or command that Kvist cannot parse. See
+  [Rebind keys](../how-to/rebind-keys.md#read-the-conflicts).
+
+Unknown top-level keys are ignored. A file that does not parse keeps the last
+config, and the parse error is reported.

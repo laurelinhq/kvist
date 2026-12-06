@@ -1,0 +1,148 @@
+---
+title: "Get started"
+description: "Install Kvist, finish the setup wizard, and use the first keys."
+order: 1
+---
+
+This page takes you from a fresh checkout to a browser you can use. It is a
+single path. Each step builds on the one before it.
+
+## Before you start
+
+You need:
+
+- Node 24.11.0 or later.
+- pnpm.
+- A desktop session. Kvist opens a real window.
+
+There are no published releases yet, so you build Kvist from source.
+
+## Step 1: Install the dependencies
+
+Clone the repository and install the packages:
+
+```sh
+git clone https://github.com/laurelinhq/kvist.git
+cd kvist
+pnpm install
+```
+
+## Step 2: Run Kvist
+
+```sh
+pnpm dev
+```
+
+This starts the Vite dev server and Electron. Changes to the source reload the
+window. There is no build step between saving a file and seeing the result.
+
+Kvist opens a window, then shows the setup wizard over the first page.
+
+## Step 3: Answer the setup wizard
+
+The wizard asks six questions, then shows a Ready step:
+
+1. **Pick a look.** A recipe sets the shape and style. `tui` is the classic
+   Kvist look. `modern` uses the shortcuts of a usual browser.
+2. **Colours.** Pick a colorscheme and light, dark, or system appearance.
+3. **How do you drive it?** Pick `Vim` for modal keys, or `Standard` for the
+   shortcuts every other browser uses.
+4. **Where does the URL bar go?** Top, bottom, or a command palette that
+   floats over the page.
+5. **Tabs and spacing.** Pick the edge for tabs, and compact, normal, or
+   comfortable density.
+6. **Search engine.** Pick the engine for text typed in the URL bar.
+
+Press Enter to move on. Press Escape to go back. Your answers are kept when
+you go back. The chrome around the wizard shows each choice as you make it.
+
+Finish writes `config.toml`. Skip writes `modern` alone, so you get the keys
+of a usual browser. Neither replaces a file that already exists.
+
+## Step 4: Move around
+
+These are the default keys of the vim mode:
+
+| Key    | Action                     |
+| ------ | -------------------------- |
+| `t`    | Open a new tab             |
+| `o`    | Type in the URL bar        |
+| `j`    | Scroll down                |
+| `k`    | Scroll up                  |
+| `gt`   | Go to the next tab         |
+| `gT`   | Go to the previous tab     |
+| `x`    | Close the active tab       |
+| `X`    | Reopen the last closed tab |
+| `:`    | Open the command line      |
+| `f`    | Label links on the page    |
+| `/`    | Find text on the page      |
+| `i`    | Type into the page         |
+| Escape | Return to normal mode      |
+
+Type a URL or a search in the URL bar and press Enter. To run a command, type
+`:` and then the command name, for example `:tabnew` or `:bookmarks`.
+
+Press `f` and type the label shown on a link to follow it. Labels appear on
+every link, button and field on screen. Scroll first if the link is not
+visible yet.
+
+## Step 5: Change the look live
+
+Commands change the look without a restart:
+
+```text
+:recipe neobrutalism
+:colorscheme violet
+:appearance light
+```
+
+Run `:recipe` with no argument to see the current recipe. The same works for
+`:colorscheme` and `:appearance`. Each command writes its own line in
+`config.toml` and leaves the rest of the file alone.
+
+For everything else, open the settings page:
+
+```text
+:settings
+```
+
+Change the layout, the theme tokens, or a setup choice. The chrome previews
+each change before you save. Press Save to write the files, or Revert to throw
+the changes away.
+
+## Step 6: Find your files
+
+Kvist reads this directory:
+
+```text
+~/.config/kvist/
+  config.toml      behaviour, layout, and keys
+  config.css       the look
+  colorschemes/    your palettes
+  keymaps/         your key presets
+  recipes/         your looks
+  styles/          per-site CSS for web pages
+```
+
+Kvist reloads the files when you save them. A broken file keeps the last
+config that parsed, so you can fix the mistake without losing your setup.
+
+See [File locations](../reference/file-locations.md) for every path, including
+the data directory.
+
+## Step 7: Build a package
+
+When you want an app outside the dev server:
+
+```sh
+pnpm package       # unpacked app under release/
+pnpm package:dist  # installers for this platform under release/
+```
+
+## Next steps
+
+- Change the layout: [Configure the layout](../how-to/configure-layout.md).
+- Change the colours and type: [Theme the chrome](../how-to/theme-the-chrome.md).
+- Move the keys: [Rebind keys](../how-to/rebind-keys.md).
+- Look up a key or command: [Keybindings](../reference/keybindings.md) and
+  [Commands](../reference/commands.md).

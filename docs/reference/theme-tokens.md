@@ -1,0 +1,121 @@
+---
+title: "Theme tokens"
+description: "The three token tiers, the palette roles, and the metrics."
+order: 4
+---
+
+Kvist's theme is three tiers of CSS custom properties. `src/shared/styles/tokens.css`
+declares every one with a default. A colorscheme sets the palette. A recipe and
+your `config.css` set metrics and parts.
+
+## Tiers
+
+| Tier    | Prefix             | Set by                            | Purpose                              |
+| ------- | ------------------ | --------------------------------- | ------------------------------------ |
+| Palette | `--kv-color-*`     | A colorscheme.                    | What colour things are.              |
+| Metrics | `--kv-*` (no part) | A recipe or `config.css`.         | Type, density, space, edges, motion. |
+| Parts   | `--kv-<part>-*`    | A recipe or `config.css`, rarely. | One component's values.              |
+
+Components read part tokens only. A part token is built from the palette and
+metrics, so changing a palette or a metric moves every part that uses it.
+
+The layers, lowest first:
+
+```css
+@layer kvist.reset, kvist.tokens, kvist.recipe, kvist.colorscheme, kvist.components;
+```
+
+`kvist.tokens` holds the defaults. `kvist.recipe` and `kvist.colorscheme` hold
+what a recipe and a colorscheme set. `kvist.components` holds the rules that use
+them. Your `config.css` is unlayered, so it beats all four.
+
+## Palette roles
+
+Every `--kv-color-*` role is a `light-dark(<light>, <dark>)` pair.
+
+| Role                     | Meaning                                      |
+| ------------------------ | -------------------------------------------- |
+| `--kv-color-bg`          | The chrome background and the page frame.    |
+| `--kv-color-bg-raised`   | Panels and rows above the base.              |
+| `--kv-color-bg-selected` | A selected tab or row.                       |
+| `--kv-color-bg-track`    | A track behind a progress bar.               |
+| `--kv-color-fg`          | Body text.                                   |
+| `--kv-color-fg-dim`      | Secondary text and panel labels.             |
+| `--kv-color-fg-faint`    | Placeholders and quiet metadata.             |
+| `--kv-color-accent`      | The main highlight, and normal mode's badge. |
+| `--kv-color-accent-alt`  | A second highlight, including insert mode.   |
+| `--kv-color-warning`     | Warnings, command mode, and find mode.       |
+| `--kv-color-danger`      | Errors, close buttons, and failed downloads. |
+| `--kv-color-border`      | Borders and separators.                      |
+| `--kv-color-on-accent`   | Text drawn on an accent fill.                |
+| `--kv-color-shadow`      | Shadows.                                     |
+| `--kv-color-glint`       | The lit side of a soft, two-sided shadow.    |
+
+A colorscheme must set every role, in both schemes. A recipe must set none.
+
+## Metrics
+
+| Family         | Tokens                                                                                                                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Font           | `--kv-font-family`, `--kv-font-size`, `--kv-font-weight`, `--kv-font-weight-strong`                                                                                                                                                                          |
+| Density        | `--kv-density`, `--kv-control-height`                                                                                                                                                                                                                        |
+| Space          | `--kv-space`, `--kv-space-sm`, `--kv-gap`, `--kv-chrome-inset`                                                                                                                                                                                               |
+| Border         | `--kv-border-width`, `--kv-border-style`, `--kv-border-color`, `--kv-separator-width`                                                                                                                                                                        |
+| Radius         | `--kv-radius`, `--kv-radius-control`                                                                                                                                                                                                                         |
+| Shadow         | `--kv-shadow-raised`, `--kv-shadow-lifted`, `--kv-shadow-pressed`, `--kv-shadow-inset`, `--kv-shadow-overlay`                                                                                                                                                |
+| Transform      | `--kv-lift-transform`, `--kv-sink-transform`, `--kv-pointer-slop`                                                                                                                                                                                            |
+| Focus          | `--kv-focus-outline`, `--kv-disabled-opacity`                                                                                                                                                                                                                |
+| Motion         | `--kv-motion-duration`                                                                                                                                                                                                                                       |
+| Icons          | `--kv-icon-style`, `--kv-icon-size`                                                                                                                                                                                                                          |
+| Control button | `--kv-control-button-size`, `--kv-control-button-radius`, `--kv-control-button-hover-bg`, `--kv-control-button-padding`, `--kv-control-button-border`, `--kv-control-button-shadow`, `--kv-control-button-hover-shadow`, `--kv-control-button-active-shadow` |
+| Element size   | `--kv-tabstrip-height`, `--kv-sidebar-width`, `--kv-omnibox-height`, `--kv-tab-width`, `--kv-tabstrip-edge-size`                                                                                                                                             |
+
+## Parts
+
+Part tokens follow the element they style. Each group is declared together in
+`tokens.css`, next to the component that reads it.
+
+| Group            | Prefix                            | Covers                                                                 |
+| ---------------- | --------------------------------- | ---------------------------------------------------------------------- |
+| Chrome and frame | `--kv-chrome-*`, `--kv-content-*` | The window background and the page's frame.                            |
+| Panels           | `--kv-panel-*`                    | The framed box every region is built from, including its border label. |
+| Tab strip        | `--kv-tabstrip-*`                 | The strip box, its padding, gap, and edge.                             |
+| Tabs             | `--kv-tab-*`                      | Tab states, close button, loading animation.                           |
+| Window buttons   | `--kv-window-controls-*`          | The native gap and the drawn buttons.                                  |
+| Mode badge       | `--kv-mode-*`                     | The badge for each mode.                                               |
+| Command line     | `--kv-cmdline-*`                  | The `:` line.                                                          |
+| Find             | `--kv-find-*`                     | The `/` line and its match count.                                      |
+| Prompts          | `--kv-prompt-*`                   | Permission questions and their answers.                                |
+| Messages         | `--kv-message-*`                  | The echo line and its levels.                                          |
+| URL bar          | `--kv-omnibox-*`                  | The bar, its buttons, and its placeholder.                             |
+| Completion       | `--kv-completion-*`               | The list, its rows, badges, and shadow.                                |
+| Menus            | `--kv-menu-*`                     | The in-page context menu.                                              |
+| Downloads        | `--kv-downloads-*`                | Rows, bars, and one colour per state.                                  |
+| Bookmarks        | `--kv-bookmarks-*`                | Rows, filter, and delete button.                                       |
+| Palette          | `--kv-palette-*`                  | The floating command palette.                                          |
+| New tab          | `--kv-newtab-*`                   | Both new tab styles.                                                   |
+| Icons            | `--kv-icon-<role>`                | One picture per role, as a CSS image.                                  |
+
+The `--kv-icon-<role>` tokens are generated. See
+[Theme the chrome](../how-to/theme-the-chrome.md#swap-the-icons) and
+`src/shared/icons/roles.ts`.
+
+## Rules the tests enforce
+
+`src/shared/styles/tokens.test.ts` fails on:
+
+- A colour literal in a component. Components read part tokens.
+- A literal border or shadow value. They use metrics.
+- An undeclared token.
+- A layer order that differs from the one above.
+- A recipe that sets `--kv-color-*` or `color-scheme`.
+- A colorscheme that misses a role.
+
+`light-dark()` stays native in the build. A polyfill for older targets ignores
+a `color-scheme` set in `config.css`, so the build target keeps it native.
+
+## Related
+
+- [Theme the chrome](../how-to/theme-the-chrome.md): tasks and examples.
+- [Write a colorscheme](../how-to/write-a-colorscheme.md).
+- [Configure the layout](../how-to/configure-layout.md): the `size` field.
