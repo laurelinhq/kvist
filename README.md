@@ -1,14 +1,13 @@
 # Kvist
 
-A hackable, TUI-styled, vim-modal browser: Electron and Chromium underneath,
-Svelte 5 chrome on top, retheme it from a plain-text config file.
+A hackable, highly configurable browser: Electron and Chromium underneath,
+Svelte 5 chrome on top, and plain-text config files for the look, the layout,
+and the keys.
 
-Kvist borrows two things from other projects: the [textfox](https://github.com/adriankarlen/textfox)
-look (minimal, no chrome chrome, theme from a config file) and a
-[Vimium](https://vimium.github.io/)-style interaction model (normal, insert,
-and command modes, keyboard-first navigation).
+Kvist ships with recipes: complete starting points that range from a
+terminal-style, vim-driven browser to a familiar browser with standard
+shortcuts.
 
-> [!IMPORTANT]
 > **Status:** early and incomplete. This is a personal hobby project. Expect
 > missing features, rough edges, and breaking changes to config format and
 > keybindings.
@@ -19,20 +18,16 @@ and command modes, keyboard-first navigation).
 
 ## Docs
 
-The full documentation lives in [`docs/guide/`](docs/guide/), and is
-published on the Kvist website (address to follow).
+The documentation lives in [`docs/`](docs/), split into tutorials, how-to
+guides, reference, and explanation. Start with
+[Get started](docs/tutorials/get-started.md).
 
-| Page                                         | What it covers                                         |
-| -------------------------------------------- | ------------------------------------------------------ |
-| [Introduction](docs/guide/index.md)          | Why Electron, who it is for, features, roadmap         |
-| [Install & run](docs/guide/install.md)       | Build from source, scripts, releasing, source layout   |
-| [Keybindings](docs/guide/keybindings.md)     | Vim and standard keys, commands, modes, rebinding      |
-| [Configuration](docs/guide/configuration.md) | `config.toml`, first run, layout, downloads, bookmarks |
-| [Ad blocking](docs/guide/ad-blocking.md)     | Built-in ad and tracker blocking                       |
-| [Theming](docs/guide/theming.md)             | `config.css`, tokens, icons, window buttons, new tab   |
-| [Recipes](docs/guide/recipes.md)             | `modern`, `neobrutalism`, `tui`, and your own          |
-| [Colorschemes](docs/guide/colorschemes.md)   | Palettes in light and dark                             |
-| [User styles](docs/guide/user-styles.md)     | Per-site CSS, Stylus-style                             |
+| Part                                             | What it covers                                      |
+| ------------------------------------------------ | --------------------------------------------------- |
+| [Tutorials](docs/tutorials/get-started.md)       | Install, first run, and the first keys              |
+| [How-to guides](docs/how-to/configure-layout.md) | Layout, theming, keys, settings, recipes, downloads |
+| [Reference](docs/reference/config-toml.md)       | `config.toml`, keys, commands, tokens, paths        |
+| [Explanation](docs/explanation/what-kvist-is.md) | What Kvist is, configuration, recipes, ad blocking  |
 
 ## Install & run
 
@@ -46,11 +41,13 @@ pnpm check   # format + lint + typecheck
 pnpm test
 ```
 
-See [Install & run](docs/guide/install.md) for every script, releasing, and
-the source layout. For the deeper architectural notes, read
-[`AGENTS.md`](./AGENTS.md) and [`docs/architecture.md`](docs/architecture.md).
+See [Scripts](internal/scripts.md) for every script, and
+[Cut a release](internal/release.md) for releasing. For the deeper architectural
+notes, read [`AGENTS.md`](./AGENTS.md) and
+[`internal/architecture.md`](internal/architecture.md). Contributor docs live
+in [`internal/`](internal/README.md).
 
-When you change behaviour, update the matching page in `docs/guide/`.
+When you change behaviour, update the matching page in `docs/`.
 
 ## A note on AI
 

@@ -1,0 +1,115 @@
+---
+title: "Edit settings"
+description: "Use the settings page and the setup wizard, and know what they write."
+order: 4
+---
+
+Kvist has two graphical editors. The setup wizard runs on first launch. The
+settings page opens at any time. Both preview changes on the real chrome and
+write only when you save.
+
+## Open the settings page
+
+Run:
+
+```text
+:settings
+```
+
+Kvist opens `kvist://settings` in a tab. The page has four sections:
+
+- **Setup choices.** Recipe, colorscheme, appearance, input mode, URL bar
+  position, tab position, density, and search engine.
+- **Layout.** The same fields as `[layout.<element>]` for every element.
+- **Theme tokens.** A filterable list of every token. A blank field means the
+  recipe, colorscheme, and your own CSS decide the value.
+- **Key bindings.** A read-only list of every command, its live keys, where
+  each binding came from, and any conflicts.
+
+Edit a field and the chrome updates at once. The page does not write until you
+press **Save**. **Revert** throws the draft away.
+
+## Know what a save writes
+
+**Save** patches `config.toml`. It changes only the fields that differ from the
+file:
+
+- setup fields, such as `recipe`, `colorscheme`, `search`, and
+  `input.mode`
+- each changed field in a `[layout.<element>]` table: `region`, `order`,
+  `size`, `visible`, and `autohide`
+
+It also writes theme-token overrides to `config.css`, inside the managed block:
+
+```css
+/* kvist:settings:start */
+:root {
+  --kv-density: 0.85;
+  --kv-color-accent: #ff8800;
+}
+/* kvist:settings:end */
+```
+
+Kvist removes the old block and appends the new one at the end of the file.
+Your own rules are kept byte for byte, but a later `:root` rule wins over an
+earlier one. So a managed token can beat a declaration above it. A token set to
+blank is removed from the block, and no block remains when every override is
+blank.
+
+Density is stored as `--kv-density`: `0.85` for compact, `1` for normal, and
+`1.2` for comfortable. The first-run wizard writes nothing for normal. A
+settings save, or a reopened wizard, writes `1` when you switch to normal.
+
+## The setup wizard
+
+The wizard runs on a first launch. A first launch means no `config.toml` and no
+Kvist database. An upgrade never shows the wizard, because the database
+exists.
+
+The wizard writes a new `config.toml` with only the choices that differ from
+the chosen recipe. That keeps a later `:recipe` able to change everything else.
+The one exception is `search`: a recipe cannot set it, so it is compared with
+Kvist's default engine instead.
+It writes `config.css` only when you pick a density other than normal and the
+file does not exist yet.
+
+Skip writes `modern` alone, so you get the keys of a usual browser.
+
+To open the wizard again with your current choices:
+
+```text
+:setup
+```
+
+A reopened wizard patches the fields you change and keeps every other byte.
+When you change the recipe, it recalculates colorscheme, appearance, and the
+URL bar and tab regions. That can remove an override that matches the new
+recipe, so a later recipe change may change the colorscheme again. It edits the
+managed `config.css` block rather than replacing the file. A settings save does
+the same when you change the recipe there.
+
+## Why the page refuses a change
+
+The page checks what it is sent and refuses:
+
+- A layout region the element does not support. For example, the URL bar
+  cannot go left.
+- `autohide` on an element other than tabs.
+- A theme token Kvist does not define, or the same token twice.
+- A URL bar or tab region that differs between the setup choices and the
+  layout table. Both sections write the same fields, so they must agree.
+
+The page also refuses to save while a setup preview is active. Finish or cancel
+the wizard first. Only requests from the `kvist://settings` frame are accepted,
+so a web page cannot drive it.
+
+## Limits
+
+- The settings page edits the same files you can edit by hand. It covers the
+  fields the two editors show, not every key. `homepage`, `adblock`,
+  `[tabs] focus-page`, `[downloads] dir`, `[newtab]`, and `[keys]` still need
+  `config.toml`.
+- Key bindings are shown, not edited. Rebind keys in `config.toml`; see
+  [Rebind keys](rebind-keys.md).
+- The page runs in its own tab at `kvist://settings`. A web page cannot reach
+  it.

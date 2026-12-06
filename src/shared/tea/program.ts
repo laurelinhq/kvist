@@ -2,7 +2,7 @@ import type { Schema } from "effect";
 
 /**
  * The pure half of the loop: a program decides, it never does. See
- * `docs/architecture.md`.
+ * `internal/architecture.md`.
  */
 
 /** What one Msg produced: the new model, work to start, and follow-up Msgs. */

@@ -10,10 +10,16 @@ Node version is pinned in `.node-version`; `pnpm` is the package manager.
 
 ## Docs
 
-User docs live in `docs/guide/*.md`, one page per topic, each with `title`,
-`description` and `order` frontmatter. The kvist website renders them. When
-you change behaviour, config, keys or theming, update the matching page in the
-same change. `README.md` stays short and links to the guide.
+User docs live in `docs/`, split the way the Divio system splits them:
+`tutorials/`, `how-to/`, `reference/`, and `explanation/`. Every page carries
+`title`, `description` and `order` frontmatter, and the kvist website renders
+them. They are for users, not contributors: no release steps, tooling, tests,
+or source layout. Contributor docs live in `internal/`.
+
+When you change behaviour, config, keys or theming, update the matching
+page in the same change. Put a task in `how-to/`, an exact value in
+`reference/`, and a reason in `explanation/`; keep `README.md` short and
+link to the docs.
 
 ## Commands
 
@@ -33,7 +39,7 @@ when the two drift.
 
 ## Architecture
 
-**Read [`docs/architecture.md`](docs/architecture.md) first.** It is the
+**Read [`internal/architecture.md`](internal/architecture.md) first.** It is the
 rulebook: Effect services and layers, an Elm-style loop (Model, Msg, pure
 `update`, Cmds, view) in every process, scopes for lifetimes, and Schema at
 every boundary.
@@ -69,7 +75,7 @@ Where things are, with the _why_ living next to the code it constrains.
   omnibox) is `features/layout/layout.program.ts`.
 - **IPC is Effect RPC over a `MessagePort` per surface**, full snapshots
   main → renderer and `dispatch(intent)` back. The port is the capability:
-  see [IPC](docs/architecture.md#ipc).
+  see [IPC](internal/architecture.md#ipc).
 - **The mode machine lives in main** (`features/vim`). `before-input-event`
   is synchronous and per-webContents, so keys are intercepted on both the
   page and the chrome, and `resolveKey` answers "consumed?" on the same tick.
@@ -86,7 +92,7 @@ Where things are, with the _why_ living next to the code it constrains.
 
 ## Resource lifetimes
 
-See [Lifetimes](docs/architecture.md#lifetimes). Everything with a lifetime
+See [Lifetimes](internal/architecture.md#lifetimes). Everything with a lifetime
 past its call is acquired in a `Scope`, and scopes nest app → window → tab.
 
 Nothing may cancel a quit. `will-quit` is cancellable, and Electron drops an
@@ -293,7 +299,7 @@ because it cannot be themed, and themeability is the product.
 ## Ad blocking
 
 `@ghostery/adblocker-electron` against `session.defaultSession`, not uBlock —
-Electron 43's `chrome.webRequest` is incomplete, so the classic build dies
+Electron 45's `chrome.webRequest` is incomplete, so the classic build dies
 and uBlock Origin Lite's rulesets register but are never enforced.
 
 Generic cosmetic filters are keyed on real domains, so a page served from a
@@ -411,12 +417,11 @@ matches its own shell command line.
 
 ## Extensions
 
-No extension support for now: Electron implements too little of the
-`chrome.*` API for extensions to be broadly viable (KVI-19's uBlock findings
-are the evidence). The rest of that scope — KVI-18 (unpacked-extension
-loading) and KVI-20 (Bitwarden) — is closed out rather than pursued, on
-purpose: extensions deserve dedicated thought this project isn't giving them
-right now, not a resumed backlog item. Revisit as a fresh initiative later.
+Extension support is planned, not implemented. Electron implements too little of
+the `chrome.*` API for today's extensions to work broadly; KVI-19's uBlock
+findings are the evidence. Treat it as a fresh initiative, shaped around what
+Electron does implement. KVI-18 (unpacked-extension loading) and KVI-20
+(Bitwarden) stay closed.
 
 ## Gotchas
 
@@ -480,13 +485,12 @@ leave a comment when something non-obvious came up — those comments are the
 main record of why things are the way they are.
 
 Phases are not strictly sequential. Agreed order: 0 → 1 → 2 → 3 (chrome-level
-vim only) → 4 (uBlock only) → 3 (in-page vim) → 3.5 → 5 → 6 → 7. Extensions
-(unpacked-extension loading, Bitwarden) are parked, not just reordered: they
-were the rest of what used to be phase 4, and got closed out rather than left
-blocking, because extensions need dedicated thought this project isn't giving
-them yet. Revisit as a fresh initiative later, not by resuming KVI-18/KVI-20
-as-is; "the extension phase" is deliberately not part of the count anymore.
+vim only) → 4 (uBlock only) → 3 (in-page vim) → 3.5 → 5 → 6 → 7.
 
-Out of scope unless revisited: history/bookmark sync, extension-store
-integration, any GUI settings panel, and extensions generally (unpacked
-loading, Bitwarden) per the parked milestone above.
+Extension support is planned as its own initiative. It is not a resumed KVI-18
+or KVI-20: both are closed, and the evidence from them shapes the new design.
+It is not part of the core phase count.
+
+Out of scope unless revisited: history/bookmark sync and extension-store
+integration. Extension support and a wider settings UI are planned; see the
+user-facing scope in `docs/explanation/what-kvist-is.md`.
