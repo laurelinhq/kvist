@@ -1,7 +1,7 @@
 {
   "name": "kvist",
   "version": "0.0.0",
-  "description": "A highly configurable TUI-styled browser built upon Chromium",
+  "description": "A hackable, highly configurable browser built on Electron and Chromium",
   "homepage": "https://github.com/laurelinhq/kvist",
   "license": "MIT",
   "author": {
