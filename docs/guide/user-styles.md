@@ -5,8 +5,10 @@ order: 9
 ---
 
 `config.css` themes the chrome; `~/.config/kvist/styles/` themes pages
-themselves, Stylus-style. Drop any `*.css` file into that directory and it is
-picked up live — no restart, same as `config.toml`.
+themselves, Stylus-style. With `XDG_CONFIG_HOME` set, the directory is
+`$XDG_CONFIG_HOME/kvist/styles/` instead, as for the rest of the
+[configuration](configuration.md). Drop any `*.css` file into that directory
+and it is picked up live — no restart, same as `config.toml`.
 
 A file may start with a UserCSS metadata comment to scope itself to specific
 sites:

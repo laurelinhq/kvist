@@ -36,8 +36,8 @@ published on the Kvist website (address to follow).
 
 ## Install & run
 
-There are no published releases yet. Build from source with Node and pnpm,
-pinned via `.node-version`:
+There are no published releases yet. Build from source with Node 24.11.0 or
+later and pnpm:
 
 ```sh
 pnpm install

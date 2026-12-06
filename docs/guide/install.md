@@ -6,7 +6,8 @@ order: 2
 
 There are no published releases yet, to use it, build from source.
 
-Node and pnpm. Pinned via `.node-version`.
+You need Node 24.11.0 or later (`.node-version` pins the major version) and
+pnpm.
 
 ```sh
 pnpm install
