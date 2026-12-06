@@ -8,6 +8,13 @@ interaction model.
 
 Node version is pinned in `.node-version`; `pnpm` is the package manager.
 
+## Docs
+
+User docs live in `docs/guide/*.md`, one page per topic, each with `title`,
+`description` and `order` frontmatter. The kvist website renders them. When
+you change behaviour, config, keys or theming, update the matching page in the
+same change. `README.md` stays short and links to the guide.
+
 ## Commands
 
 The toolchain is [Vite+](https://npmjs.com/package/vite-plus); `vp` is the entry
