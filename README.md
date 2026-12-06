@@ -27,7 +27,7 @@ guides, reference, and explanation. Start with
 | [Tutorials](docs/tutorials/get-started.md)       | Install, first run, and the first keys              |
 | [How-to guides](docs/how-to/configure-layout.md) | Layout, theming, keys, settings, recipes, downloads |
 | [Reference](docs/reference/config-toml.md)       | `config.toml`, keys, commands, tokens, paths        |
-| [Explanation](docs/explanation/why-electron.md)  | Why Electron, configuration, recipes, ad blocking   |
+| [Explanation](docs/explanation/what-kvist-is.md) | What Kvist is, configuration, recipes, ad blocking  |
 
 ## Install & run
 

@@ -26,7 +26,7 @@ question. Choose the part that matches what you need now.
 | [Tutorials](tutorials/get-started.md)       | You are new and want to learn by doing.            |
 | [How-to guides](how-to/configure-layout.md) | You have a goal and want the steps to reach it.    |
 | [Reference](reference/config-toml.md)       | You need an exact key, default, token, or command. |
-| [Explanation](explanation/why-electron.md)  | You want to understand why Kvist works this way.   |
+| [Explanation](explanation/what-kvist-is.md) | You want to understand why Kvist works this way.   |
 
 Start with [Get started](tutorials/get-started.md) if this is your first
 install. Otherwise, go to the page that matches your task.
@@ -60,7 +60,7 @@ install. Otherwise, go to the page that matches your task.
 
 ## Explanation
 
-- [Why Electron](explanation/why-electron.md)
+- [What Kvist is](explanation/what-kvist-is.md)
 - [How configuration loads](explanation/configuration-model.md)
 - [Recipes and colorschemes](explanation/recipes-and-colorschemes.md)
 - [Ad blocking](explanation/ad-blocking.md)

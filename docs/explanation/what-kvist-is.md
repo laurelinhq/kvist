@@ -1,11 +1,12 @@
 ---
-title: "Why Electron"
-description: "The trade-offs behind the platform choice, who Kvist is for, and what it leaves out."
+title: "What Kvist is"
+description: "The platform choice, what it costs, who it is for, and what it leaves out."
 order: 2
 ---
 
-Kvist is built on Electron and Chromium. That choice shapes what the browser is
-good at and what it costs.
+Kvist is a browser built to be reshaped. It runs on Electron and Chromium, and
+its chrome is a layer you edit with plain-text files. This page covers the
+trade-offs behind that choice, who it is for, and what it leaves out.
 
 ## A real engine and a chrome you can edit
 
@@ -34,14 +35,22 @@ of the chrome itself, all from plain text.
 
 ## Who it is for
 
-People who want to take a browser apart and put it back together:
+People who want a browser they can shape:
 
-- People who already use vim, or who want to learn modal browsing.
 - People who theme their tools and want the browser to follow.
-- People who prefer a config file to a settings dialog.
+- People who prefer plain-text config they can read, diff, and version, with a
+  settings page for common choices.
+- People who want the keyboard to work their way. Kvist ships with the standard
+  browser shortcuts and with modal vim keys.
+- People who want a starting point to change, not one fixed layout. A recipe
+  sets the look, the layout, and the keys, and every part stays yours to edit.
+
+Kvist does not assume vim or a terminal look. The `modern` and `neobrutalism`
+recipes use the shortcuts of a usual browser. The `tui` recipe is there for
+people who want the terminal-style look and vim keys.
 
 You do not need to write code to use Kvist. You do need to be comfortable
-editing text files and reading the occasional error in the status row.
+editing text files and reading the occasional problem in the status row.
 
 ## Scope
 
@@ -63,10 +72,3 @@ Work that is still open, with no promised date:
 - A history page. History exists in the database and feeds the URL bar, but has
   no page of its own.
 - A custom sidebar. The width token exists; the element does not.
-
-## A note on AI
-
-AI tools helped build Kvist. Some of the code in the repository was generated
-with their help. This is not a vibe-coded project: the maintainer reviews,
-understands, and takes responsibility for everything merged. AI is a tool in the
-process, not the author of it.
