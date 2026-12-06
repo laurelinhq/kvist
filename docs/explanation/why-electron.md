@@ -1,0 +1,72 @@
+---
+title: "Why Electron"
+description: "The trade-offs behind the platform choice, who Kvist is for, and what it leaves out."
+order: 2
+---
+
+Kvist is built on Electron and Chromium. That choice shapes what the browser is
+good at and what it costs.
+
+## A real engine and a chrome you can edit
+
+A browser needs a rendering engine that behaves like the web expects. Writing
+one is not the interesting part of this project. Chromium is that engine, and
+Electron makes it available without forking it.
+
+The other half is the chrome: the window, the tabs, the URL bar, the command
+line. In Kvist that half is TypeScript and Svelte. You can replace it with a
+config file and a stylesheet. Vite reloads it while you work, so the loop from
+an idea to a running change is short.
+
+Forking Chromium would also give a custom chrome, but you would owe a patch and
+a rebuild for every Chromium change. Electron already does that work, and its
+API is the seam the chrome sits on. Writing another Electron would be pointless:
+there is no reason to expect a better job than the maintainers already do.
+
+## What this costs
+
+Chromium uses a lot of memory and CPU. A browser built on it will too. Kvist is
+not trying to be the fastest or the leanest browser, which is also why it is
+not a Rust project. Lightness is not the goal.
+
+The goal is a browser you can reshape: keys, theme, layout, and the behaviour
+of the chrome itself, all from plain text.
+
+## Who it is for
+
+People who want to take a browser apart and put it back together:
+
+- People who already use vim, or who want to learn modal browsing.
+- People who theme their tools and want the browser to follow.
+- People who prefer a config file to a settings dialog.
+
+You do not need to write code to use Kvist. You do need to be comfortable
+editing text files and reading the occasional error in the status row.
+
+## Scope
+
+Some things are out of scope, and that is on purpose:
+
+- **Being a daily browser for everyone.** Kvist is early, and it is a personal
+  project. Expect missing features and breaking changes.
+- **Extensions.** Electron implements too little of the `chrome.*` API for
+  extensions to be broadly viable. Unpacked-extension loading, Bitwarden, and
+  store integration are parked rather than queued. They deserve dedicated design
+  thought this project is not giving them yet.
+- **Sync.** History and bookmark sync are not planned.
+- **A GUI for everything.** The settings page covers layout, tokens, and setup
+  choices. The rest stays in `config.toml` on purpose.
+
+Work that is still open, with no promised date:
+
+- Per-site blocking toggles and user filter lists.
+- A history page. History exists in the database and feeds the URL bar, but has
+  no page of its own.
+- A custom sidebar. The width token exists; the element does not.
+
+## A note on AI
+
+AI tools helped build Kvist. Some of the code in the repository was generated
+with their help. This is not a vibe-coded project: the maintainer reviews,
+understands, and takes responsibility for everything merged. AI is a tool in the
+process, not the author of it.
