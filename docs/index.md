@@ -12,10 +12,9 @@ It ships with recipes: complete starting points that set the look, the layout,
 and the keys. They range from a terminal-style, vim-driven browser to a
 familiar browser with standard shortcuts. Pick one, then change any part of it.
 
-> [!IMPORTANT]
-> Kvist is early and incomplete. It is a personal hobby project. Expect
-> missing features, rough edges, and breaking changes to the config format and
-> to keybindings.
+> **Status:** Kvist is early and incomplete. It is a personal hobby project.
+> Expect missing features, rough edges, and breaking changes to the config
+> format and to keybindings.
 
 ## How to use this documentation
 

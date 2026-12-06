@@ -62,8 +62,7 @@ plain documents that talk to main over the `kvist://` scheme.
      deduplicated.
    - In a renderer, the view is Svelte.
 
-> [!IMPORTANT]
-> State the native layer should _be in_ is derived and reconciled. Things it
+> **Rule:** State the native layer should _be in_ is derived and reconciled. Things it
 > should _do_ are Cmds. Visibility, bounds, and z-order are derived. Navigate,
 > focus, scroll, find, and click are Cmds.
 
