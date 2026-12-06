@@ -19,20 +19,16 @@ and command modes, keyboard-first navigation).
 
 ## Docs
 
-The full documentation lives in [`docs/guide/`](docs/guide/), and is
-published on the Kvist website (address to follow).
+The documentation lives in [`docs/`](docs/), split into tutorials, how-to
+guides, reference, and explanation. Start with
+[Get started](docs/tutorials/get-started.md).
 
-| Page                                         | What it covers                                         |
-| -------------------------------------------- | ------------------------------------------------------ |
-| [Introduction](docs/guide/index.md)          | Why Electron, who it is for, features, roadmap         |
-| [Install & run](docs/guide/install.md)       | Build from source, scripts, releasing, source layout   |
-| [Keybindings](docs/guide/keybindings.md)     | Vim and standard keys, commands, modes, rebinding      |
-| [Configuration](docs/guide/configuration.md) | `config.toml`, first run, layout, downloads, bookmarks |
-| [Ad blocking](docs/guide/ad-blocking.md)     | Built-in ad and tracker blocking                       |
-| [Theming](docs/guide/theming.md)             | `config.css`, tokens, icons, window buttons, new tab   |
-| [Recipes](docs/guide/recipes.md)             | `modern`, `neobrutalism`, `tui`, and your own          |
-| [Colorschemes](docs/guide/colorschemes.md)   | Palettes in light and dark                             |
-| [User styles](docs/guide/user-styles.md)     | Per-site CSS, Stylus-style                             |
+| Part                                             | What it covers                                        |
+| ------------------------------------------------ | ----------------------------------------------------- |
+| [Tutorials](docs/tutorials/get-started.md)       | Install, first run, and the first keys                |
+| [How-to guides](docs/how-to/configure-layout.md) | Layout, theming, keys, settings, recipes, downloads   |
+| [Reference](docs/reference/config-toml.md)       | `config.toml`, keys, commands, tokens, paths, scripts |
+| [Explanation](docs/explanation/architecture.md)  | Architecture, configuration, input modes, ad blocking |
 
 ## Install & run
 
@@ -46,11 +42,12 @@ pnpm check   # format + lint + typecheck
 pnpm test
 ```
 
-See [Install & run](docs/guide/install.md) for every script, releasing, and
-the source layout. For the deeper architectural notes, read
-[`AGENTS.md`](./AGENTS.md) and [`docs/architecture.md`](docs/architecture.md).
+See [Scripts](docs/reference/scripts.md) for every script, and
+[Cut a release](docs/how-to/release.md) for releasing. For the deeper
+architectural notes, read [`AGENTS.md`](./AGENTS.md) and
+[`docs/explanation/architecture.md`](docs/explanation/architecture.md).
 
-When you change behaviour, update the matching page in `docs/guide/`.
+When you change behaviour, update the matching page in `docs/`.
 
 ## A note on AI
 

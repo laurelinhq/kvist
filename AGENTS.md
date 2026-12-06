@@ -10,10 +10,13 @@ Node version is pinned in `.node-version`; `pnpm` is the package manager.
 
 ## Docs
 
-User docs live in `docs/guide/*.md`, one page per topic, each with `title`,
-`description` and `order` frontmatter. The kvist website renders them. When
-you change behaviour, config, keys or theming, update the matching page in the
-same change. `README.md` stays short and links to the guide.
+User docs live in `docs/`, split the way the Divio system splits them:
+`tutorials/`, `how-to/`, `reference/`, and `explanation/`. Every page carries
+`title`, `description` and `order` frontmatter, and the kvist website renders
+them. When you change behaviour, config, keys or theming, update the matching
+page in the same change. Put a task in `how-to/`, an exact value in
+`reference/`, and a reason in `explanation/`; keep `README.md` short and
+link to the docs.
 
 ## Commands
 
@@ -33,7 +36,8 @@ when the two drift.
 
 ## Architecture
 
-**Read [`docs/architecture.md`](docs/architecture.md) first.** It is the
+**Read [`docs/explanation/architecture.md`](docs/explanation/architecture.md)
+first.** It is the
 rulebook: Effect services and layers, an Elm-style loop (Model, Msg, pure
 `update`, Cmds, view) in every process, scopes for lifetimes, and Schema at
 every boundary.
@@ -69,7 +73,7 @@ Where things are, with the _why_ living next to the code it constrains.
   omnibox) is `features/layout/layout.program.ts`.
 - **IPC is Effect RPC over a `MessagePort` per surface**, full snapshots
   main → renderer and `dispatch(intent)` back. The port is the capability:
-  see [IPC](docs/architecture.md#ipc).
+  see [IPC](docs/explanation/architecture.md#ipc).
 - **The mode machine lives in main** (`features/vim`). `before-input-event`
   is synchronous and per-webContents, so keys are intercepted on both the
   page and the chrome, and `resolveKey` answers "consumed?" on the same tick.
@@ -86,7 +90,7 @@ Where things are, with the _why_ living next to the code it constrains.
 
 ## Resource lifetimes
 
-See [Lifetimes](docs/architecture.md#lifetimes). Everything with a lifetime
+See [Lifetimes](docs/explanation/architecture.md#lifetimes). Everything with a lifetime
 past its call is acquired in a `Scope`, and scopes nest app → window → tab.
 
 Nothing may cancel a quit. `will-quit` is cancellable, and Electron drops an
@@ -293,7 +297,7 @@ because it cannot be themed, and themeability is the product.
 ## Ad blocking
 
 `@ghostery/adblocker-electron` against `session.defaultSession`, not uBlock —
-Electron 43's `chrome.webRequest` is incomplete, so the classic build dies
+Electron 45's `chrome.webRequest` is incomplete, so the classic build dies
 and uBlock Origin Lite's rulesets register but are never enforced.
 
 Generic cosmetic filters are keyed on real domains, so a page served from a
@@ -488,5 +492,5 @@ them yet. Revisit as a fresh initiative later, not by resuming KVI-18/KVI-20
 as-is; "the extension phase" is deliberately not part of the count anymore.
 
 Out of scope unless revisited: history/bookmark sync, extension-store
-integration, any GUI settings panel, and extensions generally (unpacked
-loading, Bitwarden) per the parked milestone above.
+integration, a GUI for settings the settings page does not cover, and extensions
+generally (unpacked loading, Bitwarden) per the parked milestone above.
