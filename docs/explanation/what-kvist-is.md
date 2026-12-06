@@ -45,30 +45,18 @@ People who want a browser they can shape:
 - People who want a starting point to change, not one fixed layout. A recipe
   sets the look, the layout, and the keys, and every part stays yours to edit.
 
-Kvist does not assume vim or a terminal look. The `modern` and `neobrutalism`
-recipes use the shortcuts of a usual browser. The `tui` recipe is there for
-people who want the terminal-style look and vim keys.
-
 You do not need to write code to use Kvist. You do need to be comfortable
 editing text files and reading the occasional problem in the status row.
 
 ## Scope
 
-Some things are out of scope, and that is on purpose:
+Kvist is early, and it is a personal project. Expect missing features and
+breaking changes.
 
-- **Being a daily browser for everyone.** Kvist is early, and it is a personal
-  project. Expect missing features and breaking changes.
-- **Extensions.** Electron implements too little of the `chrome.*` API for
-  extensions to be broadly viable. Unpacked-extension loading, Bitwarden, and
-  store integration are parked rather than queued. They deserve dedicated design
-  thought this project is not giving them yet.
-- **Sync.** History and bookmark sync are not planned.
-- **A GUI for everything.** The settings page covers layout, tokens, and setup
-  choices. The rest stays in `config.toml` on purpose.
-
-Work that is still open, with no promised date:
-
-- Per-site blocking toggles and user filter lists.
-- A history page. History exists in the database and feeds the URL bar, but has
-  no page of its own.
-- A custom sidebar. The width token exists; the element does not.
+- **Extensions** are planned. They are not supported yet, because Electron
+  implements too little of the `chrome.*` API for today's extensions to work
+  broadly.
+- **A broader settings UI** may come as Kvist becomes friendlier for people who
+  do not want to edit text files. The settings page covers layout, theme tokens,
+  and setup choices today.
+- **History and bookmark sync** are not planned.
