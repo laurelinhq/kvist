@@ -121,7 +121,7 @@ export default defineConfig({
       },
       {
         // A program decides; it never does. No runtime, no platform, no
-        // services: only the pure modules of Effect. See docs/explanation/architecture.md.
+        // services: only the pure modules of Effect. See internal/architecture.md.
         files: ["src/**/*.program.ts"],
         rules: {
           "no-restricted-imports": [
