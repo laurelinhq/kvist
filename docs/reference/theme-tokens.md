@@ -99,6 +99,25 @@ Part tokens follow the element they style. Each group is declared together in
 The `--kv-icon-<role>` tokens are generated from the icons Kvist ships. See
 [Theme the chrome](../how-to/theme-the-chrome.md#swap-the-icons).
 
+## Icon roles
+
+Each `--kv-icon-<role>` token takes a CSS image. These are the roles Kvist
+uses:
+
+| Group             | Roles                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| Window and tabs   | `new-tab`, `close`, `window-close`, `minimize`, `maximize`, `restore`                                         |
+| Navigation        | `back`, `forward`, `reload`                                                                                   |
+| Find and search   | `search`, `find`                                                                                              |
+| Library           | `bookmark`, `bookmarked`, `bookmarks`, `downloads`, `delete`, `filter`                                        |
+| Modes and lists   | `command`, `kind-tab`, `kind-bookmark`, `kind-history`, `kind-command`, `kind-alias`, `kind-default`          |
+| Status            | `message`, `message-error`, `question`, `loading`, `page`, `devtools`                                         |
+| Downloads         | `download-progressing`, `download-paused`, `download-completed`, `download-cancelled`, `download-interrupted` |
+| Prompts and setup | `radio`, `radio-checked`                                                                                      |
+
+The window's close button uses `window-close`. A tab's close button uses
+`close`.
+
 ## Rules Kvist keeps
 
 - Components take colours from part tokens. They never hard-code a colour,

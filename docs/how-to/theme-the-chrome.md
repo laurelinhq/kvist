@@ -116,8 +116,10 @@ Kvist hides the character and paints the `--kv-icon-<role>` picture as a mask
 in the current text colour.
 
 The shipped pictures are [Lucide](https://lucide.dev) icons under the ISC
-licence. Each role is named after the control it belongs to, such as `close`,
-`reload`, or `search`.
+licence. Each role is named after the control it belongs to. See
+[Icon roles](../reference/theme-tokens.md#icon-roles) for the full list. The
+window's own close button uses `window-close`; the tab close button uses
+`close`.
 
 ## Show window buttons
 
