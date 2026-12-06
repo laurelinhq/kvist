@@ -37,12 +37,12 @@ a fixed, hand-edited location, like the two config files.
 
 `$XDG_DATA_HOME/kvist/`, or `~/.local/share/kvist/`.
 
-| Path                   | What it holds                                                                             |
-| ---------------------- | ----------------------------------------------------------------------------------------- |
-| `kvist.sqlite`         | History, bookmarks, session, and zoom.                                                    |
-| `kvist.db`             | The older database name. It still counts as existing data, so first-run does not trigger. |
-| `adblocker-engine.bin` | The cached filter engine.                                                                 |
-| Chromium profile state | Cookies, cache, local storage, and service workers.                                       |
+| Path                   | What it holds                                                                                                                                                                 |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kvist.sqlite`         | History, bookmarks, session, and zoom.                                                                                                                                        |
+| `kvist.db`             | The older database name. Kvist deletes it when it prepares `kvist.sqlite`, without migrating its data. Back it up before you start Kvist. Its presence still stops first-run. |
+| `adblocker-engine.bin` | The cached filter engine.                                                                                                                                                     |
+| Chromium profile state | Cookies, cache, local storage, and service workers.                                                                                                                           |
 
 Kvist points Electron's `userData` and `sessionData` at this directory. On
 Linux, Electron would otherwise put the Chromium profile under

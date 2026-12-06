@@ -13,7 +13,8 @@ Three recipes are built in: `modern`, `neobrutalism`, and `tui`. A
 
 ## Make your own
 
-A recipe is a pair of files in `~/.config/kvist/recipes/`:
+A recipe is a pair of files in `~/.config/kvist/recipes/`, or
+`$XDG_CONFIG_HOME/kvist/recipes/` when that variable is set:
 
 - `<name>.css`, required. The style.
 - `<name>.toml`, optional. The defaults.
@@ -89,7 +90,8 @@ setup wizard.
 
 ## Check it
 
-Save the files. Editing the recipe in use restyles live. If the TOML has a
+Save the files. Editing the recipe in use restyles the chrome live. An open
+`kvist://newtab` keeps its old stylesheet until you reload it. If the TOML has a
 problem, Kvist reports it and keeps the recipe's CSS. Your `config.toml` and
 `config.css` sit on top of the recipe, so switching recipes never loses what
 you set yourself.

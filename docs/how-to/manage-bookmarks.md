@@ -15,8 +15,9 @@ In standard mode the key is `Mod+D`.
 
 ## Open the bookmarks panel
 
-Press `gb`, or run `:bookmarks`. The panel lists the newest bookmark first, and
-the keyboard starts in its filter. Type to narrow the list by title or URL.
+Press `gb` in vim mode, or `Mod+Shift+O` in standard mode, or run
+`:bookmarks`. The panel lists the newest bookmark first, and the keyboard
+starts in its filter. Type to narrow the list by title or URL.
 
 | Key                   | Action                         |
 | --------------------- | ------------------------------ |

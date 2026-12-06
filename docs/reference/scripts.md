@@ -57,9 +57,11 @@ change is reading a stale transform. Delete `node_modules/.vitest-cache`.
 
 ## Local UI testing
 
-There is a real display. Launch detached, then drive the chrome over CDP:
+There is a real display. Build once, so `dist/main/index.js` exists on a fresh
+checkout, then launch detached and drive the chrome over CDP:
 
 ```sh
+pnpm build
 setsid ./node_modules/.bin/electron . --remote-debugging-port=9222 \
   > /tmp/kvist.log 2>&1 < /dev/null &
 ```

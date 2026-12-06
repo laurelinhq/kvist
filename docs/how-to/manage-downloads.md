@@ -4,7 +4,9 @@ description: "Choose where files go, read the panel, and cancel or clear transfe
 order: 9
 ---
 
-Kvist saves downloads without a dialog. It never overwrites an existing file.
+Kvist saves downloads without a dialog. It picks a new name when a file already
+exists at the moment it chooses the save path. A file created after that check
+can be overwritten.
 
 ## Choose the directory
 

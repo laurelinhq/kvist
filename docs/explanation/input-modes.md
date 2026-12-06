@@ -31,10 +31,10 @@ So main intercepts keys twice:
 - on every tab's webContents, and
 - on the chrome's webContents.
 
-Both call the same pure function, `resolveKey`. It returns a Msg and whether
-the key was consumed. The interceptor calls `preventDefault` when the answer is
-yes, then dispatches. The model is updated on the same tick, and dispatch is the
-only writer.
+Both call the same pure function, `resolveKey`. It answers whether the key is
+consumed, as a boolean. The interceptor then dispatches `KeyPressed`, and calls
+`preventDefault` after the dispatch returns. The model is updated on the same
+tick, and dispatch is the only writer.
 
 This is also why `update` is pure. See
 [Architecture](architecture.md#why-update-is-not-an-effect).

@@ -41,15 +41,15 @@ outrank the recipe forever, and a later `:recipe` could not change it.
 The file is hand-edited and reloaded while you type a save. Half a file is a
 normal state. So:
 
-- A value with the wrong type falls back to the default, and the problem is
-  reported.
+- A value with the wrong type falls back to the recipe's value or the built-in
+  value, and the problem is reported.
 - An unknown value falls back to the documented fallback, and the problem is
   reported.
 - A file that does not parse keeps the last config that parsed. Your layout
   does not vanish because a quote is missing.
 
 Problems appear in the status row, with the file, the field, and the reason.
-Nothing is silently dropped.
+Unknown top-level keys are ignored. Every other problem is reported.
 
 ## Why applying takes a moment
 

@@ -61,7 +61,9 @@ of a usual browser. Neither replaces a file that already exists.
 
 ## Step 4: Move around
 
-These are the default keys of the vim mode:
+These are the default keys of the vim mode. If you chose Standard in Step 3,
+or pressed Skip, they do nothing. Run `:setup` and pick Vim, or set
+`[input] mode = "vim"` in `config.toml`.
 
 | Key    | Action                     |
 | ------ | -------------------------- |

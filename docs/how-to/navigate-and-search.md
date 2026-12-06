@@ -29,8 +29,8 @@ query goes:
 search = "https://duckduckgo.com/?q={q}"
 ```
 
-Kvist rejects a template with no `{q}`, keeps the old engine, and reports the
-problem. Without a `search` line, Kvist uses DuckDuckGo.
+Kvist reports a template with no `{q}` and uses DuckDuckGo instead. Without a
+`search` line, Kvist uses DuckDuckGo too.
 
 The setup wizard offers DuckDuckGo, Google, Bing, Brave Search, Kagi,
 Startpage, and Ecosia. You can write any other template by hand.
@@ -56,44 +56,49 @@ does not send what you type to a search engine before you press Enter.
 
 ## Open a copied URL
 
+These are vim-mode keys:
+
 - `y` copies the current page URL.
 - `p` opens the copied URL in the active tab.
 - `P` opens the copied URL in a new tab.
 
-The clipboard is the system clipboard, so `y` here and paste elsewhere work
-together.
+In standard mode, run `:clipboard.yank`, `:clipboard.open`, or
+`:clipboard.openNewTab`. The clipboard is the system clipboard, so `y` here and
+paste elsewhere work together.
 
 ## Zoom
 
 Zoom is remembered per origin:
 
-| Key             | Action         |
-| --------------- | -------------- |
-| `zi`            | Zoom in        |
-| `zo`            | Zoom out       |
-| `z0`            | Reset the zoom |
-| `:zoom <level>` | Set a level    |
+| Vim key         | Standard key     | Action         |
+| --------------- | ---------------- | -------------- |
+| `zi`            | `Mod+=`, `Mod++` | Zoom in        |
+| `zo`            | `Mod+-`          | Zoom out       |
+| `z0`            | `Mod+0`          | Reset the zoom |
+| `:zoom <level>` | `:zoom <level>`  | Set a level    |
 
 A level of `0` is the original size. Each step of `1` is about 20%. Kvist
 clamps the level to the range Chromium accepts.
 
 ## Search the page
 
-Press `/` to find text on the page. Matches jump as you type. Enter keeps the
-matches and closes the line. Escape gives up.
+Press `/` in vim mode, or `Mod+F` in standard mode, to find text on the page.
+Matches jump as you type. Enter keeps the matches and closes the line. Escape
+gives up.
 
-Press `n` for the next match and `N` for the previous one. Escape in normal
-mode clears the highlighting. The search belongs to the tab, so switching tabs
-switches what is highlighted.
+Press `n` for the next match and `N` for the previous one, or `Mod+G` and
+`Mod+Shift+G` in standard mode. Escape in normal mode clears the highlighting.
+The search belongs to the tab, so switching tabs switches what is highlighted.
 
 ## Search from the new tab page
 
 The new tab page has its own search field. It uses the same `search` template
-and the same URL rules as the omnibox. The field is present in both new tab
-styles; see [Theme the chrome](theme-the-chrome.md#new-tab-page).
+and the same URL rules as the omnibox. The field is present in the `start`
+layout; see [Theme the chrome](theme-the-chrome.md#new-tab-page).
 
 ## Use the palette instead of a bar
 
-If the omnibox floats, there is no bar. Press `o` to open the palette over the
-page, or `:` for a command line with completion. See
+If the omnibox floats, there is no bar. Press `o`, or `Mod+L` in standard mode,
+to open the palette over the page. Press `:` or `Mod+Shift+P` for a command line
+with completion. See
 [Configure the layout](configure-layout.md#use-the-command-palette).

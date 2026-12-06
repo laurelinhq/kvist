@@ -8,14 +8,16 @@ Releases build in CI from a version bump on `main`.
 
 ## Bump the version
 
-Change `version` in `package.json` to a semver value and merge to `main`.
+Change `version` in `package.json` to `X.Y.Z` or `X.Y.Z-suffix`, where the
+suffix uses letters, digits, dots, and hyphens. Then merge to `main`. Build
+metadata such as `+build.1` is not accepted.
 
 ```json
 "version": "1.0.0"
 ```
 
 Do not leave it at `0.0.0`. That value is the unreleased placeholder, and the
-workflow builds but does not release it.
+workflow skips both the build and the release, so nothing is packaged.
 
 The Release workflow then:
 

@@ -109,9 +109,10 @@ long-running interpreter. `update` stays pure.
 - `dispatch(msg)` is **synchronous**. `before-input-event` must answer
   "consumed?" on the same tick, so the path from a key to the new model is plain
   code.
-- Keys use a pure `resolveKey(model, input, source)`. The interceptor calls it,
-  calls `preventDefault` if the key was consumed, then dispatches. `update` stays
-  the only state writer.
+- Keys use a pure `resolveKey(model, input, source)`, which answers whether the
+  key is consumed. The interceptor dispatches `KeyPressed` and calls
+  `preventDefault` after the dispatch returns. `update` stays the only state
+  writer.
 - Dispatch is re-entrant. A Msg raised while another is being handled is queued
   and handled in order.
 - Cmds start on the same tick, on fibers in the store's scope. Each one is

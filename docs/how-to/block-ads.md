@@ -15,7 +15,9 @@ Set `adblock` in `config.toml`:
 adblock = true # the default
 ```
 
-Save the file. The change applies without a restart.
+Save the file. The change applies without a restart. Turning blocking off stops
+new filtering, but hiding rules already injected into an open page stay until
+you reload that page.
 
 ## Know what is blocked
 

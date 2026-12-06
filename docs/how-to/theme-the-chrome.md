@@ -10,10 +10,11 @@ This page covers the parts users change most. For the full token list, see
 
 ## Where the CSS goes
 
-Kvist reads `~/.config/kvist/config.css`. Your rules are injected without a
-layer. Kvist's own rules all sit inside layers, and an unlayered rule beats a
-layered one whatever the selectors say. So your file always wins, and you
-never need `!important` or a longer selector.
+Kvist reads `~/.config/kvist/config.css`, or
+`$XDG_CONFIG_HOME/kvist/config.css` when that variable is set. Your rules are
+injected without a layer. Kvist's own rules all sit inside layers, and an
+unlayered rule beats a layered one whatever the selectors say. So your file
+always wins, and you never need `!important` or a longer selector.
 
 Kvist ships its styles in this order:
 
@@ -26,9 +27,12 @@ palette. Both sit under your file.
 
 Kvist touches `config.css` in two cases. A save from the settings page
 replaces the block marked `/* kvist:settings:start */` through
-`/* kvist:settings:end */`. Everything outside that block is yours, and Kvist
-never changes it. The first-run wizard also creates the file when it does not
-exist yet and you pick a density other than normal.
+`/* kvist:settings:end */`. It removes the old block and appends the new one at
+the end of the file, so an earlier `:root` rule for the same token can lose to
+the managed value. No block remains when every override is blank. Everything
+outside the block is yours, and Kvist never changes it. The first-run wizard
+also creates the file when it does not exist yet and you pick a density other
+than normal.
 
 ## Change a token
 
@@ -137,15 +141,16 @@ Style the drawn buttons with `--kv-window-controls-hover-bg`,
 - `start` is a large clock, a search field, and the quick links as tiles.
   `modern` and `neobrutalism` use it.
 
-The page shows the same widgets in both styles:
+The two styles share a clock and quick links. Each adds one widget of its own:
 
-- **Clock.** Uses `[newtab] timezone`, an IANA name or `UTC±n`. Without it, the
-  clock follows your system timezone.
-- **Quick links.** From `[[newtab.links]]`. Setting the links replaces the
-  default list rather than adding to it.
-- **Search.** Uses your `search` template, as the omnibox does.
-- **Scratchpad.** A free-text area, saved in the page's local storage and kept
-  across launches.
+- **Clock.** Both styles. Uses `[newtab] timezone`, an IANA name or `UTC±n`.
+  Without it, the clock follows your system timezone.
+- **Quick links.** Both styles. From `[[newtab.links]]`. Setting the links
+  replaces the default list rather than adding to it.
+- **Search.** The `start` layout. Uses your `search` template, as the omnibox
+  does.
+- **Scratchpad.** The `dashboard` layout. A free-text area, saved in the page's
+  local storage and kept across launches.
 
 The page is served by Kvist's `kvist://` scheme, with the shared reset, tokens,
 recipe, and colorscheme applied. Theme it with `--kv-newtab-*` tokens.

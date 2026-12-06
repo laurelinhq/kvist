@@ -65,6 +65,9 @@ false negatives.
 `adblock` in `config.toml` turns blocking on or off, live. The engine is built
 on first use and attached to `session.defaultSession`.
 
+Turning it off stops new filtering. It does not remove hiding rules already
+injected into open pages, so reload a page to clear them.
+
 `session.webRequest` allows one listener per event. Nothing else in Kvist may
 claim the same events while blocking is attached.
 

@@ -180,13 +180,13 @@ base = "vim"
 "k" = "find.prev"
 ```
 
-| Key           | Required | What it does                                                    |
-| ------------- | -------- | --------------------------------------------------------------- |
-| `format`      | yes      | Must be `1`. An unknown format skips the file.                  |
-| `name`        | no       | A display name.                                                 |
-| `description` | no       | A line for the settings page.                                   |
-| `base`        | no       | The engine and default keys to start from: `vim` or `standard`. |
-| `[keys]`      | no       | Bindings over the base.                                         |
+| Key           | Required | What it does                                                                                                 |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `format`      | yes      | Must be `1`. An unknown format skips its bindings, not the preset. `base` still applies, or `vim` if absent. |
+| `name`        | no       | A display name.                                                                                              |
+| `description` | no       | A line for the settings page.                                                                                |
+| `base`        | no       | The engine and default keys to start from: `vim` or `standard`.                                              |
+| `[keys]`      | no       | Bindings over the base.                                                                                      |
 
 `base` defaults to `vim`. `[keys]` in `config.toml` still goes on top of the
 preset. A preset with the same name as a built-in one replaces it. A name Kvist

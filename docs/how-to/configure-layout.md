@@ -33,7 +33,7 @@ Leave a field out to keep its default. A table that sets only `size` keeps
 the region, order, and visibility from the defaults or from the recipe.
 
 `size` accepts `px`, `ch`, `em`, `rem`, `%`, `vw`, and `vh`. Any other unit is
-rejected, and the default stays.
+rejected, and the recipe's size or the default applies.
 
 `order` sorts only inside one region. Two elements with the same order fall
 back to their default order. You rarely need to set it: an element keeps its
@@ -52,7 +52,8 @@ default order when it moves.
 | `completion` | `overlay`      | overlay only          | 6             | no completion lists                               |
 
 A region the element does not accept is rejected with a message, and the
-previous value stays. For example, the URL bar cannot go left or right.
+recipe's region or the default applies. For example, the URL bar cannot go left
+or right.
 
 Left and right run the full height of the window. Top and bottom sit above and
 below the page, between them. The page takes the space that is left.
@@ -64,7 +65,7 @@ match the panels. See [Theme tokens](../reference/theme-tokens.md).
 
 Some elements hide themselves but still open when needed:
 
-- The **omnibox** appears when you press `o` or run `:open`.
+- The **omnibox** appears when you press `o`, or `Mod+L` in standard mode.
 - The **status** row still shows prompts and errors while hidden. It drops
   ordinary messages.
 - The **find** line appears when `/` opens it. Match highlighting stays off
@@ -101,13 +102,14 @@ region = "floating"
 size = "80ch" # the palette's width
 ```
 
-There is no bar while the palette is closed. Press `o` to open a box over the
-page with the current URL selected. Type a URL, a search, or part of an open
-tab's title, bookmark, or history entry, then press Enter.
+There is no bar while the palette is closed. Press `o`, or `Mod+L` in standard
+mode, to open a box over the page with the current URL selected. Type a URL, a
+search, or part of an open tab's title, bookmark, or history entry, then press
+Enter.
 
-Press `:` to open the same box with a colon. A leading colon turns it into the
-command line, with command completion. Escape, or a click outside the box,
-closes it.
+Press `:`, or `Mod+Shift+P` in standard mode, to open the same box with a
+colon. A leading colon turns it into the command line, with command completion.
+Escape, or a click outside the box, closes it.
 
 While the palette is closed, a visible status row shows the mode and the URL.
 The palette has its own view above the page, so `[layout.completion] visible =

@@ -50,12 +50,15 @@ It also writes theme-token overrides to `config.css`, inside the managed block:
 /* kvist:settings:end */
 ```
 
-Kvist replaces only that block. Your own rules around it are kept byte for
-byte. A token set to blank is removed from the block, so the recipe and your
-own CSS decide it again.
+Kvist removes the old block and appends the new one at the end of the file.
+Your own rules are kept byte for byte, but a later `:root` rule wins over an
+earlier one. So a managed token can beat a declaration above it. A token set to
+blank is removed from the block, and no block remains when every override is
+blank.
 
 Density is stored as `--kv-density`: `0.85` for compact, `1` for normal, and
-`1.2` for comfortable. A normal density writes nothing.
+`1.2` for comfortable. The first-run wizard writes nothing for normal. A
+settings save, or a reopened wizard, writes `1` when you switch to normal.
 
 ## The setup wizard
 
@@ -78,9 +81,12 @@ To open the wizard again with your current choices:
 :setup
 ```
 
-A reopened wizard patches only the fields you change. It keeps every other
-byte of `config.toml`. It edits the managed `config.css` block rather than
-replacing the file.
+A reopened wizard patches the fields you change and keeps every other byte.
+When you change the recipe, it recalculates colorscheme, appearance, and the
+URL bar and tab regions. That can remove an override that matches the new
+recipe, so a later recipe change may change the colorscheme again. It edits the
+managed `config.css` block rather than replacing the file. A settings save does
+the same when you change the recipe there.
 
 ## Why the page refuses a change
 

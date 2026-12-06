@@ -13,14 +13,16 @@ Pick one with `colorscheme = "<name>"` in `config.toml`, or switch live with
 
 Three are built in:
 
-| Name        | Look                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------ |
-| `rose-pine` | [Rosé Pine](https://rosepinetheme.com/) when dark, Rosé Pine Dawn when light. The default. |
-| `violet`    | Soft greys with a violet accent.                                                           |
-| `riso`      | Bright print inks: yellow, pink, and blue, with near-black ink edges.                      |
+| Name        | Look                                                                                            |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `rose-pine` | [Rosé Pine](https://rosepinetheme.com/) when dark, Rosé Pine Dawn when light. Kvist's fallback. |
+| `violet`    | Soft greys with a violet accent.                                                                |
+| `riso`      | Bright print inks: yellow, pink, and blue, with near-black ink edges.                           |
 
 Without a `colorscheme` line, the recipe's pick applies. A name Kvist cannot
-find falls back to the recipe's pick, then to `rose-pine`.
+find falls back to the recipe's pick, then to `rose-pine`. When neither you nor
+the recipe names one, no colorscheme loads and the tokens keep their Rosé Pine
+defaults. `rose-pine` is the fallback, not an always-selected default.
 
 ## Pick light or dark
 
@@ -40,7 +42,9 @@ setting. You can also set `color-scheme` in `config.css`, which wins over
 ## Make your own
 
 A user colorscheme is one file,
-`~/.config/kvist/colorschemes/<name>.css`. It goes in
+`~/.config/kvist/colorschemes/<name>.css`, or
+`$XDG_CONFIG_HOME/kvist/colorschemes/<name>.css` when that variable is set. It
+goes in
 `@layer kvist.colorscheme` and sets every `--kv-color-*` role, each as
 `light-dark(<light>, <dark>)`.
 
@@ -74,7 +78,8 @@ Copy a built-in from
 list is in each file.
 
 A user colorscheme with the same name as a built-in one replaces it. Editing
-the one in use restyles live.
+the one in use restyles the chrome live. An open `kvist://newtab` keeps its
+old stylesheet until you reload it.
 
 ## Every role
 

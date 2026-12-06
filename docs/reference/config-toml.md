@@ -14,20 +14,24 @@ fix a mistake without losing your layout.
 
 ## Top-level keys
 
-| Key           | Type                            | Default            | Notes                                                                    |
-| ------------- | ------------------------------- | ------------------ | ------------------------------------------------------------------------ |
-| `recipe`      | string                          | `"tui"`            | A look and its defaults. An unknown name falls back to `tui`.            |
-| `colorscheme` | string                          | the recipe's pick  | A palette. An unknown name falls back to the recipe's, then `rose-pine`. |
-| `appearance`  | `"dark"`, `"light"`, `"system"` | the recipe's pick  | Light or dark chrome. `system` follows the OS.                           |
-| `homepage`    | string                          | `"kvist://newtab"` | What a new tab opens.                                                    |
-| `search`      | string with `{q}`               | DuckDuckGo         | Where non-URL text in the URL bar goes.                                  |
-| `adblock`     | boolean                         | `true`             | Network and cosmetic filtering.                                          |
+| Key           | Type                            | Default                    | Notes                                                                    |
+| ------------- | ------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
+| `recipe`      | string                          | `"tui"`                    | A look and its defaults. An unknown name falls back to `tui`.            |
+| `colorscheme` | string                          | the recipe's pick, or none | A palette. An unknown name falls back to the recipe's, then `rose-pine`. |
+| `appearance`  | `"dark"`, `"light"`, `"system"` | the recipe's pick          | Light or dark chrome. `system` follows the OS.                           |
+| `homepage`    | string                          | `"kvist://newtab"`         | What a new tab opens.                                                    |
+| `search`      | string with `{q}`               | DuckDuckGo                 | Where non-URL text in the URL bar goes.                                  |
+| `adblock`     | boolean                         | `true`                     | Network and cosmetic filtering.                                          |
 
 Names for recipes, colorschemes, and presets use lowercase letters, digits, and
 `-`.
 
 `search` must contain `{q}`, the place for the encoded query. A template
-without it is rejected; the old value stays.
+without it is rejected, DuckDuckGo applies, and the problem is reported. A
+previous value stays only when the whole file fails to parse.
+
+Without a `colorscheme` line, the recipe's pick applies. When neither you nor
+the recipe names one, no colorscheme loads and the token defaults stay.
 
 ```toml
 recipe = "modern"
@@ -91,8 +95,9 @@ One table per element: `tabs`, `omnibox`, `bookmarks`, `downloads`, `status`,
 
 Not every element accepts every region. `completion` accepts only `overlay`.
 `omnibox` accepts `top`, `bottom`, and `floating`. The others accept any edge.
-A region or `autohide` that the element does not support is rejected and the
-previous value stays.
+A region or `autohide` that the element does not support is rejected, and the
+recipe's value or the default applies. A file that fails to parse keeps the
+previous values.
 
 ```toml
 [layout.tabs]

@@ -33,7 +33,12 @@ Colours resolve from the most specific source:
 
 1. `colorscheme` in `config.toml`.
 2. The recipe's `colorscheme`.
-3. `rose-pine`.
+3. No colorscheme.
+
+A name Kvist cannot find falls back to the recipe's, then to `rose-pine`. When
+neither file names one, Kvist selects no colorscheme and loads no colorscheme
+CSS. The token defaults still use Rosé Pine colours, and the colorscheme layer
+may still hold an `appearance` declaration.
 
 Appearance resolves the same way:
 
@@ -80,8 +85,18 @@ tests check that each file stays in its lane.
 ## What the user changes
 
 The setup wizard and the settings page treat recipe, colorscheme, and
-appearance as three separate choices. A saved `config.toml` records only what
-differs from the recipe, so the recipe stays able to supply the rest.
+appearance as three separate choices, but they write differently.
+
+- A first-run wizard writes only the choices that differ from the recipe, so the
+  recipe can supply the rest.
+- The settings page changes only the fields you edit. An explicit value already
+  in `config.toml` stays, even when it matches the current recipe. For example,
+  `tui` with `colorscheme = "rose-pine"` keeps that line through a settings
+  save. A later recipe switch keeps that palette, because the explicit line
+  outranks the recipe.
+- Changing the recipe in the settings page or a reopened wizard recalculates
+  colorscheme, appearance, and the URL bar and tab regions. That can remove an
+  override that matches the new recipe.
 
 See [Write a recipe](../how-to/write-a-recipe.md) and
 [Write a colorscheme](../how-to/write-a-colorscheme.md).
