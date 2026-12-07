@@ -32,6 +32,8 @@ export const Msg = Schema.TaggedUnion({
   BookmarksChanged: { bookmarked: Schema.Array(Schema.String) },
   /** A committed main-frame load. The title at commit time is still the last page's. */
   VisitCommitted: { url: Schema.String, at: Schema.Finite },
+  /** The page's own title, which lands after its visit is recorded. */
+  TitleChanged: { url: Schema.String, title: Schema.String },
   /** Bookmark the page, or remove every bookmark it already has. */
   BookmarkToggled: { url: Schema.String, title: Schema.String },
   /** One row deleted from the bookmarks panel; other rows for the same URL stay. */
@@ -47,6 +49,7 @@ export type Msg = typeof Msg.Type;
 
 export const Cmd = Schema.TaggedUnion({
   RecordVisit: { url: Schema.String, at: Schema.Finite },
+  RetitleVisit: { url: Schema.String, title: Schema.String },
   AddBookmark: { url: Schema.String, title: Schema.String },
   RemoveBookmarks: { url: Schema.String },
   RemoveBookmark: { id: Schema.Int },
@@ -63,6 +66,10 @@ export function update(msg: Msg, model: Model): Next<Model, MessagesMsg, Cmd> {
       next({ bookmarked: new Set(bookmarked), zoom: new Map(zoom) }),
     BookmarksChanged: ({ bookmarked }) => next({ ...model, bookmarked: new Set(bookmarked) }),
     VisitCommitted: ({ url, at }) => next(model, [Cmd.cases.RecordVisit.make({ url, at })]),
+    TitleChanged: ({ url, title }) =>
+      title.trim() === ""
+        ? next(model)
+        : next(model, [Cmd.cases.RetitleVisit.make({ url, title })]),
     BookmarkToggled: ({ url, title }) =>
       model.bookmarked.has(url)
         ? next(model, [Cmd.cases.RemoveBookmarks.make({ url })], [say(`removed bookmark ${url}`)])

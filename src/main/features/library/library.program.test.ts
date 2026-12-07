@@ -44,6 +44,13 @@ test("a zoom change is clamped, kept for the next navigation, and saved", () => 
   expect(result.cmds).toEqual([C.SaveZoom.make({ origin: "https://a", level: 5.7 })]);
 });
 
+test("a page title renames its visit, and a blank one is ignored", () => {
+  expect(update(M.TitleChanged.make({ url: "https://a/", title: "A" }), loaded).cmds).toEqual([
+    C.RetitleVisit.make({ url: "https://a/", title: "A" }),
+  ]);
+  expect(update(M.TitleChanged.make({ url: "https://a/", title: " " }), loaded).cmds).toEqual([]);
+});
+
 test("a committed visit is recorded", () => {
   expect(update(M.VisitCommitted.make({ url: "https://a/", at: 5 }), loaded).cmds).toEqual([
     C.RecordVisit.make({ url: "https://a/", at: 5 }),

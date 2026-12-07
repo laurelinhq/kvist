@@ -15,6 +15,7 @@ const history = {
   record: (input: RecordInput) => runner.run((repo) => repo.record(input)),
   search: (pattern: string, limit?: number) => runner.run((repo) => repo.search(pattern, limit)),
   recent: (limit?: number) => runner.run((repo) => repo.recent(limit)),
+  retitle: (url: string, title: string) => runner.run((repo) => repo.retitle(url, title)),
 };
 
 const record = (url: string, title = url, visitedAt = 1): boolean =>
@@ -61,6 +62,31 @@ test("record appends a row per call, treating reloads as their own visit", () =>
   record("https://example.com/", "First", 1);
   record("https://example.com/", "Second", 2);
   expect(history.recent()).toHaveLength(2);
+});
+
+test("retitle names the URL's newest visit and leaves older ones", () => {
+  record("https://example.com/", "https://example.com/", 1);
+  record("https://other.com/", "https://other.com/", 2);
+  record("https://example.com/", "https://example.com/", 3);
+
+  history.retitle("https://example.com/", "Example");
+
+  expect(history.recent().map((row) => [row.visitedAt, row.title])).toEqual([
+    [3, "Example"],
+    [2, "https://other.com/"],
+    [1, "https://example.com/"],
+  ]);
+});
+
+test("retitle ignores an empty title and an unvisited URL", () => {
+  record("https://example.com/", "Example", 1);
+
+  history.retitle("https://example.com/", "");
+  history.retitle("https://never.example/", "Never");
+
+  expect(history.recent().map((row) => [row.url, row.title])).toEqual([
+    ["https://example.com/", "Example"],
+  ]);
 });
 
 test("search matches URL substrings", () => {

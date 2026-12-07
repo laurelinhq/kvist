@@ -17,6 +17,7 @@ export interface TabViewHooks {
   isBookmarked(url: string): boolean;
   connectPage(page: PageContents): PageSenders;
   navigated(page: PageContents, url: string): void;
+  titled(url: string, title: string): void;
   leftSettings(): void;
   inPageNavigation(page: PageContents, url: string): void;
   external(
@@ -246,6 +247,7 @@ export class TabViews {
       editable: (editable: boolean) =>
         hooks.dispatch(Msg.cases.TabEditableChanged.make({ id, editable, focused: true })),
       inPageNavigation: (page: PageContents, url: string) => hooks.inPageNavigation(page, url),
+      titled: (url: string, title: string) => hooks.titled(url, title),
       navigated: (page: PageContents, url: string) => {
         const allowed =
           !isSettingsUrl(url) ||

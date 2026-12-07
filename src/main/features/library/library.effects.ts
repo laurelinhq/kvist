@@ -22,6 +22,10 @@ export const interpret: Interpret<Msg | MessagesMsg, Cmd, never, Services> = (cm
       Effect.flatMap(Effect.service(HistoryRepo), (repo) =>
         Effect.asVoid(repo.record({ url, title: url, visitedAt: at })),
       ),
+    RetitleVisit: ({ url, title }) =>
+      Effect.flatMap(Effect.service(HistoryRepo), (repo) =>
+        Effect.asVoid(repo.retitle(url, title)),
+      ),
     AddBookmark: ({ url, title }) =>
       Effect.gen(function* () {
         const added = yield* (yield* BookmarksRepo).add({ url, title });

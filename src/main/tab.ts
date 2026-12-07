@@ -33,6 +33,8 @@ export interface TabCallbacks {
    * keyed to the URL rather than the document starts here.
    */
   navigated(page: PageContents, url: string): void;
+  /** The page set its title. Arrives after `navigated`, which only knows the last page's. */
+  titled(url: string, title: string): void;
   /** `window.open` or `target="_blank"`, which wants a tab next to this one. */
   openRequest(url: string, background: boolean, origin: string | null): void;
   found(result: FindResult | null): void;
@@ -473,7 +475,10 @@ export class Tab {
   #track(): void {
     const webContents = this.#page;
 
-    webContents.on("page-title-updated", (_event, title) => this.#update({ title }));
+    webContents.on("page-title-updated", (_event, title) => {
+      this.#update({ title });
+      this.#on.titled(webContents.getURL(), title);
+    });
     webContents.on("did-start-loading", () => this.#update({ loading: true }));
     webContents.on("did-stop-loading", () => this.#update({ loading: false }));
     webContents.on("page-favicon-updated", (_event, favicons) => {

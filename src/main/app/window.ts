@@ -206,10 +206,9 @@ export function createWindow(saved: SessionState | null): void {
     // document, so a SPA changing routes is restyled with nothing reloading.
     navigated: (contents, url) => {
       userStyles.applyTo(contents, url);
-      // The title at commit time is still the previous page's; the URL is
-      // the truthful answer until the real title lands.
       library(LibraryMsg.cases.VisitCommitted.make({ url, at: Date.now() }));
     },
+    titled: (url, title) => library(LibraryMsg.cases.TitleChanged.make({ url, title })),
     // SPA route changes are not history: every hash change would drown the
     // real visits.
     inPageNavigation: (contents, url) => {

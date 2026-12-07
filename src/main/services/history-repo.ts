@@ -34,6 +34,8 @@ export class HistoryRepo extends Context.Service<
      * because they have no place in a URL search.
      */
     readonly record: (input: RecordInput) => Effect.Effect<boolean>;
+    /** Names the URL's newest visit, which was recorded before its page had a title. */
+    readonly retitle: (url: string, title: string) => Effect.Effect<void>;
     /** URL or title substring, newest first. `%`, `_` and `\` match literally. */
     readonly search: (pattern: string, limit?: number) => Effect.Effect<ReadonlyArray<HistoryRow>>;
     readonly recent: (limit?: number) => Effect.Effect<ReadonlyArray<HistoryRow>>;
@@ -84,6 +86,20 @@ export class HistoryRepo extends Context.Service<
             Effect.catchCause((cause) =>
               Effect.as(Effect.logError("could not record a visit", cause), false),
             ),
+          );
+        },
+        retitle: (url, title) => {
+          if (parse(nonEmptyString, title).problem !== undefined) return Effect.void;
+
+          return sql`
+            UPDATE history SET title = ${title}
+            WHERE id = (
+              SELECT id FROM history WHERE url = ${url}
+              ORDER BY visited_at DESC, id DESC LIMIT 1
+            )
+          `.pipe(
+            Effect.asVoid,
+            Effect.catchCause((cause) => Effect.logError("could not retitle a visit", cause)),
           );
         },
         search: (pattern, limit = DEFAULT_LIMIT) => {

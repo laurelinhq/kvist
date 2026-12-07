@@ -168,6 +168,7 @@ function createTab(overrides: Partial<TabCallbacks> = {}, zoom?: ZoomStoreAccess
     editable: vi.fn(),
     inPageNavigation: vi.fn(),
     navigated: vi.fn(),
+    titled: vi.fn(),
     key: vi.fn(() => false),
     copyText: vi.fn(),
     menuCss: () => ".kv-menu {}",
@@ -610,6 +611,16 @@ test("a committed navigation is reported with the URL it landed on", () => {
   host.emit("did-navigate", EVENT);
 
   expect(navigated).toHaveBeenCalledWith(expect.anything(), "https://b.example/page");
+});
+
+test("a page title is reported with the URL it belongs to", () => {
+  const titled = vi.fn();
+  const { host } = createTab({ titled });
+
+  host.state.url = "https://b.example/page";
+  host.emit("page-title-updated", EVENT, "Page");
+
+  expect(titled).toHaveBeenCalledWith("https://b.example/page", "Page");
 });
 
 test("an error page is reported as the wrapper it is, not the site that failed", () => {
