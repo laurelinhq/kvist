@@ -204,12 +204,12 @@ export function createWindow(saved: SessionState | null): void {
     },
     // Both halves of "the URL changed". Styles key on the URL, not the
     // document, so a SPA changing routes is restyled with nothing reloading.
-    navigated: (contents, url) => {
+    navigated: (contents, url, tab, load) => {
       userStyles.applyTo(contents, url);
-      // The title at commit time is still the previous page's; the URL is
-      // the truthful answer until the real title lands.
-      library(LibraryMsg.cases.VisitCommitted.make({ url, at: Date.now() }));
+      library(LibraryMsg.cases.VisitCommitted.make({ tab, load, url, at: Date.now() }));
     },
+    titled: (tab, load, title) => library(LibraryMsg.cases.TitleChanged.make({ tab, load, title })),
+    gone: (tab) => library(LibraryMsg.cases.TabGone.make({ tab })),
     // SPA route changes are not history: every hash change would drown the
     // real visits.
     inPageNavigation: (contents, url) => {

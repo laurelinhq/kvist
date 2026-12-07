@@ -96,7 +96,6 @@
     0 0 0 4px color-mix(in srgb, var(--kv-color-accent) 22%, transparent);
   --kv-omnibox-actions-display: flex;
   --kv-omnibox-devtools-display: none;
-  --kv-omnibox-zoom-default-display: none;
   --kv-omnibox-prompt-fg: var(--kv-color-fg-faint);
   --kv-omnibox-button-fg: var(--kv-color-fg-dim);
   --kv-omnibox-button-hover-fg: var(--kv-color-fg);

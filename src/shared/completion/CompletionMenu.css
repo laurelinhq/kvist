@@ -79,11 +79,19 @@
   }
 
   .kv-completion__hint {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: var(--kv-completion-hint-max-width);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     color: var(--kv-completion-hint-fg);
   }
 
+  /* The row the keyboard is on shows its whole hint, so a URL can be read before it is opened. */
   .kv-completion__item.is-active .kv-completion__hint {
+    white-space: normal;
+    overflow-wrap: anywhere;
     color: var(--kv-completion-active-hint-fg);
   }
 }

@@ -9,7 +9,7 @@ test("a tab row carries its id as the value and its URL as the hint", () => {
   ).toEqual({ label: "Docs", value: "7", kind: "tab", hint: "https://docs.test/" });
 });
 
-test("a bookmark row hints its URL; a history row does not", () => {
+test("bookmark and history rows hint their URL", () => {
   expect(omniboxCandidate({ label: "Saved", value: "https://a.test/", kind: "bookmark" })).toEqual({
     label: "Saved",
     value: "https://a.test/",
@@ -21,6 +21,7 @@ test("a bookmark row hints its URL; a history row does not", () => {
     label: "Seen",
     value: "https://b.test/",
     kind: "history",
+    hint: "https://b.test/",
   });
 });
 

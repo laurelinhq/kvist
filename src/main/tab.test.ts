@@ -168,6 +168,7 @@ function createTab(overrides: Partial<TabCallbacks> = {}, zoom?: ZoomStoreAccess
     editable: vi.fn(),
     inPageNavigation: vi.fn(),
     navigated: vi.fn(),
+    titled: vi.fn(),
     key: vi.fn(() => false),
     copyText: vi.fn(),
     menuCss: () => ".kv-menu {}",
@@ -609,7 +610,52 @@ test("a committed navigation is reported with the URL it landed on", () => {
   host.state.url = "https://b.example/page";
   host.emit("did-navigate", EVENT);
 
-  expect(navigated).toHaveBeenCalledWith(expect.anything(), "https://b.example/page");
+  expect(navigated).toHaveBeenCalledWith(expect.anything(), "https://b.example/page", 1);
+});
+
+test("each committed load is numbered, and a title names the load it belongs to", () => {
+  const navigated = vi.fn();
+  const titled = vi.fn();
+  const { host } = createTab({ navigated, titled });
+
+  host.emit("did-navigate", EVENT);
+  host.emit("page-title-updated", EVENT, "First");
+  host.emit("did-navigate", EVENT);
+  host.emit("page-title-updated", EVENT, "Second");
+
+  expect(navigated.mock.calls.map((call) => call[2])).toEqual([1, 2]);
+  expect(titled.mock.calls).toEqual([
+    [1, "First"],
+    [2, "Second"],
+  ]);
+});
+
+test("a title after an in-page route change is not reported, even back on the loaded URL", () => {
+  const titled = vi.fn();
+  const { host } = createTab({ titled });
+
+  host.state.url = "https://b.example/page";
+  host.emit("did-navigate", EVENT);
+  host.state.url = "https://b.example/route";
+  host.emit("did-navigate-in-page", EVENT, "https://b.example/route", true);
+  host.emit("page-title-updated", EVENT, "Route");
+  host.state.url = "https://b.example/page";
+  host.emit("did-navigate-in-page", EVENT, "https://b.example/page", true);
+  host.emit("page-title-updated", EVENT, "Back");
+
+  expect(titled).not.toHaveBeenCalled();
+});
+
+test("an in-page update that keeps the loaded URL still reports titles", () => {
+  const titled = vi.fn();
+  const { host } = createTab({ titled });
+
+  host.state.url = "https://b.example/page";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-navigate-in-page", EVENT, "https://b.example/page", true);
+  host.emit("page-title-updated", EVENT, "Page");
+
+  expect(titled).toHaveBeenCalledWith(1, "Page");
 });
 
 test("an error page is reported as the wrapper it is, not the site that failed", () => {
@@ -621,7 +667,7 @@ test("an error page is reported as the wrapper it is, not the site that failed",
 
   // The strip shows the failed site, but a site's styles must not be injected
   // into our own error page.
-  expect(navigated).toHaveBeenCalledWith(expect.anything(), host.loaded[0]);
+  expect(navigated).toHaveBeenCalledWith(expect.anything(), host.loaded[0], 1);
   expect(errorPageTarget(host.loaded[0]!)?.url).toBe("https://gone.example");
 });
 

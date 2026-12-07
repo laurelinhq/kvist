@@ -308,7 +308,10 @@
     .start-tile:hover,
     .start-tile:focus-visible {
       color: var(--kv-newtab-tile-hover-fg);
-      background: var(--kv-newtab-tile-hover-bg);
+      background: var(
+        --kv-newtab-tile-hover-bg,
+        oklch(from var(--kv-newtab-tile-hover-bg-base) l c var(--kv-newtab-tile-h))
+      );
       transform: var(--kv-lift-transform);
     }
 
@@ -326,7 +329,10 @@
 
     .start-tile:hover .start-tile__mark,
     .start-tile:focus-visible .start-tile__mark {
-      background: var(--kv-newtab-tile-mark-hover-bg);
+      background: var(
+        --kv-newtab-tile-mark-hover-bg,
+        oklch(from var(--kv-newtab-tile-mark-hover-bg-base) l c var(--kv-newtab-tile-h))
+      );
       box-shadow: var(--kv-newtab-tile-mark-hover-shadow);
     }
 
@@ -339,10 +345,16 @@
       place-items: center;
       width: 48px;
       height: 48px;
-      color: var(--kv-newtab-tile-mark-fg);
+      color: var(
+        --kv-newtab-tile-mark-fg,
+        oklch(from var(--kv-newtab-tile-mark-fg-base) l c var(--kv-newtab-tile-h))
+      );
       font-size: 20px;
       font-weight: var(--kv-font-weight-strong);
-      background: var(--kv-newtab-tile-mark-bg);
+      background: var(
+        --kv-newtab-tile-mark-bg,
+        oklch(from var(--kv-newtab-tile-mark-bg-base) l c var(--kv-newtab-tile-h))
+      );
       border: var(--kv-newtab-tile-mark-border);
       border-radius: var(--kv-newtab-tile-mark-radius);
       box-shadow: var(--kv-newtab-tile-mark-shadow);

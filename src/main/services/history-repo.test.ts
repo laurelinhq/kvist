@@ -15,10 +15,11 @@ const history = {
   record: (input: RecordInput) => runner.run((repo) => repo.record(input)),
   search: (pattern: string, limit?: number) => runner.run((repo) => repo.search(pattern, limit)),
   recent: (limit?: number) => runner.run((repo) => repo.recent(limit)),
+  retitle: (id: number, title: string) => runner.run((repo) => repo.retitle(id, title)),
 };
 
 const record = (url: string, title = url, visitedAt = 1): boolean =>
-  history.record({ url, title, visitedAt });
+  history.record({ url, title, visitedAt }) !== null;
 
 test("record writes a row and the URL comes back from recent", () => {
   expect(record("https://example.com/", "Example", 1000)).toBe(true);
@@ -63,6 +64,34 @@ test("record appends a row per call, treating reloads as their own visit", () =>
   expect(history.recent()).toHaveLength(2);
 });
 
+test("record returns the id of the row it wrote, and null for a skipped one", () => {
+  const id = history.record({ url: "https://example.com/", title: "Example", visitedAt: 1 });
+
+  expect(history.recent()[0]?.id).toBe(id);
+  expect(history.record({ url: "data:text/html,hi", title: "x", visitedAt: 2 })).toBeNull();
+});
+
+test("retitle names only the visit it is given", () => {
+  const url = "https://example.com/";
+  const first = history.record({ url, title: url, visitedAt: 1 });
+  history.record({ url, title: url, visitedAt: 2 });
+
+  history.retitle(first!, "Example");
+
+  expect(history.recent().map((row) => [row.visitedAt, row.title])).toEqual([
+    [2, url],
+    [1, "Example"],
+  ]);
+});
+
+test("retitle ignores an empty title", () => {
+  const id = history.record({ url: "https://example.com/", title: "Example", visitedAt: 1 });
+
+  history.retitle(id!, "");
+
+  expect(history.recent()[0]?.title).toBe("Example");
+});
+
 test("search matches URL substrings", () => {
   record("https://example.com/", "Example", 1);
   record("https://other.com/", "Other", 2);
@@ -84,6 +113,17 @@ test("search returns rows newest first", () => {
   record("https://b.example/", "B", 2);
   record("https://c.example/", "C", 3);
   expect(history.search("example").map((row) => row.visitedAt)).toEqual([3, 2, 1]);
+});
+
+test("search returns one row per URL, so repeat visits leave room for others", () => {
+  record("https://old.example/", "Old", 1);
+
+  for (let i = 2; i < 12; i++) record("https://busy.example/", `Busy ${i}`, i);
+
+  expect(history.search("example", 2).map((row) => [row.url, row.title, row.visitedAt])).toEqual([
+    ["https://busy.example/", "Busy 11", 11],
+    ["https://old.example/", "Old", 1],
+  ]);
 });
 
 test("search respects the limit", () => {

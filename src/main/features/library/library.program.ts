@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { TabId } from "../../../shared/schema/browser";
 import { next, type Next } from "../../../shared/tea/program";
 import { clamp } from "../../zoom";
 import { type Msg as MessagesMsg, say } from "../messages/messages.program";
@@ -11,9 +12,18 @@ import { type Msg as MessagesMsg, say } from "../messages/messages.program";
 export interface Model {
   readonly bookmarked: ReadonlySet<string>;
   readonly zoom: ReadonlyMap<string, number>;
+  /** Each open tab's current load, so its title renames that load's visit only. */
+  readonly visits: ReadonlyMap<TabId, Visit>;
 }
 
-export const init: Model = { bookmarked: new Set(), zoom: new Map() };
+/** A null id is a visit still being written; its title waits for the row. */
+interface Visit {
+  readonly load: number;
+  readonly id: number | null;
+  readonly title: string | null;
+}
+
+export const init: Model = { bookmarked: new Set(), zoom: new Map(), visits: new Map() };
 
 const SessionState = Schema.Struct({
   tabs: Schema.Array(Schema.String),
@@ -31,7 +41,12 @@ export const Msg = Schema.TaggedUnion({
   },
   BookmarksChanged: { bookmarked: Schema.Array(Schema.String) },
   /** A committed main-frame load. The title at commit time is still the last page's. */
-  VisitCommitted: { url: Schema.String, at: Schema.Finite },
+  VisitCommitted: { tab: TabId, load: Schema.Int, url: Schema.String, at: Schema.Finite },
+  VisitRecorded: { tab: TabId, load: Schema.Int, id: Schema.Int },
+  VisitNotRecorded: { tab: TabId, load: Schema.Int },
+  /** The page's own title, which lands after its visit is committed. */
+  TitleChanged: { tab: TabId, load: Schema.Int, title: Schema.String },
+  TabGone: { tab: TabId },
   /** Bookmark the page, or remove every bookmark it already has. */
   BookmarkToggled: { url: Schema.String, title: Schema.String },
   /** One row deleted from the bookmarks panel; other rows for the same URL stay. */
@@ -46,7 +61,8 @@ export const Msg = Schema.TaggedUnion({
 export type Msg = typeof Msg.Type;
 
 export const Cmd = Schema.TaggedUnion({
-  RecordVisit: { url: Schema.String, at: Schema.Finite },
+  RecordVisit: { tab: TabId, load: Schema.Int, url: Schema.String, at: Schema.Finite },
+  RetitleVisit: { id: Schema.Int, title: Schema.String },
   AddBookmark: { url: Schema.String, title: Schema.String },
   RemoveBookmarks: { url: Schema.String },
   RemoveBookmark: { id: Schema.Int },
@@ -57,12 +73,58 @@ export const Cmd = Schema.TaggedUnion({
 
 export type Cmd = typeof Cmd.Type;
 
+const withVisit = (model: Model, tab: TabId, visit: Visit): Model => ({
+  ...model,
+  visits: new Map(model.visits).set(tab, visit),
+});
+
+function withoutVisit(model: Model, tab: TabId): Model {
+  const visits = new Map(model.visits);
+  visits.delete(tab);
+
+  return { ...model, visits };
+}
+
+/** The tab's visit, if it still belongs to this load: a newer load makes older replies stale. */
+function visitOf(model: Model, tab: TabId, load: number): Visit | undefined {
+  const visit = model.visits.get(tab);
+
+  return visit?.load === load ? visit : undefined;
+}
+
+const retitle = (visit: Visit): Cmd[] =>
+  visit.id === null || visit.title === null
+    ? []
+    : [Cmd.cases.RetitleVisit.make({ id: visit.id, title: visit.title })];
+
 export function update(msg: Msg, model: Model): Next<Model, MessagesMsg, Cmd> {
   return Msg.match(msg, {
     LibraryLoaded: ({ bookmarked, zoom }) =>
-      next({ bookmarked: new Set(bookmarked), zoom: new Map(zoom) }),
+      next({ ...model, bookmarked: new Set(bookmarked), zoom: new Map(zoom) }),
     BookmarksChanged: ({ bookmarked }) => next({ ...model, bookmarked: new Set(bookmarked) }),
-    VisitCommitted: ({ url, at }) => next(model, [Cmd.cases.RecordVisit.make({ url, at })]),
+    VisitCommitted: ({ tab, load, url, at }) =>
+      next(withVisit(model, tab, { load, id: null, title: null }), [
+        Cmd.cases.RecordVisit.make({ tab, load, url, at }),
+      ]),
+    VisitRecorded: ({ tab, load, id }) => {
+      const known = visitOf(model, tab, load);
+
+      if (known === undefined) return next(model);
+      const visit = { ...known, id };
+
+      return next(withVisit(model, tab, visit), retitle(visit));
+    },
+    VisitNotRecorded: ({ tab, load }) =>
+      visitOf(model, tab, load) === undefined ? next(model) : next(withoutVisit(model, tab)),
+    TitleChanged: ({ tab, load, title }) => {
+      const known = visitOf(model, tab, load);
+
+      if (known === undefined || title.trim() === "") return next(model);
+      const visit = { ...known, title };
+
+      return next(withVisit(model, tab, visit), retitle(visit));
+    },
+    TabGone: ({ tab }) => next(withoutVisit(model, tab)),
     BookmarkToggled: ({ url, title }) =>
       model.bookmarked.has(url)
         ? next(model, [Cmd.cases.RemoveBookmarks.make({ url })], [say(`removed bookmark ${url}`)])

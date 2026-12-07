@@ -10,12 +10,7 @@ export function omniboxCandidate(row: OmniboxSuggestion): CompletionCandidate {
     return { label: row.label, value: String(row.tabId), kind: "tab", hint: row.value };
   }
 
-  // A history row's label is usually its URL already, so a hint would repeat it.
-  if (row.kind === "bookmark") {
-    return { label: row.label, value: row.value, kind: row.kind, hint: row.value };
-  }
-
-  return { label: row.label, value: row.value, kind: row.kind };
+  return { label: row.label, value: row.value, kind: row.kind, hint: row.value };
 }
 
 export interface OmniboxTarget {
