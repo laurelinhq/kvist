@@ -112,6 +112,17 @@ test("search returns rows newest first", () => {
   expect(history.search("example").map((row) => row.visitedAt)).toEqual([3, 2, 1]);
 });
 
+test("search returns one row per URL, so repeat visits leave room for others", () => {
+  record("https://old.example/", "Old", 1);
+
+  for (let i = 2; i < 12; i++) record("https://busy.example/", `Busy ${i}`, i);
+
+  expect(history.search("example", 2).map((row) => [row.url, row.title, row.visitedAt])).toEqual([
+    ["https://busy.example/", "Busy 11", 11],
+    ["https://old.example/", "Old", 1],
+  ]);
+});
+
 test("search respects the limit", () => {
   for (let i = 0; i < 10; i++) record(`https://x.example/${i}`, `X ${i}`, i);
   expect(history.search("example", 3)).toHaveLength(3);

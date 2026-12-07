@@ -36,7 +36,10 @@ export class HistoryRepo extends Context.Service<
     readonly record: (input: RecordInput) => Effect.Effect<boolean>;
     /** Names the URL's newest visit, which was recorded before its page had a title. */
     readonly retitle: (url: string, title: string) => Effect.Effect<void>;
-    /** URL or title substring, newest first. `%`, `_` and `\` match literally. */
+    /**
+     * The newest matching visit per URL, by URL or title substring, newest
+     * first. `%`, `_` and `\` match literally.
+     */
     readonly search: (pattern: string, limit?: number) => Effect.Effect<ReadonlyArray<HistoryRow>>;
     readonly recent: (limit?: number) => Effect.Effect<ReadonlyArray<HistoryRow>>;
   }
@@ -50,9 +53,11 @@ export class HistoryRepo extends Context.Service<
       const searchRows = SqlSchema.findAll({
         Request: Search,
         Result: HistoryRow,
+        // SQLite fills the bare columns from the row that holds the MAX.
         execute: ({ like, limit }) => sql`
-          SELECT ${columns} FROM history
+          SELECT id, url, title, origin, MAX(visited_at) AS visited_at FROM history
           WHERE url LIKE ${like} ESCAPE '\\' OR title LIKE ${like} ESCAPE '\\'
+          GROUP BY url
           ORDER BY visited_at DESC, id DESC LIMIT ${limit}
         `,
       });
