@@ -32,9 +32,9 @@ export interface TabCallbacks {
    * A main-frame navigation committed, with the URL it landed on. Anything
    * keyed to the URL rather than the document starts here.
    */
-  navigated(page: PageContents, url: string): void;
+  navigated(page: PageContents, url: string, load: number): void;
   /** The page set its title. Arrives after `navigated`, which only knows the last page's. */
-  titled(url: string, title: string): void;
+  titled(load: number, title: string): void;
   /** `window.open` or `target="_blank"`, which wants a tab next to this one. */
   openRequest(url: string, background: boolean, origin: string | null): void;
   found(result: FindResult | null): void;
@@ -110,6 +110,10 @@ export class Tab {
   #title: string;
   #url: string;
   #documentUrl: string;
+  /** Counts committed loads, so a title can name the load it belongs to. */
+  #load = 0;
+  /** An in-page route left the committed URL. Coming back records no visit either. */
+  #routedAway = false;
   #favicon: string | null = null;
   #loading = true;
   /** Whether this tab currently has something typable focused. */
@@ -477,10 +481,8 @@ export class Tab {
 
     webContents.on("page-title-updated", (_event, title) => {
       this.#update({ title });
-      const url = webContents.getURL();
 
-      // An in-page route change records no visit, so its title must not rename one.
-      if (url === this.#documentUrl) this.#on.titled(url, title);
+      if (!this.#routedAway) this.#on.titled(this.#load, title);
     });
     webContents.on("did-start-loading", () => this.#update({ loading: true }));
     webContents.on("did-stop-loading", () => this.#update({ loading: false }));
@@ -615,6 +617,8 @@ export class Tab {
       const previous = this.#documentUrl;
       const committed = webContents.getURL();
       this.#documentUrl = committed;
+      this.#load += 1;
+      this.#routedAway = false;
       // The menu's document is gone, and with it the menu; only the stash
       // needs forgetting. No hide is sent — the new page never showed one.
       this.#menu = null;
@@ -641,10 +645,12 @@ export class Tab {
       // error page is its own document, and styling it as the site that failed
       // would inject a site's CSS into our wrapper. Same call the zoom above
       // makes.
-      this.#on.navigated(webContents, webContents.getURL());
+      this.#on.navigated(webContents, webContents.getURL(), this.#load);
     });
     webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
       trackUrl();
+
+      if (isMainFrame && url !== this.#documentUrl) this.#routedAway = true;
 
       if (isMainFrame) this.#on.inPageNavigation(webContents, url);
     });
