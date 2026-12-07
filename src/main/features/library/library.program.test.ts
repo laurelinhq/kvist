@@ -44,61 +44,69 @@ test("a zoom change is clamped, kept for the next navigation, and saved", () => 
   expect(result.cmds).toEqual([C.SaveZoom.make({ origin: "https://a", level: 5.7 })]);
 });
 
-const committed = update(M.VisitCommitted.make({ url: "https://a/", at: 5 }), loaded);
-const recorded = update(M.VisitRecorded.make({ url: "https://a/", id: 9 }), committed.model);
+const URL = "https://a/";
+
+const commit = (model: typeof loaded, tab: number, load: number) =>
+  update(M.VisitCommitted.make({ tab, load, url: URL, at: load }), model);
+
+const committed = commit(loaded, 1, 1);
+const recorded = update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), committed.model);
+
+const title = (model: typeof loaded, tab: number, load: number, text = "A") =>
+  update(M.TitleChanged.make({ tab, load, title: text }), model);
 
 test("a committed visit is recorded", () => {
-  expect(committed.cmds).toEqual([C.RecordVisit.make({ url: "https://a/", at: 5 })]);
+  expect(committed.cmds).toEqual([C.RecordVisit.make({ tab: 1, load: 1, url: URL, at: 1 })]);
 });
 
 test("a page title renames the visit its load recorded", () => {
   expect(recorded.cmds).toEqual([]);
-  expect(
-    update(M.TitleChanged.make({ url: "https://a/", title: "A" }), recorded.model).cmds,
-  ).toEqual([C.RetitleVisit.make({ id: 9, title: "A" })]);
+  expect(title(recorded.model, 1, 1).cmds).toEqual([C.RetitleVisit.make({ id: 9, title: "A" })]);
 });
 
 test("a title that lands before its row waits for it", () => {
-  const titled = update(M.TitleChanged.make({ url: "https://a/", title: "A" }), committed.model);
+  const titled = title(committed.model, 1, 1);
 
   expect(titled.cmds).toEqual([]);
-  expect(update(M.VisitRecorded.make({ url: "https://a/", id: 9 }), titled.model).cmds).toEqual([
+  expect(update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), titled.model).cmds).toEqual([
     C.RetitleVisit.make({ id: 9, title: "A" }),
   ]);
 });
 
-test("a blank title, an unrecorded load, or an unknown URL renames nothing", () => {
-  const failed = update(M.VisitNotRecorded.make({ url: "https://a/" }), committed.model);
+test("a blank title, an unrecorded load, or an unknown tab renames nothing", () => {
+  const failed = update(M.VisitNotRecorded.make({ tab: 1, load: 1 }), committed.model);
 
-  expect(update(M.TitleChanged.make({ url: "https://a/", title: " " }), recorded.model)).toEqual({
-    model: recorded.model,
-    cmds: [],
-    msgs: [],
-  });
-  expect(update(M.TitleChanged.make({ url: "https://a/", title: "A" }), failed.model).cmds).toEqual(
-    [],
-  );
-  expect(
-    update(M.TitleChanged.make({ url: "https://b/", title: "B" }), recorded.model).cmds,
-  ).toEqual([]);
+  expect(title(recorded.model, 1, 1, " ")).toEqual({ model: recorded.model, cmds: [], msgs: [] });
+  expect(title(failed.model, 1, 1).cmds).toEqual([]);
+  expect(title(recorded.model, 2, 1).cmds).toEqual([]);
 });
 
-test("a later load of the same URL takes over its titles", () => {
-  const again = update(M.VisitCommitted.make({ url: "https://a/", at: 6 }), recorded.model);
-  const titled = update(M.TitleChanged.make({ url: "https://a/", title: "A" }), again.model);
+test("another tab on the same URL keeps its own visit", () => {
+  const second = update(
+    M.VisitRecorded.make({ tab: 2, load: 1, id: 10 }),
+    commit(recorded.model, 2, 1).model,
+  );
 
-  expect(titled.cmds).toEqual([]);
-  expect(update(M.VisitRecorded.make({ url: "https://a/", id: 10 }), titled.model).cmds).toEqual([
-    C.RetitleVisit.make({ id: 10, title: "A" }),
+  expect(title(second.model, 1, 1, "One").cmds).toEqual([
+    C.RetitleVisit.make({ id: 9, title: "One" }),
+  ]);
+  expect(title(second.model, 2, 1, "Two").cmds).toEqual([
+    C.RetitleVisit.make({ id: 10, title: "Two" }),
   ]);
 });
 
-test("only the last 200 loaded URLs keep their visit", () => {
-  let model = recorded.model;
+test("replies and titles from an older load of the tab rename nothing", () => {
+  const again = commit(recorded.model, 1, 2);
+  const stale = update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), again.model);
 
-  for (let i = 0; i < 200; i++)
-    model = update(M.VisitCommitted.make({ url: `https://n${i}/`, at: i }), model).model;
+  expect(title(again.model, 1, 1).cmds).toEqual([]);
+  expect(stale).toEqual({ model: again.model, cmds: [], msgs: [] });
+  expect(update(M.VisitNotRecorded.make({ tab: 1, load: 1 }), again.model).model).toBe(again.model);
+});
 
-  expect(model.visits.size).toBe(200);
-  expect(model.visits.has("https://a/")).toBe(false);
+test("a closed tab forgets its visit", () => {
+  const gone = update(M.TabGone.make({ tab: 1 }), recorded.model);
+
+  expect(gone.model.visits.size).toBe(0);
+  expect(title(gone.model, 1, 1).cmds).toEqual([]);
 });

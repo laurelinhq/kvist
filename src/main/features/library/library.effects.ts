@@ -18,13 +18,13 @@ const reloadBookmarks = (dispatch: (msg: Msg) => void) =>
 
 export const interpret: Interpret<Msg | MessagesMsg, Cmd, never, Services> = (cmd, dispatch) =>
   Cmd.match(cmd, {
-    RecordVisit: ({ url, at }) =>
+    RecordVisit: ({ tab, load, url, at }) =>
       Effect.flatMap(Effect.service(HistoryRepo), (repo) =>
         Effect.map(repo.record({ url, title: url, visitedAt: at }), (id) =>
           dispatch(
             id === null
-              ? Msg.cases.VisitNotRecorded.make({ url })
-              : Msg.cases.VisitRecorded.make({ url, id }),
+              ? Msg.cases.VisitNotRecorded.make({ tab, load })
+              : Msg.cases.VisitRecorded.make({ tab, load, id }),
           ),
         ),
       ),

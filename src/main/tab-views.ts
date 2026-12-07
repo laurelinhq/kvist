@@ -16,8 +16,10 @@ export interface TabViewHooks {
   key(input: KeyInput, source: KeySource): boolean;
   isBookmarked(url: string): boolean;
   connectPage(page: PageContents): PageSenders;
-  navigated(page: PageContents, url: string): void;
-  titled(url: string, title: string): void;
+  navigated(page: PageContents, url: string, tab: TabId, load: number): void;
+  titled(tab: TabId, load: number, title: string): void;
+  /** The tab is closed or dead. */
+  gone(tab: TabId): void;
   leftSettings(): void;
   inPageNavigation(page: PageContents, url: string): void;
   external(
@@ -221,6 +223,7 @@ export class TabViews {
     this.#tabs.get(id)?.markDead();
     this.#tabs.delete(id);
     this.#views.delete(id);
+    this.#hooks.gone(id);
   }
 
   #callbacks(id: TabId) {
@@ -247,8 +250,8 @@ export class TabViews {
       editable: (editable: boolean) =>
         hooks.dispatch(Msg.cases.TabEditableChanged.make({ id, editable, focused: true })),
       inPageNavigation: (page: PageContents, url: string) => hooks.inPageNavigation(page, url),
-      titled: (url: string, title: string) => hooks.titled(url, title),
-      navigated: (page: PageContents, url: string) => {
+      titled: (load: number, title: string) => hooks.titled(id, load, title),
+      navigated: (page: PageContents, url: string, load: number) => {
         const allowed =
           !isSettingsUrl(url) ||
           allowSettingsNavigation(
@@ -258,7 +261,7 @@ export class TabViews {
             (owner) => hooks.dispatch(Msg.cases.TabActivated.make({ id: owner })),
           );
 
-        if (allowed) hooks.navigated(page, url);
+        if (allowed) hooks.navigated(page, url, id, load);
       },
       settingsNavigation: () =>
         allowSettingsNavigation(
