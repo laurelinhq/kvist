@@ -221,8 +221,8 @@
   --kv-newtab-tile-fg: var(--kv-color-fg);
   --kv-newtab-tile-hover-bg: transparent;
   --kv-newtab-tile-radius: var(--kv-radius);
-  --kv-newtab-tile-mark-bg: oklch(86% 0.15 var(--kv-newtab-tile-h, 90));
-  --kv-newtab-tile-mark-hover-bg: oklch(90% 0.13 var(--kv-newtab-tile-h, 90));
+  --kv-newtab-tile-mark-bg: oklch(86% 0.15 90);
+  --kv-newtab-tile-mark-hover-bg: oklch(90% 0.13 90);
   --kv-newtab-tile-mark-fg: var(--kv-color-on-accent);
   --kv-newtab-tile-mark-radius: var(--kv-radius-control);
   --kv-newtab-tile-mark-border: 2px solid var(--kv-color-border);

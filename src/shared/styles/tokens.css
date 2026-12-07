@@ -305,27 +305,21 @@
     --kv-newtab-tile-fg: var(--kv-color-fg-dim);
     --kv-newtab-tile-hover-fg: var(--kv-color-fg);
     --kv-newtab-tile-bg: transparent;
-    --kv-newtab-tile-hover-bg: color-mix(
-      in oklch,
-      oklch(65% 0.14 var(--kv-newtab-tile-h, 270)) 8%,
-      transparent
-    );
+    /* Each tile keeps a tile colour's lightness, chroma and alpha, and swaps
+       in its own hue (--kv-newtab-tile-h). */
+    --kv-newtab-tile-hover-bg: color-mix(in oklch, oklch(65% 0.14 270) 8%, transparent);
     --kv-newtab-tile-radius: var(--kv-radius);
-    /* Each tile brings its own hue in --kv-newtab-tile-h; 270 is the fallback. */
     --kv-newtab-tile-mark-bg: color-mix(
       in oklch,
-      oklch(65% 0.14 var(--kv-newtab-tile-h, 270)) 16%,
+      oklch(65% 0.14 270) 16%,
       var(--kv-color-bg-raised)
     );
     --kv-newtab-tile-mark-hover-bg: color-mix(
       in oklch,
-      oklch(65% 0.14 var(--kv-newtab-tile-h, 270)) 24%,
+      oklch(65% 0.14 270) 24%,
       var(--kv-color-bg-raised)
     );
-    --kv-newtab-tile-mark-fg: light-dark(
-      oklch(45% 0.15 var(--kv-newtab-tile-h, 270)),
-      oklch(80% 0.1 var(--kv-newtab-tile-h, 270))
-    );
+    --kv-newtab-tile-mark-fg: light-dark(oklch(45% 0.15 270), oklch(80% 0.1 270));
     --kv-newtab-tile-mark-radius: var(--kv-radius-control);
     --kv-newtab-tile-mark-border: none;
     --kv-newtab-tile-mark-shadow: none;
