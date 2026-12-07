@@ -166,6 +166,10 @@ link's name. Four tile colours follow that hue: `--kv-newtab-tile-hover-bg`,
 - Set its `-base` token instead to keep a hue per tile. The tile keeps the
   colour's lightness, chroma, and alpha, and uses its own hue.
 
+A recipe can set a tile colour itself. Then its `-base` token has no effect
+until you set the colour back to `initial`. `neobrutalism` sets
+`--kv-newtab-tile-hover-bg` and `--kv-newtab-tile-mark-fg` this way.
+
 ```css
 :root {
   /* Every tile's letter in the same red. */
