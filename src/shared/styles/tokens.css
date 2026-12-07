@@ -454,6 +454,8 @@
     --kv-completion-active-hint-fg: var(--kv-completion-hint-fg);
     --kv-completion-fg: var(--kv-color-fg);
     --kv-completion-hint-fg: var(--kv-color-fg-faint);
+    /* How much of a row a long hint may take before it is cut short. */
+    --kv-completion-hint-max-width: 50%;
     --kv-completion-hover-bg: var(--kv-color-bg-raised);
     --kv-completion-hover-fg: var(--kv-color-accent);
     /* Fallback badge colour for a candidate whose kind has no dedicated

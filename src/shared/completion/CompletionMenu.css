@@ -79,7 +79,12 @@
   }
 
   .kv-completion__hint {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: var(--kv-completion-hint-max-width);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     color: var(--kv-completion-hint-fg);
   }
 
