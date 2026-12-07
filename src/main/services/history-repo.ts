@@ -29,13 +29,13 @@ export class HistoryRepo extends Context.Service<
   HistoryRepo,
   {
     /**
-     * Appends one visit, or returns false: error-page wrappers, opaque
-     * origins (`data:`, `blob:`) and invalid input are skipped on purpose,
-     * because they have no place in a URL search.
+     * Appends one visit and returns its id, or null: error-page wrappers,
+     * opaque origins (`data:`, `blob:`) and invalid input are skipped on
+     * purpose, because they have no place in a URL search.
      */
-    readonly record: (input: RecordInput) => Effect.Effect<boolean>;
-    /** Names the URL's newest visit, which was recorded before its page had a title. */
-    readonly retitle: (url: string, title: string) => Effect.Effect<void>;
+    readonly record: (input: RecordInput) => Effect.Effect<number | null>;
+    /** Names a visit that was recorded before its page had a title. */
+    readonly retitle: (id: number, title: string) => Effect.Effect<void>;
     /**
      * The newest matching visit per URL, by URL or title substring, newest
      * first. `%`, `_` and `\` match literally.
@@ -80,29 +80,25 @@ export class HistoryRepo extends Context.Service<
         record: (input) => {
           const validated = parse(RecordInput, input);
 
-          if (validated.problem !== undefined) return Effect.succeed(false);
+          if (validated.problem !== undefined) return Effect.succeed(null);
           const { url, title, visitedAt } = validated.value;
           const origin = originOf(url);
 
-          if (origin === null || errorPageTarget(url) !== null) return Effect.succeed(false);
+          if (origin === null || errorPageTarget(url) !== null) return Effect.succeed(null);
 
-          return sql`INSERT INTO history ${sql.insert({ url, title, origin, visitedAt })}`.pipe(
-            Effect.as(true),
+          return sql<{ id: number }>`
+            INSERT INTO history ${sql.insert({ url, title, origin, visitedAt })} RETURNING id
+          `.pipe(
+            Effect.map((rows) => rows[0]?.id ?? null),
             Effect.catchCause((cause) =>
-              Effect.as(Effect.logError("could not record a visit", cause), false),
+              Effect.as(Effect.logError("could not record a visit", cause), null),
             ),
           );
         },
-        retitle: (url, title) => {
+        retitle: (id, title) => {
           if (parse(nonEmptyString, title).problem !== undefined) return Effect.void;
 
-          return sql`
-            UPDATE history SET title = ${title}
-            WHERE id = (
-              SELECT id FROM history WHERE url = ${url}
-              ORDER BY visited_at DESC, id DESC LIMIT 1
-            )
-          `.pipe(
+          return sql`UPDATE history SET title = ${title} WHERE id = ${id}`.pipe(
             Effect.asVoid,
             Effect.catchCause((cause) => Effect.logError("could not retitle a visit", cause)),
           );

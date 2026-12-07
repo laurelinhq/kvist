@@ -20,12 +20,16 @@ export const interpret: Interpret<Msg | MessagesMsg, Cmd, never, Services> = (cm
   Cmd.match(cmd, {
     RecordVisit: ({ url, at }) =>
       Effect.flatMap(Effect.service(HistoryRepo), (repo) =>
-        Effect.asVoid(repo.record({ url, title: url, visitedAt: at })),
+        Effect.map(repo.record({ url, title: url, visitedAt: at }), (id) =>
+          dispatch(
+            id === null
+              ? Msg.cases.VisitNotRecorded.make({ url })
+              : Msg.cases.VisitRecorded.make({ url, id }),
+          ),
+        ),
       ),
-    RetitleVisit: ({ url, title }) =>
-      Effect.flatMap(Effect.service(HistoryRepo), (repo) =>
-        Effect.asVoid(repo.retitle(url, title)),
-      ),
+    RetitleVisit: ({ id, title }) =>
+      Effect.flatMap(Effect.service(HistoryRepo), (repo) => repo.retitle(id, title)),
     AddBookmark: ({ url, title }) =>
       Effect.gen(function* () {
         const added = yield* (yield* BookmarksRepo).add({ url, title });

@@ -15,11 +15,11 @@ const history = {
   record: (input: RecordInput) => runner.run((repo) => repo.record(input)),
   search: (pattern: string, limit?: number) => runner.run((repo) => repo.search(pattern, limit)),
   recent: (limit?: number) => runner.run((repo) => repo.recent(limit)),
-  retitle: (url: string, title: string) => runner.run((repo) => repo.retitle(url, title)),
+  retitle: (id: number, title: string) => runner.run((repo) => repo.retitle(id, title)),
 };
 
 const record = (url: string, title = url, visitedAt = 1): boolean =>
-  history.record({ url, title, visitedAt });
+  history.record({ url, title, visitedAt }) !== null;
 
 test("record writes a row and the URL comes back from recent", () => {
   expect(record("https://example.com/", "Example", 1000)).toBe(true);
@@ -64,29 +64,32 @@ test("record appends a row per call, treating reloads as their own visit", () =>
   expect(history.recent()).toHaveLength(2);
 });
 
-test("retitle names the URL's newest visit and leaves older ones", () => {
-  record("https://example.com/", "https://example.com/", 1);
-  record("https://other.com/", "https://other.com/", 2);
-  record("https://example.com/", "https://example.com/", 3);
+test("record returns the id of the row it wrote, and null for a skipped one", () => {
+  const id = history.record({ url: "https://example.com/", title: "Example", visitedAt: 1 });
 
-  history.retitle("https://example.com/", "Example");
+  expect(history.recent()[0]?.id).toBe(id);
+  expect(history.record({ url: "data:text/html,hi", title: "x", visitedAt: 2 })).toBeNull();
+});
+
+test("retitle names only the visit it is given", () => {
+  const url = "https://example.com/";
+  const first = history.record({ url, title: url, visitedAt: 1 });
+  history.record({ url, title: url, visitedAt: 2 });
+
+  history.retitle(first!, "Example");
 
   expect(history.recent().map((row) => [row.visitedAt, row.title])).toEqual([
-    [3, "Example"],
-    [2, "https://other.com/"],
-    [1, "https://example.com/"],
+    [2, url],
+    [1, "Example"],
   ]);
 });
 
-test("retitle ignores an empty title and an unvisited URL", () => {
-  record("https://example.com/", "Example", 1);
+test("retitle ignores an empty title", () => {
+  const id = history.record({ url: "https://example.com/", title: "Example", visitedAt: 1 });
 
-  history.retitle("https://example.com/", "");
-  history.retitle("https://never.example/", "Never");
+  history.retitle(id!, "");
 
-  expect(history.recent().map((row) => [row.url, row.title])).toEqual([
-    ["https://example.com/", "Example"],
-  ]);
+  expect(history.recent()[0]?.title).toBe("Example");
 });
 
 test("search matches URL substrings", () => {

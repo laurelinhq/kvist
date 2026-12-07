@@ -44,21 +44,61 @@ test("a zoom change is clamped, kept for the next navigation, and saved", () => 
   expect(result.cmds).toEqual([C.SaveZoom.make({ origin: "https://a", level: 5.7 })]);
 });
 
-test("a page title renames its visit, and a blank one is ignored", () => {
-  expect(update(M.TitleChanged.make({ url: "https://a/", title: "A" }), loaded)).toEqual({
-    model: loaded,
-    cmds: [C.RetitleVisit.make({ url: "https://a/", title: "A" })],
-    msgs: [],
-  });
-  expect(update(M.TitleChanged.make({ url: "https://a/", title: " " }), loaded)).toEqual({
-    model: loaded,
+const committed = update(M.VisitCommitted.make({ url: "https://a/", at: 5 }), loaded);
+const recorded = update(M.VisitRecorded.make({ url: "https://a/", id: 9 }), committed.model);
+
+test("a committed visit is recorded", () => {
+  expect(committed.cmds).toEqual([C.RecordVisit.make({ url: "https://a/", at: 5 })]);
+});
+
+test("a page title renames the visit its load recorded", () => {
+  expect(recorded.cmds).toEqual([]);
+  expect(
+    update(M.TitleChanged.make({ url: "https://a/", title: "A" }), recorded.model).cmds,
+  ).toEqual([C.RetitleVisit.make({ id: 9, title: "A" })]);
+});
+
+test("a title that lands before its row waits for it", () => {
+  const titled = update(M.TitleChanged.make({ url: "https://a/", title: "A" }), committed.model);
+
+  expect(titled.cmds).toEqual([]);
+  expect(update(M.VisitRecorded.make({ url: "https://a/", id: 9 }), titled.model).cmds).toEqual([
+    C.RetitleVisit.make({ id: 9, title: "A" }),
+  ]);
+});
+
+test("a blank title, an unrecorded load, or an unknown URL renames nothing", () => {
+  const failed = update(M.VisitNotRecorded.make({ url: "https://a/" }), committed.model);
+
+  expect(update(M.TitleChanged.make({ url: "https://a/", title: " " }), recorded.model)).toEqual({
+    model: recorded.model,
     cmds: [],
     msgs: [],
   });
+  expect(update(M.TitleChanged.make({ url: "https://a/", title: "A" }), failed.model).cmds).toEqual(
+    [],
+  );
+  expect(
+    update(M.TitleChanged.make({ url: "https://b/", title: "B" }), recorded.model).cmds,
+  ).toEqual([]);
 });
 
-test("a committed visit is recorded", () => {
-  expect(update(M.VisitCommitted.make({ url: "https://a/", at: 5 }), loaded).cmds).toEqual([
-    C.RecordVisit.make({ url: "https://a/", at: 5 }),
+test("a later load of the same URL takes over its titles", () => {
+  const again = update(M.VisitCommitted.make({ url: "https://a/", at: 6 }), recorded.model);
+  const titled = update(M.TitleChanged.make({ url: "https://a/", title: "A" }), again.model);
+
+  expect(titled.cmds).toEqual([]);
+  expect(update(M.VisitRecorded.make({ url: "https://a/", id: 10 }), titled.model).cmds).toEqual([
+    C.RetitleVisit.make({ id: 10, title: "A" }),
   ]);
+});
+
+test("only the last 200 loaded URLs keep their visit", () => {
+  let model = recorded.model;
+
+  for (let i = 0; i < 200; i++)
+    model = update(M.VisitCommitted.make({ url: `https://n${i}/`, at: i }), model).model;
+
+  expect(model.visits.size).toBe(200);
+  expect(model.visits.has("https://a/")).toBe(false);
 });

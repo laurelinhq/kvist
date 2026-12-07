@@ -11,9 +11,20 @@ import { type Msg as MessagesMsg, say } from "../messages/messages.program";
 export interface Model {
   readonly bookmarked: ReadonlySet<string>;
   readonly zoom: ReadonlyMap<string, number>;
+  /** The visit each recently loaded URL recorded, so its title renames that row only. */
+  readonly visits: ReadonlyMap<string, Visit>;
 }
 
-export const init: Model = { bookmarked: new Set(), zoom: new Map() };
+/** A null id is a visit still being written; its title waits for the row. */
+interface Visit {
+  readonly id: number | null;
+  readonly title: string | null;
+}
+
+/** Pages stay open long after their visit, so a few hundred URLs keep their row. */
+const VISIT_LIMIT = 200;
+
+export const init: Model = { bookmarked: new Set(), zoom: new Map(), visits: new Map() };
 
 const SessionState = Schema.Struct({
   tabs: Schema.Array(Schema.String),
@@ -32,7 +43,9 @@ export const Msg = Schema.TaggedUnion({
   BookmarksChanged: { bookmarked: Schema.Array(Schema.String) },
   /** A committed main-frame load. The title at commit time is still the last page's. */
   VisitCommitted: { url: Schema.String, at: Schema.Finite },
-  /** The page's own title, which lands after its visit is recorded. */
+  VisitRecorded: { url: Schema.String, id: Schema.Int },
+  VisitNotRecorded: { url: Schema.String },
+  /** The page's own title, which lands after its visit is committed. */
   TitleChanged: { url: Schema.String, title: Schema.String },
   /** Bookmark the page, or remove every bookmark it already has. */
   BookmarkToggled: { url: Schema.String, title: Schema.String },
@@ -49,7 +62,7 @@ export type Msg = typeof Msg.Type;
 
 export const Cmd = Schema.TaggedUnion({
   RecordVisit: { url: Schema.String, at: Schema.Finite },
-  RetitleVisit: { url: Schema.String, title: Schema.String },
+  RetitleVisit: { id: Schema.Int, title: Schema.String },
   AddBookmark: { url: Schema.String, title: Schema.String },
   RemoveBookmarks: { url: Schema.String },
   RemoveBookmark: { id: Schema.Int },
@@ -60,16 +73,56 @@ export const Cmd = Schema.TaggedUnion({
 
 export type Cmd = typeof Cmd.Type;
 
+function remember(
+  visits: ReadonlyMap<string, Visit>,
+  url: string,
+  visit: Visit,
+): ReadonlyMap<string, Visit> {
+  const kept = new Map(visits);
+  kept.delete(url);
+  kept.set(url, visit);
+
+  for (const oldest of kept.keys()) {
+    if (kept.size <= VISIT_LIMIT) break;
+    kept.delete(oldest);
+  }
+
+  return kept;
+}
+
+const retitle = (visit: Visit): Cmd[] =>
+  visit.id === null || visit.title === null
+    ? []
+    : [Cmd.cases.RetitleVisit.make({ id: visit.id, title: visit.title })];
+
 export function update(msg: Msg, model: Model): Next<Model, MessagesMsg, Cmd> {
   return Msg.match(msg, {
     LibraryLoaded: ({ bookmarked, zoom }) =>
-      next({ bookmarked: new Set(bookmarked), zoom: new Map(zoom) }),
+      next({ ...model, bookmarked: new Set(bookmarked), zoom: new Map(zoom) }),
     BookmarksChanged: ({ bookmarked }) => next({ ...model, bookmarked: new Set(bookmarked) }),
-    VisitCommitted: ({ url, at }) => next(model, [Cmd.cases.RecordVisit.make({ url, at })]),
-    TitleChanged: ({ url, title }) =>
-      title.trim() === ""
-        ? next(model)
-        : next(model, [Cmd.cases.RetitleVisit.make({ url, title })]),
+    VisitCommitted: ({ url, at }) =>
+      next({ ...model, visits: remember(model.visits, url, { id: null, title: null }) }, [
+        Cmd.cases.RecordVisit.make({ url, at }),
+      ]),
+    VisitRecorded: ({ url, id }) => {
+      const visit = { id, title: model.visits.get(url)?.title ?? null };
+
+      return next({ ...model, visits: remember(model.visits, url, visit) }, retitle(visit));
+    },
+    VisitNotRecorded: ({ url }) => {
+      const visits = new Map(model.visits);
+      visits.delete(url);
+
+      return next({ ...model, visits });
+    },
+    TitleChanged: ({ url, title }) => {
+      const known = model.visits.get(url);
+
+      if (known === undefined || title.trim() === "") return next(model);
+      const visit = { ...known, title };
+
+      return next({ ...model, visits: remember(model.visits, url, visit) }, retitle(visit));
+    },
     BookmarkToggled: ({ url, title }) =>
       model.bookmarked.has(url)
         ? next(model, [Cmd.cases.RemoveBookmarks.make({ url })], [say(`removed bookmark ${url}`)])
