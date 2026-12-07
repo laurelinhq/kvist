@@ -1,0 +1,31 @@
+name: Rebuild site
+
+# kvistbrowser.se builds against this repository: the docs pages, the recipes
+# and the colorschemes. Its pages go stale as soon as those change, and the
+# site cannot watch this repository itself.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "src/main/recipes/**"
+      - "src/main/colorschemes/**"
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the site deploy webhook
+        env:
+          WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "COOLIFY_DEPLOY_WEBHOOK is not set" >&2
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error "$WEBHOOK"
