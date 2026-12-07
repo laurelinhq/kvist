@@ -51,7 +51,7 @@ const COLOUR_LITERAL = new RegExp(
   [
     String.raw`#[0-9a-f]{3,8}\b`,
     // A relative colour (`oklch(from var(--token) ...)`) derives from a token.
-    String.raw`\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((?!\s*from\b)`,
+    String.raw`\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((?!\s*from\s+var\()`,
     String.raw`\b(?:black|white|red|green|blue|yellow|orange|purple|pink|brown|gr[ae]y|silver|cyan|magenta|navy|teal|maroon|olive|lime|aqua|fuchsia)\b`,
   ].join("|"),
   "i",

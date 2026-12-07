@@ -157,6 +157,24 @@ The two styles share a clock and quick links. Each adds one widget of its own:
 The page is served by Kvist's `kvist://` scheme, with the shared reset, tokens,
 recipe, and colorscheme applied. Theme it with `--kv-newtab-*` tokens.
 
+Each quick-link tile in the `start` layout has its own hue, taken from the
+link's name. Four tile colours follow that hue: `--kv-newtab-tile-hover-bg`,
+`--kv-newtab-tile-mark-bg`, `--kv-newtab-tile-mark-hover-bg`, and
+`--kv-newtab-tile-mark-fg`.
+
+- Set the colour itself to give every tile that exact colour.
+- Set its `-base` token instead to keep a hue per tile. The tile keeps the
+  colour's lightness, chroma, and alpha, and uses its own hue.
+
+```css
+:root {
+  /* Every tile's letter in the same red. */
+  --kv-newtab-tile-mark-fg: oklch(60% 0.2 25);
+  /* Brighter tiles, each in its own hue. */
+  --kv-newtab-tile-mark-bg-base: oklch(85% 0.12 0);
+}
+```
+
 ## Renamed tokens
 
 The palette now names roles instead of Rosé Pine colours. The old names are
