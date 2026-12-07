@@ -477,7 +477,10 @@ export class Tab {
 
     webContents.on("page-title-updated", (_event, title) => {
       this.#update({ title });
-      this.#on.titled(webContents.getURL(), title);
+      const url = webContents.getURL();
+
+      // An in-page route change records no visit, so its title must not rename one.
+      if (url === this.#documentUrl) this.#on.titled(url, title);
     });
     webContents.on("did-start-loading", () => this.#update({ loading: true }));
     webContents.on("did-stop-loading", () => this.#update({ loading: false }));

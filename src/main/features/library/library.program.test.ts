@@ -45,10 +45,16 @@ test("a zoom change is clamped, kept for the next navigation, and saved", () => 
 });
 
 test("a page title renames its visit, and a blank one is ignored", () => {
-  expect(update(M.TitleChanged.make({ url: "https://a/", title: "A" }), loaded).cmds).toEqual([
-    C.RetitleVisit.make({ url: "https://a/", title: "A" }),
-  ]);
-  expect(update(M.TitleChanged.make({ url: "https://a/", title: " " }), loaded).cmds).toEqual([]);
+  expect(update(M.TitleChanged.make({ url: "https://a/", title: "A" }), loaded)).toEqual({
+    model: loaded,
+    cmds: [C.RetitleVisit.make({ url: "https://a/", title: "A" })],
+    msgs: [],
+  });
+  expect(update(M.TitleChanged.make({ url: "https://a/", title: " " }), loaded)).toEqual({
+    model: loaded,
+    cmds: [],
+    msgs: [],
+  });
 });
 
 test("a committed visit is recorded", () => {

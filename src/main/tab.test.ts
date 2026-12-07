@@ -618,9 +618,23 @@ test("a page title is reported with the URL it belongs to", () => {
   const { host } = createTab({ titled });
 
   host.state.url = "https://b.example/page";
+  host.emit("did-navigate", EVENT);
   host.emit("page-title-updated", EVENT, "Page");
 
   expect(titled).toHaveBeenCalledWith("https://b.example/page", "Page");
+});
+
+test("a title after an in-page route change is not reported", () => {
+  const titled = vi.fn();
+  const { host } = createTab({ titled });
+
+  host.state.url = "https://b.example/page";
+  host.emit("did-navigate", EVENT);
+  host.state.url = "https://b.example/route";
+  host.emit("did-navigate-in-page", EVENT, "https://b.example/route", true);
+  host.emit("page-title-updated", EVENT, "Route");
+
+  expect(titled).not.toHaveBeenCalled();
 });
 
 test("an error page is reported as the wrapper it is, not the site that failed", () => {
