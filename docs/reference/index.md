@@ -10,8 +10,8 @@ For the steps of a change, use the [how-to guides](../how-to/configure-layout.md
 For why the parts fit together, read the
 [explanation](../explanation/configuration-model.md).
 
-| Page                                | Answers                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------- |
+| Page                                | Answers                                                                    |
+| ----------------------------------- | -------------------------------------------------------------------------- |
 | [`config.toml`](config-toml.md)     | Every key, its type, its default, and how an invalid value is handled.     |
 | [Keybindings](keybindings.md)       | The standard shortcuts, the vim keys, the notation, and the preset format. |
 | [Commands](commands.md)             | Every command, its aliases, and its argument.                              |
