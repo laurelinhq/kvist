@@ -245,3 +245,40 @@ test("every surface declares the same layer order", () => {
     });
   }
 });
+
+test.each([TUI, MODERN, NEOBRUTALISM])("%s hides the zoom indicator at 100%", (recipe) => {
+  expect(effective(recipe)["--kv-omnibox-zoom-default-display"]).toBe("none");
+});
+
+test.each([
+  ["oklch(from var(--kv-base) l c 90)", false],
+  ["oklch(from oklch(60% 0.2 90) l c 180)", true],
+  ["oklch(from #abcdef l c 180)", true],
+])("recognizes whether %s uses a literal colour", (value, literal) => {
+  expect(COLOUR_LITERAL.test(value)).toBe(literal);
+});
+
+test.each([
+  "--kv-newtab-tile-hover-bg",
+  "--kv-newtab-tile-mark-bg",
+  "--kv-newtab-tile-mark-hover-bg",
+  "--kv-newtab-tile-mark-fg",
+])("the default theme lets tiles derive %s from its base colour", (token) => {
+  const defaults = declared(TOKENS);
+
+  expect(defaults.get(token)).toBe("initial");
+  expect(defaults.get(`${token}-base`)).toBeTruthy();
+});
+
+test("neobrutalism keeps its explicit tile overrides and lets mark backgrounds take the tile hue", () => {
+  const recipe = effective(NEOBRUTALISM);
+
+  expect(recipe["--kv-newtab-tile-hover-bg"]).toBe("transparent");
+  expect(recipe["--kv-newtab-tile-mark-fg"]).toBe("var(--kv-color-on-accent)");
+  expect(recipe["--kv-newtab-tile-mark-bg"]).toBe("initial");
+  expect(recipe["--kv-newtab-tile-mark-hover-bg"]).toBe("initial");
+});
+
+test("completion hints leave half the row available by default", () => {
+  expect(declared(TOKENS).get("--kv-completion-hint-max-width")).toBe("50%");
+});

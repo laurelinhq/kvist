@@ -182,3 +182,25 @@ test("kvist:// and file:// origins are persistable", () => {
   record("file:///home/user/x.html", "Local", 2);
   expect(history.recent()).toHaveLength(2);
 });
+
+test("search returns the newest matching title for a URL even if a later visit has another title", () => {
+  const url = "https://docs.example/";
+  record(url, "Almanac draft", 1);
+  const match = history.record({ url, title: "Almanac final", visitedAt: 2 });
+  record(url, "Homepage", 3);
+
+  expect(history.search("almanac")).toEqual([
+    { id: match, url, title: "Almanac final", origin: "https://docs.example", visitedAt: 2 },
+  ]);
+});
+
+test("a renamed visit can be found by its new title, and loses its old title match", () => {
+  const url = "https://docs.example/";
+  const id = history.record({ url, title: "Placeholder", visitedAt: 1 });
+  if (id === null) throw new Error("Expected the visit to be recorded");
+
+  history.retitle(id, "Reader's 100% guide");
+
+  expect(history.search("Placeholder")).toEqual([]);
+  expect(history.search("Reader's 100%").map((row) => row.id)).toEqual([id]);
+});

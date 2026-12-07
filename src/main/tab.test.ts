@@ -956,3 +956,30 @@ test("entering and leaving the page's own HTML fullscreen reports both edges", (
   host.emit("leave-html-full-screen", EVENT);
   expect(fullscreenChange).toHaveBeenCalledWith(false);
 });
+
+test("a full load restores title reporting after an in-page route change", () => {
+  const titled = vi.fn();
+  const { host } = createTab({ titled });
+
+  host.state.url = "https://example.com/start";
+  host.emit("did-navigate", EVENT);
+  host.state.url = "https://example.com/route";
+  host.emit("did-navigate-in-page", EVENT, host.state.url, true);
+  host.emit("page-title-updated", EVENT, "Client route");
+  host.emit("did-navigate", EVENT);
+  host.emit("page-title-updated", EVENT, "Reloaded");
+
+  expect(titled.mock.calls).toEqual([[2, "Reloaded"]]);
+});
+
+test("an in-page navigation in a subframe does not suppress the main page title", () => {
+  const titled = vi.fn();
+  const { host } = createTab({ titled });
+
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-navigate-in-page", EVENT, "https://frame.example/#section", false);
+  host.emit("page-title-updated", EVENT, "Main page");
+
+  expect(titled.mock.calls).toEqual([[1, "Main page"]]);
+});

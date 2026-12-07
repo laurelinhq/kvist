@@ -110,3 +110,33 @@ test("a closed tab forgets its visit", () => {
   expect(gone.model.visits.size).toBe(0);
   expect(title(gone.model, 1, 1).cmds).toEqual([]);
 });
+
+test("only the latest nonblank title waiting for a visit is saved", () => {
+  const first = title(committed.model, 1, 1, "Loading");
+  const latest = title(first.model, 1, 1, "Ready");
+  const blank = title(latest.model, 1, 1, " \t");
+  const result = update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), blank.model);
+
+  expect(first.cmds).toEqual([]);
+  expect(latest.cmds).toEqual([]);
+  expect(blank.cmds).toEqual([]);
+  expect(result.cmds).toEqual([C.RetitleVisit.make({ id: 9, title: "Ready" })]);
+});
+
+test("loading the library while a visit is pending preserves its title", () => {
+  const pending = title(committed.model, 1, 1, "Page");
+  const refreshed = update(M.LibraryLoaded.make({ bookmarked: [], zoom: [] }), pending.model);
+
+  expect(update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), refreshed.model).cmds).toEqual([
+    C.RetitleVisit.make({ id: 9, title: "Page" }),
+  ]);
+});
+
+test("a record reply after a tab closes cannot revive its pending title", () => {
+  const pending = title(committed.model, 1, 1);
+  const gone = update(M.TabGone.make({ tab: 1 }), pending.model);
+  const late = update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), gone.model);
+
+  expect(late.cmds).toEqual([]);
+  expect(title(late.model, 1, 1, "Late").cmds).toEqual([]);
+});
