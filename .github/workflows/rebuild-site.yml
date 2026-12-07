@@ -7,6 +7,8 @@ name: Rebuild site
 # The deploy skips the build cache, because the site's build layer depends on
 # kvist-site alone. A cached build would republish the pages that are already
 # published, with no sign in the log that it did.
+#
+# The token travels in a header, so the URL has to be HTTPS.
 
 on:
   push:
@@ -33,9 +35,18 @@ jobs:
             echo "COOLIFY_DEPLOY_URL and COOLIFY_DEPLOY_TOKEN must both be set" >&2
             exit 1
           fi
+          case "$DEPLOY_URL" in
+            https://*) ;;
+            *)
+              echo "COOLIFY_DEPLOY_URL must start with https://; the token goes in a header" >&2
+              exit 1
+              ;;
+          esac
           curl --fail-with-body --silent --show-error \
+            --proto '=https' \
             --request POST \
             --header "Authorization: Bearer $DEPLOY_TOKEN" \
             --header "Accept: application/json" \
+            --data-urlencode "force=true" \
             --output /dev/stderr \
             "$DEPLOY_URL"
