@@ -3,6 +3,10 @@ name: Rebuild site
 # kvistbrowser.se builds against this repository: the docs pages, the recipes
 # and the colorschemes. Its pages go stale as soon as those change, and the
 # site cannot watch this repository itself.
+#
+# The deploy skips the build cache, because the site's build layer depends on
+# kvist-site alone. A cached build would republish the pages that are already
+# published, with no sign in the log that it did.
 
 on:
   push:
@@ -18,14 +22,20 @@ permissions:
 jobs:
   rebuild:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Call the site deploy webhook
+      - name: Deploy the site without build cache
         env:
-          WEBHOOK: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK }}
+          DEPLOY_URL: ${{ secrets.COOLIFY_DEPLOY_URL }}
+          DEPLOY_TOKEN: ${{ secrets.COOLIFY_DEPLOY_TOKEN }}
         run: |
-          if [ -z "$WEBHOOK" ]; then
-            echo "COOLIFY_DEPLOY_WEBHOOK is not set" >&2
+          if [ -z "$DEPLOY_URL" ] || [ -z "$DEPLOY_TOKEN" ]; then
+            echo "COOLIFY_DEPLOY_URL and COOLIFY_DEPLOY_TOKEN must both be set" >&2
             exit 1
           fi
-          curl --fail-with-body --silent --show-error "$WEBHOOK"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $DEPLOY_TOKEN" \
+            --header "Accept: application/json" \
+            --output /dev/stderr \
+            "$DEPLOY_URL"
