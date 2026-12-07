@@ -57,7 +57,7 @@
         >
         <span class="kv-completion__label">{candidate.label}</span>
         {#if candidate.hint}
-          <span class="kv-completion__hint">{candidate.hint}</span>
+          <span class="kv-completion__hint" title={candidate.hint}>{candidate.hint}</span>
         {/if}
       </li>
     {/each}
