@@ -930,7 +930,7 @@ exports[`the tui recipe resolves to today's look 1`] = `
   "--kv-omnibox-prompt-fg": "var(--kv-color-accent)",
   "--kv-omnibox-radius": "var(--kv-panel-radius)",
   "--kv-omnibox-shadow": "var(--kv-panel-shadow)",
-  "--kv-omnibox-zoom-default-display": "block",
+  "--kv-omnibox-zoom-default-display": "none",
   "--kv-omnibox-zoom-default-fg": "var(--kv-color-fg-faint)",
   "--kv-omnibox-zoom-fg": "var(--kv-color-fg-dim)",
   "--kv-palette-backdrop": "color-mix(in srgb, var(--kv-color-bg) 40%, transparent)",

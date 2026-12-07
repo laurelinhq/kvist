@@ -270,8 +270,8 @@
     --kv-omnibox-actions-display: none;
     --kv-omnibox-busy-fg: var(--kv-color-accent);
     --kv-omnibox-devtools-display: inline-flex;
-    /* The zoom level at 100%; "none" shows it only when zoomed. */
-    --kv-omnibox-zoom-default-display: block;
+    /* The zoom level at 100%; "block" shows it at every level. */
+    --kv-omnibox-zoom-default-display: none;
     --kv-omnibox-fg: var(--kv-color-fg);
     --kv-omnibox-prompt-fg: var(--kv-color-accent);
     --kv-omnibox-placeholder-fg: var(--kv-color-fg-faint);
