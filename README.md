@@ -1,5 +1,9 @@
 # Kvist
 
+<div align="center">
+  <img width="256" height="256" alt="kvist-gradient-transparent" src="https://github.com/user-attachments/assets/943b0d97-89d9-4aa9-a81d-c2e95bec3dea" />
+</div>
+
 A hackable, highly configurable browser: Electron and Chromium underneath,
 Svelte 5 chrome on top, and plain-text config files for the look, the layout,
 and the keys.
@@ -11,12 +15,6 @@ shortcuts.
 > **Status:** early and incomplete. This is a personal hobby project. Expect
 > missing features, rough edges, and breaking changes to config format and
 > keybindings.
-
-## Preview
-
-<img width="2196" height="1375" alt="image" src="https://github.com/user-attachments/assets/8601e646-eb04-44da-ade2-13107d29e912" />
-
-## Docs
 
 The documentation lives in [`docs/`](docs/), split into tutorials, how-to
 guides, reference, and explanation. Start with
@@ -48,13 +46,6 @@ notes, read [`AGENTS.md`](./AGENTS.md) and
 in [`internal/`](internal/README.md).
 
 When you change behaviour, update the matching page in `docs/`.
-
-## A note on AI
-
-I use AI tools as an assistant while building Kvist, and some of the code in
-this repository was generated with their help. This isn't a vibe-coded
-project: I review, understand, and take responsibility for everything that
-gets merged. AI is a tool in the process, not the author of it.
 
 ## License
 
