@@ -129,6 +129,21 @@ const alive = (pid: number): boolean => {
   }
 };
 
+/** Electron's command line, so a PID the OS has since reused is never killed. */
+const isElectron = (pid: number): boolean =>
+  /electron/i.test(
+    spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }).stdout ?? "",
+  );
+
+/** Kills the agent's Electron and waits for it to exit. False when it is still there. */
+async function terminate(pid: number): Promise<boolean> {
+  if (alive(pid) && isElectron(pid)) process.kill(pid, "SIGKILL");
+
+  for (let waited = 0; alive(pid) && waited < 5_000; waited += 100) await sleep(100);
+
+  return !alive(pid) || !isElectron(pid);
+}
+
 function cleanUp(session: Session): void {
   rmSync(session.dir, { recursive: true, force: true });
   rmSync(sessionFile, { force: true });
@@ -160,6 +175,7 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   mkdirSync(join(config, "kvist"), { recursive: true });
   mkdirSync(join(dir, "data"));
   mkdirSync(join(dir, "cache"));
+  mkdirSync(join(dir, "downloads"));
 
   const seed = named.get("config");
 
@@ -185,6 +201,8 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
       XDG_CONFIG_HOME: config,
       XDG_DATA_HOME: join(dir, "data"),
       XDG_CACHE_HOME: join(dir, "cache"),
+      // A test download lands in the temp dir, not the user's Downloads. A seeded `[downloads] dir` still wins.
+      XDG_DOWNLOAD_DIR: join(dir, "downloads"),
       ELECTRON_ENABLE_LOGGING: "1",
     },
   });
@@ -204,6 +222,9 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   for (let waited = 0; !existsSync(socket); waited += 100) {
     if (!alive(session.pid) || waited > 30_000) {
       process.stderr.write(readFileSync(log, "utf8").split("\n").slice(-30).join("\n"));
+
+      if (!(await terminate(session.pid)))
+        fail(`Kvist did not start and pid ${session.pid} would not stop`);
       cleanUp(session);
       fail("Kvist did not start; its log is above");
     }
@@ -223,7 +244,8 @@ async function stop(): Promise<void> {
 
     for (let waited = 0; alive(session.pid) && waited < 10_000; waited += 100) await sleep(100);
 
-    if (alive(session.pid)) process.kill(session.pid, "SIGKILL");
+    if (!(await terminate(session.pid)))
+      fail(`pid ${session.pid} would not stop; the session is kept`);
   }
 
   cleanUp(session);
