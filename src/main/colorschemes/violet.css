@@ -16,6 +16,7 @@
 
   --kv-color-border: light-dark(#e0e0e8, #272734);
   --kv-color-on-accent: light-dark(#ffffff, #0e0e14);
+  --kv-color-on-selected: light-dark(#18181f, #ececf1);
   --kv-color-shadow: light-dark(rgb(24 24 48 / 10%), rgb(0 0 0 / 45%));
   --kv-color-glint: light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 4%));
 }
