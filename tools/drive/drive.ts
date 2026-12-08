@@ -1,0 +1,304 @@
+// Drives an isolated Kvist in agent mode, over the bridge in src/main/agent/.
+// Run `pnpm drive help` for the commands.
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { type Reply, Request } from "../../src/main/agent/protocol.ts";
+
+const R = Request.cases;
+
+const root = join(import.meta.dirname, "../..");
+const sessionFile = join(root, ".drive", "session");
+
+interface Session {
+  readonly dir: string;
+  readonly socket: string;
+  readonly pid: number;
+  readonly log: string;
+}
+
+const USAGE = `pnpm drive <command>
+
+  start [--config file] [--build]   launch an isolated Kvist in the background
+  stop                              quit it and delete its profile
+  targets                           what can be named: chrome, overlay, palette, setup, tab:<id>
+  state <loop> [path]               a loop's model: main, chrome, overlay, palette, setup, page[:<id>]
+  dispatch <loop> <json>            send a Msg, checked against the loop's schema
+  keys [target] <keys>              vim notation, as real key presses: gG, <Esc>, :open<CR>
+  eval <target> <js>                run js: tab[:<id>] in the page, page[:<id>] in the tab preload
+  shot [target] [--out file]        a PNG of the window, or of one target
+  settle [--timeout ms]             wait until no Cmd runs and nothing loads
+  log [loop] [--since n]            the Msg timeline: by seq for one loop, by time for all
+  raise                             bring the window to the front, for tests that need focus`;
+
+function fail(message: string): never {
+  process.stderr.write(`drive: ${message}\n`);
+  process.exit(1);
+}
+
+interface Flags {
+  readonly rest: ReadonlyArray<string>;
+  readonly named: ReadonlyMap<string, string>;
+}
+
+/** `--name value` flags out of the arguments, and what is left. */
+function flags(args: ReadonlyArray<string>): Flags {
+  const rest: string[] = [];
+  const named = new Map<string, string>();
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+
+    if (arg === "--build") named.set("build", "true");
+    else if (arg.startsWith("--"))
+      named.set(arg.slice(2), args[++i] ?? fail(`${arg} needs a value`));
+    else rest.push(arg);
+  }
+
+  return { rest, named };
+}
+
+function readSession(): Session | undefined {
+  if (!existsSync(sessionFile)) return undefined;
+
+  // SAFETY: only `start` writes this file, always from a `Session`.
+  return JSON.parse(readFileSync(sessionFile, "utf8")) as Session;
+}
+
+function request(socket: string, body: Request, timeout = 60_000): Promise<Reply> {
+  return new Promise((done, failed) => {
+    const connection = connect(socket);
+    let buffered = "";
+
+    const timer = setTimeout(() => {
+      connection.destroy();
+      failed(new Error("the bridge did not answer"));
+    }, timeout);
+
+    connection.setEncoding("utf8");
+    connection.on("connect", () => connection.write(`${JSON.stringify(body)}\n`));
+    connection.on("error", (error) => {
+      clearTimeout(timer);
+      failed(error);
+    });
+    connection.on("data", (chunk: string) => {
+      buffered += chunk;
+      const end = buffered.indexOf("\n");
+
+      if (end === -1) return;
+      clearTimeout(timer);
+      connection.end();
+      // SAFETY: the bridge writes every line with `replyLine`, from a `Reply`.
+      done(JSON.parse(buffered.slice(0, end)) as Reply);
+    });
+  });
+}
+
+async function send(body: Request, timeout?: number): Promise<unknown> {
+  const session = readSession() ?? fail("not running; run `pnpm drive start` first");
+
+  const reply = await request(session.socket, body, timeout).catch((error: Error) =>
+    fail(`${error.message} (log: ${session.log})`),
+  );
+
+  return reply.ok ? reply.value : fail(reply.error);
+}
+
+const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+function cleanUp(session: Session): void {
+  rmSync(session.dir, { recursive: true, force: true });
+  rmSync(sessionFile, { force: true });
+}
+
+async function start(args: ReadonlyArray<string>): Promise<void> {
+  const { named } = flags(args);
+  const running = readSession();
+
+  if (running !== undefined) {
+    if (alive(running.pid))
+      fail(`already running (pid ${running.pid}); run \`pnpm drive stop\` first`);
+    cleanUp(running);
+  }
+
+  if (named.has("build") || !existsSync(join(root, "dist/main/index.js"))) {
+    const built = spawnSync(join(root, "node_modules/.bin/vp"), ["build"], {
+      cwd: root,
+      stdio: ["ignore", 2, 2],
+    });
+
+    if (built.status !== 0) fail("the build failed");
+  }
+
+  // Short, for the Unix socket path limit (104 bytes on macOS).
+  const dir = mkdtempSync(join(tmpdir(), "kvist-agent-"));
+  const config = join(dir, "config");
+
+  mkdirSync(join(config, "kvist"), { recursive: true });
+  mkdirSync(join(dir, "data"));
+  mkdirSync(join(dir, "cache"));
+
+  const seed = named.get("config");
+
+  writeFileSync(
+    join(config, "kvist", "config.toml"),
+    seed === undefined ? "" : readFileSync(resolve(seed)),
+  );
+
+  const socket = join(dir, "bridge.sock");
+  const log = join(dir, "kvist.log");
+  const output = openSync(log, "a");
+  // SAFETY: outside Electron, the electron package exports its binary's path.
+  const electron = createRequire(import.meta.url)("electron") as string;
+
+  const child = spawn(electron, ["."], {
+    cwd: root,
+    detached: true,
+    stdio: ["ignore", output, output],
+    env: {
+      ...process.env,
+      KVIST_AGENT: "1",
+      KVIST_AGENT_SOCKET: socket,
+      XDG_CONFIG_HOME: config,
+      XDG_DATA_HOME: join(dir, "data"),
+      XDG_CACHE_HOME: join(dir, "cache"),
+      ELECTRON_ENABLE_LOGGING: "1",
+    },
+  });
+
+  child.unref();
+
+  const session: Session = {
+    dir,
+    socket,
+    pid: child.pid ?? fail("could not launch Electron"),
+    log,
+  };
+
+  mkdirSync(join(root, ".drive"), { recursive: true });
+  writeFileSync(sessionFile, JSON.stringify(session, null, 2));
+
+  for (let waited = 0; !existsSync(socket); waited += 100) {
+    if (!alive(session.pid) || waited > 30_000) {
+      process.stderr.write(readFileSync(log, "utf8").split("\n").slice(-30).join("\n"));
+      cleanUp(session);
+      fail("Kvist did not start; its log is above");
+    }
+
+    await sleep(100);
+  }
+
+  await send(R.Settle.make({ timeout: 15_000 }), 20_000);
+  print(session);
+}
+
+async function stop(): Promise<void> {
+  const session = readSession() ?? fail("not running");
+
+  if (alive(session.pid)) {
+    await request(session.socket, R.Quit.make({}), 5_000).catch(() => undefined);
+
+    for (let waited = 0; alive(session.pid) && waited < 10_000; waited += 100) await sleep(100);
+
+    if (alive(session.pid)) process.kill(session.pid, "SIGKILL");
+  }
+
+  cleanUp(session);
+  print({ stopped: session.pid });
+}
+
+async function shot(args: ReadonlyArray<string>): Promise<void> {
+  const { rest, named } = flags(args);
+  const [target] = rest;
+  const session = readSession() ?? fail("not running");
+
+  const value = await send(R.Shot.make(target === undefined ? {} : { target }));
+
+  const png =
+    typeof value === "object" && value !== null && "png" in value
+      ? String(value.png)
+      : fail("no PNG in the reply");
+
+  const out = resolve(named.get("out") ?? join(session.dir, `shot-${Date.now()}.png`));
+
+  writeFileSync(out, Buffer.from(png, "base64"));
+  process.stdout.write(`${out}\n`);
+}
+
+/** The optional fields of a `Log` request. */
+interface LogArgs {
+  loop?: string;
+  since?: number;
+}
+
+const commands = {
+  start,
+  stop,
+  shot,
+  targets: async () => print(await send(R.Targets.make({}))),
+  state: async ([loop = fail("state needs a loop"), path]: ReadonlyArray<string>) =>
+    print(await send(R.State.make(path === undefined ? { loop } : { loop, path }))),
+  dispatch: async ([
+    loop = fail("dispatch needs a loop"),
+    msg = fail("dispatch needs a Msg as JSON"),
+  ]: ReadonlyArray<string>) => print(await send(R.Dispatch.make({ loop, msg: JSON.parse(msg) }))),
+  keys: async ([first = fail("keys needs keys"), second]: ReadonlyArray<string>) =>
+    print(
+      await send(
+        R.Keys.make(second === undefined ? { keys: first } : { target: first, keys: second }),
+      ),
+    ),
+  eval: async ([
+    target = fail("eval needs a target"),
+    js = fail("eval needs code"),
+  ]: ReadonlyArray<string>) => print(await send(R.Eval.make({ target, js }))),
+  settle: async (args: ReadonlyArray<string>) => {
+    const timeout = Number(flags(args).named.get("timeout") ?? 5000);
+
+    print(await send(R.Settle.make({ timeout }), timeout + 5000));
+  },
+  log: async (args: ReadonlyArray<string>) => {
+    const { rest, named } = flags(args);
+    const [loop] = rest;
+    const since = named.get("since");
+    const request: LogArgs = {};
+
+    if (loop !== undefined) request.loop = loop;
+
+    if (since !== undefined) request.since = Number(since);
+    print(await send(R.Log.make(request)));
+  },
+  raise: async () => print(await send(R.Raise.make({}))),
+  help: async () => process.stdout.write(`${USAGE}\n`),
+} satisfies Readonly<Record<string, (args: ReadonlyArray<string>) => Promise<unknown>>>;
+
+const isCommand = (name: string): name is keyof typeof commands => Object.hasOwn(commands, name);
+
+const [name = "help", ...args] = process.argv.slice(2);
+
+if (!isCommand(name)) fail(`unknown command ${name}\n\n${USAGE}`);
+
+await commands[name](args);

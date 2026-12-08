@@ -4,6 +4,7 @@ dist-electron/
 release/
 .vite-plus/
 *.log
+.drive/
 
 # ai stuff
 .claude/
