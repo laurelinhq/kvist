@@ -103,6 +103,17 @@ old stylesheet until you reload it.
 
 ## Tune one role
 
+A bright selected fill needs its own ink. `riso` paints `--kv-color-bg-selected`
+in fluorescent pink and sets `--kv-color-on-selected` to near-black. A scheme
+written before that role existed keeps the body colour there, so if your
+selected fill is lighter than your `--kv-color-fg`, add the role:
+
+```css
+:root {
+  --kv-color-on-selected: light-dark(#111111, #111111);
+}
+```
+
 Some recipes read a role in their own way. `neobrutalism` draws its borders and
 hard shadows in `--kv-color-border` and `--kv-color-shadow`, which `riso` makes
 near-black. With a softer colorscheme those edges go soft too.

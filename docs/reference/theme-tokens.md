@@ -33,24 +33,24 @@ them. Your `config.css` is unlayered, so it beats all four.
 
 Every `--kv-color-*` role is a `light-dark(<light>, <dark>)` pair.
 
-| Role                     | Meaning                                      |
-| ------------------------ | -------------------------------------------- |
-| `--kv-color-bg`          | The chrome background and the page frame.    |
-| `--kv-color-bg-raised`   | Panels and rows above the base.              |
-| `--kv-color-bg-selected` | A selected tab or row.                       |
-| `--kv-color-bg-track`    | A track behind a progress bar.               |
-| `--kv-color-fg`          | Body text.                                   |
-| `--kv-color-fg-dim`      | Secondary text and panel labels.             |
-| `--kv-color-fg-faint`    | Placeholders and quiet metadata.             |
-| `--kv-color-accent`      | The main highlight, and normal mode's badge. |
-| `--kv-color-accent-alt`  | A second highlight, including insert mode.   |
-| `--kv-color-warning`     | Warnings, command mode, and find mode.       |
-| `--kv-color-danger`      | Errors, close buttons, and failed downloads. |
-| `--kv-color-border`      | Borders and separators.                      |
-| `--kv-color-on-accent`   | Text drawn on an accent fill.                |
-| `--kv-color-on-selected` | Text and icons on a selected fill.           |
-| `--kv-color-shadow`      | Shadows.                                     |
-| `--kv-color-glint`       | The lit side of a soft, two-sided shadow.    |
+| Role                     | Meaning                                                |
+| ------------------------ | ------------------------------------------------------ |
+| `--kv-color-bg`          | The chrome background and the page frame.              |
+| `--kv-color-bg-raised`   | Panels and rows above the base.                        |
+| `--kv-color-bg-selected` | A selected tab or row.                                 |
+| `--kv-color-bg-track`    | A track behind a progress bar.                         |
+| `--kv-color-fg`          | Body text.                                             |
+| `--kv-color-fg-dim`      | Secondary text and panel labels.                       |
+| `--kv-color-fg-faint`    | Placeholders and quiet metadata.                       |
+| `--kv-color-accent`      | The main highlight, and normal mode's badge.           |
+| `--kv-color-accent-alt`  | A second highlight, including insert mode.             |
+| `--kv-color-warning`     | Warnings, command mode, and find mode.                 |
+| `--kv-color-danger`      | Errors, close buttons, and failed downloads.           |
+| `--kv-color-border`      | Borders and separators.                                |
+| `--kv-color-on-accent`   | Text drawn on an accent fill.                          |
+| `--kv-color-on-selected` | Text on a selected fill. Unset, it is `--kv-color-fg`. |
+| `--kv-color-shadow`      | Shadows.                                               |
+| `--kv-color-glint`       | The lit side of a soft, two-sided shadow.              |
 
 A colorscheme must set every role, in both schemes. A recipe must set none.
 
