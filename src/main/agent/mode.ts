@@ -1,5 +1,4 @@
 import { app, type WebContents } from "electron";
-import { Effect } from "effect";
 
 /**
  * Agent mode lets `pnpm drive` run Kvist in the background while someone
@@ -30,15 +29,12 @@ async function emulateFocus(contents: WebContents): Promise<void> {
   await contents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
 }
 
-function prepare(contents: WebContents): void {
-  contents.setBackgroundThrottling(false);
-  emulateFocus(contents).catch((error: unknown) =>
-    Effect.runFork(Effect.logWarning("agent mode: focus emulation failed", error)),
-  );
-}
-
-/** Must run before app ready, for the command-line switches. Does nothing outside agent mode. */
-export function applyAgentMode(): void {
+/**
+ * Must run before app ready, for the command-line switches. Does nothing
+ * outside agent mode. `failed` hears a webContents whose focus emulation
+ * could not start.
+ */
+export function applyAgentMode(failed: (error: unknown) => void): void {
   if (!agentMode) return;
 
   for (const name of RENDER_IN_BACKGROUND) app.commandLine.appendSwitch(name);
@@ -48,5 +44,8 @@ export function applyAgentMode(): void {
     void app.whenReady().then(() => app.setActivationPolicy("accessory"));
   }
 
-  app.on("web-contents-created", (_event, contents) => prepare(contents));
+  app.on("web-contents-created", (_event, contents) => {
+    contents.setBackgroundThrottling(false);
+    emulateFocus(contents).catch(failed);
+  });
 }

@@ -30,5 +30,15 @@ const decode = Schema.decodeUnknownResult(Schema.fromJsonString(Request));
 /** Reads one request line; a bad line is an error reply, never a throw. */
 export const parseRequest = (line: string) => decode(line);
 
-/** The reply line for `reply`. */
-export const replyLine = (reply: Reply): string => `${JSON.stringify(reply)}\n`;
+/** JSON has no BigInt; Electron's evaluate can return one. */
+const encodable = (_key: string, value: unknown): unknown =>
+  typeof value === "bigint" ? value.toString() : value;
+
+/** The reply line for `reply`. A value JSON cannot hold becomes an error reply. */
+export function replyLine(reply: Reply): string {
+  try {
+    return `${JSON.stringify(reply, encodable)}\n`;
+  } catch (error) {
+    return `${JSON.stringify({ ok: false, error: `reply is not JSON: ${String(error)}` })}\n`;
+  }
+}

@@ -29,3 +29,16 @@ describe("replyLine", () => {
     expect(replyLine({ ok: false, error: "a\nb" })).toBe('{"ok":false,"error":"a\\nb"}\n');
   });
 });
+
+describe("replyLine with values JSON cannot hold", () => {
+  it("writes a BigInt as text", () => {
+    expect(replyLine({ ok: true, value: 10n })).toBe('{"ok":true,"value":"10"}\n');
+  });
+
+  it("turns a cycle into an error reply", () => {
+    const cyclic: { self?: unknown } = {};
+
+    cyclic.self = cyclic;
+    expect(JSON.parse(replyLine({ ok: true, value: cyclic }))).toMatchObject({ ok: false });
+  });
+});

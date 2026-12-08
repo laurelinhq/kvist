@@ -1,6 +1,6 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { app, nativeImage, screen, type NativeImage, type WebContents } from "electron";
-import { Clock, Effect, Result, Schema } from "effect";
+import { Clock, Effect, FiberSet, Result, Schema } from "effect";
 import type { Scope } from "effect";
 import { loopNamed, type Loop } from "../../shared/tea/inspect";
 import { type Bitmap, composite, placeAt } from "./composite";
@@ -171,7 +171,14 @@ const activity = (surfaces: Surfaces): Effect.Effect<Activity> =>
   Effect.gen(function* () {
     const busy: Record<string, ReadonlyArray<string>> = {};
 
+    const loading = listTargets(surfaces).flatMap((target) =>
+      target.loading ? [target.name] : [],
+    );
+
     for (const name of loopNames(surfaces)) {
+      // A loading tab cannot answer: an isolated-world evaluate waits for the load to end.
+      if (loading.includes(name.replace(/^page/, "tab"))) continue;
+
       const tags = yield* callLoop(surfaces, name, "busy", []).pipe(
         Effect.map((value) => (Array.isArray(value) ? value.map(String) : [])),
         Effect.catch((error) => Effect.succeed([`(unreachable: ${error.message})`])),
@@ -179,10 +186,6 @@ const activity = (surfaces: Surfaces): Effect.Effect<Activity> =>
 
       if (tags.length > 0) busy[name] = tags;
     }
-
-    const loading = listTargets(surfaces).flatMap((target) =>
-      target.loading ? [target.name] : [],
-    );
 
     return { busy, loading };
   });
@@ -212,7 +215,13 @@ function settle(surfaces: Surfaces, timeout: number): Effect.Effect<unknown, Bri
 
       yield* Effect.sleep("25 millis");
     }
-  });
+  }).pipe(
+    // A query that hangs would keep the loop above from ever checking the time.
+    Effect.timeoutOrElse({
+      duration: timeout + 250,
+      orElse: () => fail(`not settled after ${timeout} ms: a loop did not answer`),
+    }),
+  );
 }
 
 /** Default `keys` target: whichever has focus, else what would have it if the window did. */
@@ -352,7 +361,11 @@ function raise(surfaces: Surfaces) {
   });
 }
 
-function handle(surfaces: Surfaces, request: Request): Effect.Effect<unknown, BridgeFailed> {
+function handle(
+  surfaces: Surfaces,
+  scope: Scope.Scope,
+  request: Request,
+): Effect.Effect<unknown, BridgeFailed> {
   return Request.match(request, {
     Targets: () => Effect.sync(() => listTargets(surfaces)),
     State: ({ loop, path }) => callLoop(surfaces, loop, "state", path === undefined ? [] : [path]),
@@ -368,35 +381,32 @@ function handle(surfaces: Surfaces, request: Request): Effect.Effect<unknown, Br
     Log: ({ loop, since }) => log(surfaces, loop, since),
     Raise: () => raise(surfaces),
     // Forked, so the reply leaves before the app does.
+    // Forked into the bridge's scope, so the reply leaves before the app does.
     Quit: () =>
-      Effect.sync(() => {
-        Effect.runFork(
-          Effect.sleep("50 millis").pipe(Effect.andThen(Effect.sync(() => app.quit()))),
-        );
-
-        return { quitting: true };
-      }),
+      Effect.sleep("50 millis").pipe(
+        Effect.andThen(Effect.sync(() => app.quit())),
+        Effect.forkIn(scope),
+        Effect.as({ quitting: true }),
+      ),
   });
 }
 
-function answer(surfaces: Surfaces, line: string): Promise<Reply> {
+function answer(surfaces: Surfaces, scope: Scope.Scope, line: string): Effect.Effect<Reply> {
   const request = parseRequest(line);
 
   if (Result.isFailure(request)) {
-    return Promise.resolve({ ok: false, error: `bad request: ${request.failure.message}` });
+    return Effect.succeed({ ok: false, error: `bad request: ${request.failure.message}` });
   }
 
-  return Effect.runPromise(
-    handle(surfaces, request.success).pipe(
-      Effect.map((value): Reply => ({ ok: true, value: value ?? null })),
-      Effect.catch((error) => Effect.succeed<Reply>({ ok: false, error: error.message })),
-      Effect.catchDefect((defect) => Effect.succeed<Reply>({ ok: false, error: String(defect) })),
-    ),
+  return handle(surfaces, scope, request.success).pipe(
+    Effect.map((value): Reply => ({ ok: true, value: value ?? null })),
+    Effect.catch((error) => Effect.succeed<Reply>({ ok: false, error: error.message })),
+    Effect.catchDefect((defect) => Effect.succeed<Reply>({ ok: false, error: String(defect) })),
   );
 }
 
-/** One connection: requests answered in the order they arrive. */
-function converse(surfaces: Surfaces, socket: Socket): void {
+/** One connection: requests answered in the order they arrive, on fibers the bridge scope owns. */
+function converse(socket: Socket, respond: (line: string) => Promise<string>): void {
   let buffered = "";
   let queue = Promise.resolve();
 
@@ -412,10 +422,16 @@ function converse(surfaces: Surfaces, socket: Socket): void {
 
       if (line.trim() === "") continue;
       queue = queue
-        .then(() => answer(surfaces, line))
-        .then((reply) => {
-          if (!socket.destroyed) socket.write(replyLine(reply));
-        });
+        .then(() => respond(line))
+        .then(
+          (reply) => {
+            if (!socket.destroyed) socket.write(reply);
+          },
+          // Interrupted because the bridge is closing: there is no one left to answer.
+          () => {
+            socket.destroy();
+          },
+        );
     }
   });
 }
@@ -429,12 +445,22 @@ export const serveBridge = (
   path: string,
   surfaces: Surfaces,
 ): Effect.Effect<never, BridgeFailed, Scope.Scope> =>
-  Effect.acquireRelease(
-    Effect.callback<Server, BridgeFailed>((resume) => {
-      const server = createServer((socket) => converse(surfaces, socket));
+  Effect.gen(function* () {
+    const scope = yield* Effect.scope;
+    const run = yield* FiberSet.makeRuntimePromise<never, string, never>();
 
-      server.once("error", (error) => resume(Effect.fail(failure(error))));
-      server.listen(path, () => resume(Effect.succeed(server)));
-    }),
-    (server) => Effect.sync(() => server.close()),
-  ).pipe(Effect.andThen(Effect.never));
+    const respond = (line: string) =>
+      run(answer(surfaces, scope, line).pipe(Effect.map(replyLine)));
+
+    yield* Effect.acquireRelease(
+      Effect.callback<Server, BridgeFailed>((resume) => {
+        const server = createServer((socket) => converse(socket, respond));
+
+        server.once("error", (error) => resume(Effect.fail(failure(error))));
+        server.listen(path, () => resume(Effect.succeed(server)));
+      }),
+      (server) => Effect.sync(() => server.close()),
+    );
+
+    return yield* Effect.never;
+  });

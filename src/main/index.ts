@@ -29,7 +29,9 @@ import { createWindow, library, loadSession, tabManagers, userStyles } from "./a
 
 applyXdgPaths();
 
-applyAgentMode();
+applyAgentMode((error) =>
+  runtime.runFork(Effect.logWarning("agent mode: focus emulation failed", error)),
+);
 
 /** The live window and tabs, as the agent bridge reaches them. */
 const surfaces = {

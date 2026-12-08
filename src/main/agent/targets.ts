@@ -1,10 +1,4 @@
-import {
-  type BrowserWindow,
-  type Rectangle,
-  webContents,
-  type WebContents,
-  WebContentsView,
-} from "electron";
+import { type BrowserWindow, type Rectangle, type WebContents, WebContentsView } from "electron";
 
 /** What the bridge needs from the running app, passed in so it imports no window glue. */
 export interface Surfaces {
@@ -46,14 +40,23 @@ const isDocumentName = (name: string): name is DocumentName =>
 
 const pathOf = (url: string): string => (URL.canParse(url) ? new URL(url).pathname : "");
 
-/** A chrome-side document's webContents, while it exists. */
+/**
+ * A chrome-side document's webContents, while it exists. Only the window's
+ * own child views count, never a tab, so a page at `/overlay.html` is not
+ * taken for the overlay.
+ */
 export function documentContents(surfaces: Surfaces, name: DocumentName): WebContents | undefined {
-  if (name === "chrome") return surfaces.window()?.webContents;
-  const file = DOCUMENT_FILES[name];
+  const window = surfaces.window();
 
-  return webContents
-    .getAllWebContents()
-    .find((contents) => !contents.isDestroyed() && pathOf(contents.getURL()).endsWith(file));
+  if (window === undefined || window.isDestroyed()) return undefined;
+
+  if (name === "chrome") return window.webContents;
+  const file = DOCUMENT_FILES[name];
+  const tabs = new Set(surfaces.tabIds().map((id) => surfaces.tab(id)));
+
+  return childViews(window)
+    .map((view) => view.contents)
+    .find((contents) => !tabs.has(contents) && pathOf(contents.getURL()).endsWith(file));
 }
 
 /** Reads `chrome`, `overlay`, `palette`, `setup`, `tab`, `tab:<id>`, `page` or `page:<id>`. */
