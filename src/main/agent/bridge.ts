@@ -171,13 +171,14 @@ const activity = (surfaces: Surfaces): Effect.Effect<Activity> =>
   Effect.gen(function* () {
     const busy: Record<string, ReadonlyArray<string>> = {};
 
-    const loading = listTargets(surfaces).flatMap((target) =>
-      target.loading ? [target.name] : [],
-    );
+    const loadingNow = () =>
+      listTargets(surfaces).flatMap((target) => (target.loading ? [target.name] : []));
+
+    const before = loadingNow();
 
     for (const name of loopNames(surfaces)) {
       // A loading tab cannot answer: an isolated-world evaluate waits for the load to end.
-      if (loading.includes(name.replace(/^page/, "tab"))) continue;
+      if (before.includes(name.replace(/^page/, "tab"))) continue;
 
       const tags = yield* callLoop(surfaces, name, "busy", []).pipe(
         Effect.map((value) => (Array.isArray(value) ? value.map(String) : [])),
@@ -187,7 +188,8 @@ const activity = (surfaces: Surfaces): Effect.Effect<Activity> =>
       if (tags.length > 0) busy[name] = tags;
     }
 
-    return { busy, loading };
+    // Read again: a load that started during the queries must count too.
+    return { busy, loading: [...new Set([...before, ...loadingNow()])] };
   });
 
 const isQuiet = ({ busy, loading }: Activity): boolean =>
@@ -361,11 +363,7 @@ function raise(surfaces: Surfaces) {
   });
 }
 
-function handle(
-  surfaces: Surfaces,
-  scope: Scope.Scope,
-  request: Request,
-): Effect.Effect<unknown, BridgeFailed> {
+function handle(surfaces: Surfaces, request: Request): Effect.Effect<unknown, BridgeFailed> {
   return Request.match(request, {
     Targets: () => Effect.sync(() => listTargets(surfaces)),
     State: ({ loop, path }) => callLoop(surfaces, loop, "state", path === undefined ? [] : [path]),
@@ -381,32 +379,40 @@ function handle(
     Log: ({ loop, since }) => log(surfaces, loop, since),
     Raise: () => raise(surfaces),
     // Forked, so the reply leaves before the app does.
-    // Forked into the bridge's scope, so the reply leaves before the app does.
-    Quit: () =>
-      Effect.sleep("50 millis").pipe(
-        Effect.andThen(Effect.sync(() => app.quit())),
-        Effect.forkIn(scope),
-        Effect.as({ quitting: true }),
-      ),
+    // `converse` quits once this reply is written.
+    Quit: () => Effect.succeed({ quitting: true }),
   });
 }
 
-function answer(surfaces: Surfaces, scope: Scope.Scope, line: string): Effect.Effect<Reply> {
+/** A reply line, and whether the app quits once it is written. */
+interface Answer {
+  readonly line: string;
+  readonly quit: boolean;
+}
+
+function answer(surfaces: Surfaces, line: string): Effect.Effect<Answer> {
   const request = parseRequest(line);
 
   if (Result.isFailure(request)) {
-    return Effect.succeed({ ok: false, error: `bad request: ${request.failure.message}` });
+    return Effect.succeed({
+      line: replyLine({ ok: false, error: `bad request: ${request.failure.message}` }),
+      quit: false,
+    });
   }
 
-  return handle(surfaces, scope, request.success).pipe(
+  return handle(surfaces, request.success).pipe(
     Effect.map((value): Reply => ({ ok: true, value: value ?? null })),
     Effect.catch((error) => Effect.succeed<Reply>({ ok: false, error: error.message })),
     Effect.catchDefect((defect) => Effect.succeed<Reply>({ ok: false, error: String(defect) })),
+    Effect.map((reply) => ({
+      line: replyLine(reply),
+      quit: reply.ok && Request.guards.Quit(request.success),
+    })),
   );
 }
 
 /** One connection: requests answered in the order they arrive, on fibers the bridge scope owns. */
-function converse(socket: Socket, respond: (line: string) => Promise<string>): void {
+function converse(socket: Socket, respond: (line: string) => Promise<Answer>): void {
   let buffered = "";
   let queue = Promise.resolve();
 
@@ -424,8 +430,14 @@ function converse(socket: Socket, respond: (line: string) => Promise<string>): v
       queue = queue
         .then(() => respond(line))
         .then(
-          (reply) => {
-            if (!socket.destroyed) socket.write(reply);
+          ({ line: reply, quit }) => {
+            // Outside every fiber: disposing the runtime at quit must not wait on the caller of `app.quit`.
+            const after = () => {
+              if (quit) app.quit();
+            };
+
+            if (socket.destroyed) after();
+            else socket.write(reply, after);
           },
           // Interrupted because the bridge is closing: there is no one left to answer.
           () => {
@@ -446,11 +458,8 @@ export const serveBridge = (
   surfaces: Surfaces,
 ): Effect.Effect<never, BridgeFailed, Scope.Scope> =>
   Effect.gen(function* () {
-    const scope = yield* Effect.scope;
-    const run = yield* FiberSet.makeRuntimePromise<never, string, never>();
-
-    const respond = (line: string) =>
-      run(answer(surfaces, scope, line).pipe(Effect.map(replyLine)));
+    const run = yield* FiberSet.makeRuntimePromise<never, Answer, never>();
+    const respond = (line: string) => run(answer(surfaces, line));
 
     yield* Effect.acquireRelease(
       Effect.callback<Server, BridgeFailed>((resume) => {
