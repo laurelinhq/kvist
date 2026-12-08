@@ -1,5 +1,5 @@
 import { Context, type Duration, Effect, Layer, Stream } from "effect";
-import { interpretAll, interpretersFor, make, type Store } from "../../shared/tea/store";
+import { interpretAll, interpretersFor, type Store } from "../../shared/tea/store";
 import * as Config from "../features/config/config.program";
 import * as ConfigFx from "../features/config/config.effects";
 import * as Downloads from "../features/downloads/downloads.program";
@@ -26,7 +26,9 @@ import type { ZoomRepo } from "../services/zoom-repo";
 import type { LegacyWindow } from "../services/legacy-window";
 import type { LiveDownloads } from "../services/live-downloads";
 import type { Requesters } from "../services/requesters";
-import { type Cmd, type Model, type Msg, program } from "./program";
+import { type Cmd, type Model, Msg, program } from "./program";
+import { agentMode } from "../agent/mode";
+import { inspectable } from "../../shared/tea/inspect";
 
 const interpreter = interpretersFor<
   Msg,
@@ -71,7 +73,7 @@ const interpret = interpretAll<
 
 /** Main's one loop, app-scoped: it starts with the runtime and stops with it. */
 export class MainStore extends Context.Service<MainStore, Store<Model, Msg>>()("kvist/MainStore") {
-  static layer = Layer.effect(MainStore, make(program, interpret));
+  static layer = Layer.effect(MainStore, inspectable("main", Msg, agentMode, program, interpret));
 }
 
 /**

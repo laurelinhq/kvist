@@ -1,0 +1,440 @@
+import { createServer, type Server, type Socket } from "node:net";
+import { app, nativeImage, screen, type NativeImage, type WebContents } from "electron";
+import { Clock, Effect, Result, Schema } from "effect";
+import type { Scope } from "effect";
+import { loopNamed, type Loop } from "../../shared/tea/inspect";
+import { type Bitmap, composite, placeAt } from "./composite";
+import { keyEvents } from "./keys";
+import { parseRequest, type Reply, Request, replyLine } from "./protocol";
+import {
+  childViews,
+  DOCUMENT_NAMES,
+  documentContents,
+  listTargets,
+  resolveTarget,
+  type Surfaces,
+  type Target,
+} from "./targets";
+
+/** Why a bridge request has no answer. */
+export class BridgeFailed extends Schema.TaggedError<BridgeFailed>()("BridgeFailed", {
+  message: Schema.String,
+}) {}
+
+/** Electron runs a preload in this isolated world. */
+const PRELOAD_WORLD = 999;
+
+const fail = (message: string) => Effect.fail(new BridgeFailed({ message }));
+
+const failure = (error: unknown) =>
+  new BridgeFailed({ message: error instanceof Error ? error.message : String(error) });
+
+const EvaluateReply = Schema.Struct({
+  result: Schema.Struct({ value: Schema.optionalKey(Schema.Unknown) }),
+  exceptionDetails: Schema.optionalKey(
+    Schema.Struct({
+      text: Schema.String,
+      exception: Schema.optionalKey(
+        Schema.Struct({ description: Schema.optionalKey(Schema.String) }),
+      ),
+    }),
+  ),
+});
+
+const decodeEvaluate = Schema.decodeUnknownResult(EvaluateReply);
+
+/** `Runtime.evaluate` over the debugger agent mode attached: it does not wait for a load to end. */
+const runtimeEvaluate = (contents: WebContents, expression: string) =>
+  Effect.tryPromise({
+    try: () => {
+      if (!contents.debugger.isAttached()) contents.debugger.attach("1.3");
+
+      return contents.debugger.sendCommand("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+        userGesture: true,
+      });
+    },
+    catch: failure,
+  }).pipe(
+    Effect.flatMap((raw: unknown) => {
+      const reply = decodeEvaluate(raw);
+
+      if (Result.isFailure(reply))
+        return fail(`unexpected evaluate reply: ${reply.failure.message}`);
+      const { result, exceptionDetails } = reply.success;
+
+      if (exceptionDetails !== undefined) {
+        return fail(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      }
+
+      return Effect.succeed(result.value);
+    }),
+  );
+
+const evaluate = (target: Target, js: string): Effect.Effect<unknown, BridgeFailed> =>
+  target.kind === "page"
+    ? Effect.tryPromise({
+        try: () => target.contents.executeJavaScriptInIsolatedWorld(PRELOAD_WORLD, [{ code: js }]),
+        catch: failure,
+      })
+    : runtimeEvaluate(target.contents, js);
+
+type Method = "state" | "dispatch" | "busy" | "log";
+
+const LoopReply = Schema.Struct({
+  value: Schema.optionalKey(Schema.Unknown),
+  error: Schema.optionalKey(Schema.String),
+});
+
+const decodeLoopReply = Schema.decodeUnknownResult(LoopReply);
+
+/** The script that calls one loop's method inside a renderer, where `__kvist` lives. */
+const loopScript = (name: string, method: Method, args: ReadonlyArray<unknown>): string =>
+  `(() => {
+    const loop = globalThis.__kvist?.loops?.[${JSON.stringify(name)}];
+    if (loop === undefined) return { error: "loop ${name} is not registered yet" };
+    const value = loop[${JSON.stringify(method)}](...${JSON.stringify(args)});
+    return ${method === "dispatch"} && value.error !== undefined ? { error: value.error } : { value };
+  })()`;
+
+function callLocal(
+  loop: Loop,
+  method: Method,
+  args: ReadonlyArray<unknown>,
+): Effect.Effect<unknown, BridgeFailed> {
+  const [first] = args;
+
+  switch (method) {
+    case "state":
+      return Effect.succeed(loop.state(typeof first === "string" ? first : undefined));
+    case "dispatch": {
+      const result = loop.dispatch(first);
+
+      return "error" in result ? fail(result.error) : Effect.succeed(result);
+    }
+
+    case "busy":
+      return Effect.succeed(loop.busy());
+    case "log":
+      return Effect.succeed(loop.log(typeof first === "number" ? first : undefined));
+  }
+}
+
+/** Calls a method on `main`, a chrome-side document's loop, or a tab's page loop. */
+function callLoop(
+  surfaces: Surfaces,
+  name: string,
+  method: Method,
+  args: ReadonlyArray<unknown>,
+): Effect.Effect<unknown, BridgeFailed> {
+  if (name === "main") {
+    const main = loopNamed("main");
+
+    return main === undefined ? fail("main loop is not registered") : callLocal(main, method, args);
+  }
+
+  if (name.startsWith("tab")) return fail(`a tab has no loop of its own; use page${name.slice(3)}`);
+  const target = resolveTarget(surfaces, name);
+
+  if (typeof target === "string") return fail(target);
+  const inner = target.kind === "document" ? target.name : "page";
+
+  return evaluate(target, loopScript(inner, method, args)).pipe(
+    Effect.flatMap((raw) => {
+      const reply = decodeLoopReply(raw ?? { error: `${name} did not answer` });
+
+      if (Result.isFailure(reply)) return fail(`unexpected loop reply: ${reply.failure.message}`);
+
+      return reply.success.error === undefined
+        ? Effect.succeed(reply.success.value ?? null)
+        : fail(reply.success.error);
+    }),
+  );
+}
+
+/** Every loop that exists right now, by the name `state` and `log` take. */
+function loopNames(surfaces: Surfaces): ReadonlyArray<string> {
+  const documents = DOCUMENT_NAMES.filter((name) => documentContents(surfaces, name) !== undefined);
+
+  return ["main", ...documents, ...surfaces.tabIds().map((id) => `page:${id}`)];
+}
+
+interface Activity {
+  readonly busy: Readonly<Record<string, ReadonlyArray<string>>>;
+  readonly loading: ReadonlyArray<string>;
+}
+
+/** What is still running: Cmds per loop, and webContents still loading. */
+const activity = (surfaces: Surfaces): Effect.Effect<Activity> =>
+  Effect.gen(function* () {
+    const busy: Record<string, ReadonlyArray<string>> = {};
+
+    for (const name of loopNames(surfaces)) {
+      const tags = yield* callLoop(surfaces, name, "busy", []).pipe(
+        Effect.map((value) => (Array.isArray(value) ? value.map(String) : [])),
+        Effect.catch((error) => Effect.succeed([`(unreachable: ${error.message})`])),
+      );
+
+      if (tags.length > 0) busy[name] = tags;
+    }
+
+    const loading = listTargets(surfaces).flatMap((target) =>
+      target.loading ? [target.name] : [],
+    );
+
+    return { busy, loading };
+  });
+
+const isQuiet = ({ busy, loading }: Activity): boolean =>
+  Object.keys(busy).length === 0 && loading.length === 0;
+
+/** Settled means quiet on two polls at least `QUIET_FOR` apart, so a Cmd that starts late is seen. */
+const QUIET_FOR = 50;
+
+function settle(surfaces: Surfaces, timeout: number): Effect.Effect<unknown, BridgeFailed> {
+  return Effect.gen(function* () {
+    const start = yield* Clock.currentTimeMillis;
+    let quietSince: number | null = null;
+
+    for (;;) {
+      const now = yield* Clock.currentTimeMillis;
+      const seen = yield* activity(surfaces);
+
+      if (!isQuiet(seen)) quietSince = null;
+      else if (quietSince === null) quietSince = now;
+      else if (now - quietSince >= QUIET_FOR) return { settled: true, ms: now - start };
+
+      if (now - start > timeout) {
+        return yield* fail(`not settled after ${timeout} ms: ${JSON.stringify(seen)}`);
+      }
+
+      yield* Effect.sleep("25 millis");
+    }
+  });
+}
+
+/** Default `keys` target: whichever has focus, else what would have it if the window did. */
+function keyTarget(surfaces: Surfaces): Target | string {
+  const window = surfaces.window();
+  const views = window === undefined ? [] : childViews(window);
+
+  const shown = (contents: WebContents) =>
+    views.some((view) => view.contents === contents && view.visible);
+
+  const candidates = (["palette", "setup", "tab", "chrome"] as const).flatMap((name) => {
+    const target = resolveTarget(surfaces, name);
+
+    if (typeof target === "string") return [];
+
+    return name === "palette" || name === "setup"
+      ? shown(target.contents)
+        ? [target]
+        : []
+      : [target];
+  });
+
+  return (
+    candidates.find((target) => target.contents.isFocused()) ??
+    candidates[0] ??
+    "nothing can take keys"
+  );
+}
+
+function sendKeys(surfaces: Surfaces, name: string | undefined, keys: string) {
+  const target = name === undefined ? keyTarget(surfaces) : resolveTarget(surfaces, name);
+
+  if (typeof target === "string") return fail(target);
+  const events = keyEvents(keys);
+
+  if (events === undefined) return fail(`not vim key notation: ${keys}`);
+
+  return Effect.sync(() => {
+    for (const { type, keyCode, modifiers } of events) {
+      target.contents.sendInputEvent({ type, keyCode, modifiers: [...modifiers] });
+    }
+
+    return {
+      sent: events.length,
+      target: target.kind === "document" ? target.name : `tab:${target.id ?? "active"}`,
+    };
+  });
+}
+
+const capture = (contents: WebContents): Effect.Effect<NativeImage, BridgeFailed> =>
+  Effect.tryPromise({ try: () => contents.capturePage(), catch: failure }).pipe(
+    Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => fail("capture timed out") }),
+  );
+
+function bitmapOf(image: NativeImage, scale: number): Bitmap {
+  const data = image.toBitmap({ scaleFactor: scale });
+  const width = image.getSize(scale).width;
+
+  return { width, height: width === 0 ? 0 : data.length / 4 / width, data };
+}
+
+/** The window as it looks: the chrome, then each visible child view over it. */
+function shotWindow(surfaces: Surfaces) {
+  return Effect.gen(function* () {
+    const window = surfaces.window();
+
+    if (window === undefined || window.isDestroyed()) return yield* fail("no window");
+    const scale = screen.getDisplayMatching(window.getBounds()).scaleFactor;
+    const base = bitmapOf(yield* capture(window.webContents), scale);
+    const layers = [];
+
+    for (const view of childViews(window)) {
+      if (!view.visible || view.bounds.width === 0 || view.bounds.height === 0) continue;
+      const bitmap = bitmapOf(yield* capture(view.contents), scale);
+
+      layers.push({ bitmap, ...placeAt(view.bounds, scale) });
+    }
+
+    const { width, height, data } = composite(base, layers);
+
+    const image = nativeImage.createFromBitmap(Buffer.from(data), {
+      width,
+      height,
+      scaleFactor: scale,
+    });
+
+    return { png: image.toPNG().toString("base64"), width, height };
+  });
+}
+
+function shot(surfaces: Surfaces, name: string | undefined) {
+  if (name === undefined || name === "window") return shotWindow(surfaces);
+  const target = resolveTarget(surfaces, name);
+
+  if (typeof target === "string") return fail(target);
+
+  return capture(target.contents).pipe(
+    Effect.map((image) => ({ png: image.toPNG().toString("base64"), ...image.getSize() })),
+  );
+}
+
+/** Each loop's log; merged by time when no loop is named, with `since` read as a time. */
+function log(surfaces: Surfaces, name: string | undefined, since: number | undefined) {
+  if (name !== undefined)
+    return callLoop(surfaces, name, "log", since === undefined ? [] : [since]);
+
+  return Effect.gen(function* () {
+    const merged: Array<{ readonly loop: string; readonly at: number }> = [];
+
+    for (const loop of loopNames(surfaces)) {
+      const entries = yield* callLoop(surfaces, loop, "log", []).pipe(
+        Effect.catch(() => Effect.succeed([])),
+      );
+
+      if (!Array.isArray(entries)) continue;
+
+      for (const entry of entries) {
+        const at = typeof entry?.at === "number" ? entry.at : 0;
+
+        if (since === undefined || at > since) merged.push({ loop, ...entry, at });
+      }
+    }
+
+    return merged.toSorted((a, b) => a.at - b.at);
+  });
+}
+
+function raise(surfaces: Surfaces) {
+  return Effect.sync(() => {
+    const window = surfaces.window();
+
+    window?.show();
+    app.focus({ steal: true });
+    window?.focus();
+
+    return { raised: window !== undefined };
+  });
+}
+
+function handle(surfaces: Surfaces, request: Request): Effect.Effect<unknown, BridgeFailed> {
+  return Request.match(request, {
+    Targets: () => Effect.sync(() => listTargets(surfaces)),
+    State: ({ loop, path }) => callLoop(surfaces, loop, "state", path === undefined ? [] : [path]),
+    Dispatch: ({ loop, msg }) => callLoop(surfaces, loop, "dispatch", [msg]),
+    Keys: ({ target, keys }) => sendKeys(surfaces, target, keys),
+    Eval: ({ target: name, js }) => {
+      const target = resolveTarget(surfaces, name);
+
+      return typeof target === "string" ? fail(target) : evaluate(target, js);
+    },
+    Shot: ({ target }) => shot(surfaces, target),
+    Settle: ({ timeout }) => settle(surfaces, timeout ?? 5000),
+    Log: ({ loop, since }) => log(surfaces, loop, since),
+    Raise: () => raise(surfaces),
+    // Forked, so the reply leaves before the app does.
+    Quit: () =>
+      Effect.sync(() => {
+        Effect.runFork(
+          Effect.sleep("50 millis").pipe(Effect.andThen(Effect.sync(() => app.quit()))),
+        );
+
+        return { quitting: true };
+      }),
+  });
+}
+
+function answer(surfaces: Surfaces, line: string): Promise<Reply> {
+  const request = parseRequest(line);
+
+  if (Result.isFailure(request)) {
+    return Promise.resolve({ ok: false, error: `bad request: ${request.failure.message}` });
+  }
+
+  return Effect.runPromise(
+    handle(surfaces, request.success).pipe(
+      Effect.map((value): Reply => ({ ok: true, value: value ?? null })),
+      Effect.catch((error) => Effect.succeed<Reply>({ ok: false, error: error.message })),
+      Effect.catchDefect((defect) => Effect.succeed<Reply>({ ok: false, error: String(defect) })),
+    ),
+  );
+}
+
+/** One connection: requests answered in the order they arrive. */
+function converse(surfaces: Surfaces, socket: Socket): void {
+  let buffered = "";
+  let queue = Promise.resolve();
+
+  socket.setEncoding("utf8");
+  socket.on("error", () => socket.destroy());
+  socket.on("data", (chunk: string) => {
+    buffered += chunk;
+
+    for (let end = buffered.indexOf("\n"); end !== -1; end = buffered.indexOf("\n")) {
+      const line = buffered.slice(0, end);
+
+      buffered = buffered.slice(end + 1);
+
+      if (line.trim() === "") continue;
+      queue = queue
+        .then(() => answer(surfaces, line))
+        .then((reply) => {
+          if (!socket.destroyed) socket.write(replyLine(reply));
+        });
+    }
+  });
+}
+
+/**
+ * Serves `pnpm drive` on a Unix socket at `path` until the scope closes. A
+ * socket, not a TCP port: only this user can reach it, and two agents never
+ * fight over a port.
+ */
+export const serveBridge = (
+  path: string,
+  surfaces: Surfaces,
+): Effect.Effect<never, BridgeFailed, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.callback<Server, BridgeFailed>((resume) => {
+      const server = createServer((socket) => converse(surfaces, socket));
+
+      server.once("error", (error) => resume(Effect.fail(failure(error))));
+      server.listen(path, () => resume(Effect.succeed(server)));
+    }),
+    (server) => Effect.sync(() => server.close()),
+  ).pipe(Effect.andThen(Effect.never));

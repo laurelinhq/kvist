@@ -11,6 +11,8 @@ import { ConfigFiles } from "./services/config-files";
 import { DownloadsGate } from "./services/downloads-gate";
 import { MainStore } from "./app/store";
 import { applyXdgPaths, configDir, dataDir } from "./paths";
+import { agentMode, applyAgentMode } from "./agent/mode";
+import { serveBridge } from "./agent/bridge";
 import { probeFirstRun } from "./first-run";
 import { PromptsGate } from "./services/prompts-gate";
 import { Msg as ConfigMsg } from "./features/config/config.program";
@@ -27,6 +29,27 @@ import { createWindow, library, loadSession, tabManagers, userStyles } from "./a
 
 applyXdgPaths();
 
+applyAgentMode();
+
+/** The live window and tabs, as the agent bridge reaches them. */
+const surfaces = {
+  window: () => BrowserWindow.getAllWindows()[0],
+  tab: (id?: number) => {
+    const target = id ?? mainStore().get().tabs.activeId;
+
+    if (target === null) return undefined;
+
+    for (const views of tabManagers) {
+      const contents = views.webContentsOf(target);
+
+      if (contents !== undefined) return contents;
+    }
+
+    return undefined;
+  },
+  tabIds: () => [...mainStore().get().tabs.snapshots.keys()],
+};
+
 registerKvistScheme();
 
 /**
@@ -41,6 +64,8 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
+    if (agentMode) return;
+
     // The OS already tried to launch a second copy; it now exits and we
     // refocus whatever window the user is likely after.
     const windows = BrowserWindow.getAllWindows();
@@ -150,6 +175,14 @@ if (!gotTheLock) {
     createWindow(loadSession());
 
     if (firstRun) mainStore().dispatch(SetupMsg.cases.SetupOpened.make({}));
+
+    const agentSocket = process.env.KVIST_AGENT_SOCKET;
+
+    if (agentMode && agentSocket !== undefined && agentSocket !== "") {
+      const bridge = runtime.runFork(Effect.scoped(serveBridge(agentSocket, surfaces)));
+
+      app.on("quit", () => bridge.interruptUnsafe());
+    }
 
     // The config watcher and the zoom store are both acquired once and released
     // on quit. The store additionally holds the quit until its queued write has

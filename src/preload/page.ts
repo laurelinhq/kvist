@@ -2,7 +2,8 @@ import { ipcRenderer } from "electron";
 import { Effect, Scope, Stream } from "effect";
 import { openClient } from "../shared/rpc/client";
 import { PageIntent, PageRpcs } from "../shared/rpc/page";
-import { make, nextTurn, type Interpret } from "../shared/tea/store";
+import { inspectable } from "../shared/tea/inspect";
+import { nextTurn, type Interpret } from "../shared/tea/store";
 import * as hints from "./hints";
 import * as menu from "./menu";
 import { Cmd, Msg, program } from "./page.program";
@@ -117,7 +118,9 @@ function sendToMain(intent: PageIntent): Effect.Effect<void> {
 }
 
 const store = Effect.runSync(
-  make(program, interpret).pipe(Scope.provide(Effect.runSync(Scope.make()))),
+  inspectable("page", Msg, process.argv.includes("--kvist-agent"), program, interpret).pipe(
+    Scope.provide(Effect.runSync(Scope.make())),
+  ),
 );
 
 void client.then((rpc) =>

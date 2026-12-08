@@ -1,5 +1,6 @@
 import { type BaseWindow, clipboard, type WebContents, WebContentsView } from "electron";
 import type { Rect, TabId } from "../shared/schema/browser";
+import { agentPagePreferences } from "./agent/mode";
 import { composeContextMenuCss } from "./context-menu";
 import type { KeyInput, KeySource } from "./features/vim/vim.program";
 import { type Layout, Msg } from "./features/tabs/tabs.program";
@@ -112,6 +113,11 @@ export class TabViews {
     return id === null ? undefined : this.#tabs.get(id);
   }
 
+  /** The tab's whole webContents, for agent tooling that needs more than `PageContents`. */
+  webContentsOf(id: TabId): WebContents | undefined {
+    return this.#views.get(id)?.webContents;
+  }
+
   tabFor(contents: PageContents): Tab | undefined {
     return [...this.#tabs.values()].find((tab) => tab.contents === contents);
   }
@@ -146,7 +152,10 @@ export class TabViews {
   }
 
   create(id: TabId, url: string): void {
-    const view = new WebContentsView({ webPreferences: { preload: this.#preload } });
+    const view = new WebContentsView({
+      webPreferences: { preload: this.#preload, ...agentPagePreferences },
+    });
+
     const tab = new Tab(id, view, this.#callbacks(id), this.#zoom, url);
 
     this.#views.set(id, view);
