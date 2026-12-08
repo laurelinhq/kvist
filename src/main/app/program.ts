@@ -1,4 +1,4 @@
-import { combine, next, type Program, routesFor } from "../../shared/tea/program";
+import { combine, next, type Program, routesFor, taggedDecoder } from "../../shared/tea/program";
 import * as Completion from "../features/completion/completion.program";
 import * as Config from "../features/config/config.program";
 import * as Downloads from "../features/downloads/downloads.program";
@@ -27,6 +27,22 @@ export interface Model {
   readonly vim: Vim.Model;
   readonly window: Window.Model;
 }
+
+/** Every Msg main handles, for decoding one that arrives from outside. */
+export const Msg = taggedDecoder([
+  Completion.Msg,
+  Config.Msg,
+  Downloads.Msg,
+  Library.Msg,
+  Messages.Msg,
+  Palette.Msg,
+  Prompts.Msg,
+  Setup.Msg,
+  Settings.Msg,
+  Tabs.Msg,
+  Vim.Msg,
+  Window.Msg,
+]);
 
 export type Msg =
   | Completion.Msg

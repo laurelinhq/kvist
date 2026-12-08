@@ -1,0 +1,138 @@
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import {
+  changedPaths,
+  inspector,
+  loopNamed,
+  PAYLOAD_LIMIT,
+  pick,
+  registerLoop,
+  toJson,
+} from "./inspect";
+import { next } from "./program";
+import * as Store from "./store";
+
+describe("changedPaths", () => {
+  it("is empty when nothing changed", () => {
+    const model = { a: { b: 1 } };
+
+    expect(changedPaths(model, model)).toEqual([]);
+  });
+
+  it("names changed slices two levels deep", () => {
+    const tabs = { activeId: 1, list: [] };
+    const before = { tabs, vim: { mode: "normal", count: 0 } };
+    const after = { tabs, vim: { mode: "insert", count: 0 } };
+
+    expect(changedPaths(before, after)).toEqual(["vim.mode"]);
+  });
+
+  it("stops at the depth limit and at non-plain values", () => {
+    const before = { a: { b: { c: 1 } }, m: new Map() };
+    const after = { a: { b: { c: 2 } }, m: new Map() };
+
+    expect(changedPaths(before, after)).toEqual(["a.b", "m"]);
+  });
+});
+
+describe("toJson", () => {
+  it("writes a Map as entries and a Set as values", () => {
+    expect(toJson({ m: new Map([[1, "a"]]), s: new Set(["x"]) })).toBe('{"m":[[1,"a"]],"s":["x"]}');
+  });
+
+  it("survives a cycle", () => {
+    const cyclic: { self?: unknown } = {};
+
+    cyclic.self = cyclic;
+    expect(toJson(cyclic)).toContain("unencodable");
+  });
+});
+
+describe("pick", () => {
+  it("follows a dot path through objects and Maps", () => {
+    const model = { tabs: { snapshots: new Map([[3, { url: "x" }]]) } };
+
+    expect(pick(model, "tabs.snapshots.3.url")).toBe("x");
+    expect(pick(model, undefined)).toBe(model);
+    expect(pick(model, "tabs.missing.deeper")).toBeUndefined();
+  });
+});
+
+const Msg = Schema.TaggedUnion({
+  Set: { value: Schema.Number },
+  Said: { text: Schema.String },
+  Opened: {
+    url: Schema.UndefinedOr(Schema.String),
+    at: Schema.Struct({ after: Schema.UndefinedOr(Schema.Number) }),
+  },
+});
+
+type Msg = typeof Msg.Type;
+
+describe("inspector", () => {
+  it("keeps only the last entries", () => {
+    const watch = inspector<number, Msg, never>(2);
+
+    for (let i = 0; i < 5; i++) watch.handled(Msg.cases.Set.make({ value: i }), i, i + 1, []);
+
+    expect(watch.log().map((entry) => entry.seq)).toEqual([4, 5]);
+    expect(watch.log(4).length).toBe(1);
+  });
+
+  it("cuts a long payload", () => {
+    const watch = inspector<number, Msg, never>();
+
+    watch.handled(Msg.cases.Said.make({ text: "x".repeat(PAYLOAD_LIMIT * 2) }), 0, 0, []);
+
+    const [entry] = watch.log();
+    const cut = entry?.kind === "msg" ? entry.msg : null;
+
+    expect(cut).toEqual({
+      truncated: toJson(Msg.cases.Said.make({ text: "x".repeat(PAYLOAD_LIMIT * 2) })).slice(
+        0,
+        PAYLOAD_LIMIT,
+      ),
+    });
+  });
+});
+
+describe("registerLoop", () => {
+  it.effect("reads state, and decodes what it dispatches", () =>
+    Effect.gen(function* () {
+      const watch = inspector<{ value: number }, Msg, never>();
+
+      const store = yield* Store.make(
+        {
+          init: next({ value: 0 }),
+          update: (msg: Msg, model: { value: number }) =>
+            Msg.match(msg, {
+              Set: ({ value }) => next({ value }),
+              Said: () => next(model),
+              Opened: () => next({ value: -1 }),
+            }),
+        },
+        () => Effect.void,
+        watch,
+      );
+
+      registerLoop("test", store, Msg, watch);
+
+      const loop = loopNamed("test")!;
+
+      expect(loop.dispatch(Msg.cases.Set.make({ value: 4 }))).toEqual({ ok: true });
+      expect(loop.state()).toEqual({ value: 4 });
+      expect(loop.state("value")).toBe(4);
+      expect(loop.dispatch(JSON.parse('{"_tag":"Set","value":"four"}'))).toHaveProperty("error");
+      expect(loop.dispatch(JSON.parse('{"_tag":"Nope"}'))).toHaveProperty("error");
+      expect(store.get().value).toBe(4);
+      expect(loop.dispatch(JSON.parse('{"_tag":"Opened","at":{}}'))).toEqual({ ok: true });
+      expect(store.get().value).toBe(-1);
+      expect(loop.dispatch(JSON.parse('{"_tag":"Set"}'))).toEqual({
+        error: 'Missing key\n  at ["value"]',
+      });
+      expect(Object.getOwnPropertyDescriptor(globalThis, "__kvist")?.value.loops).toHaveProperty(
+        "test",
+      );
+    }),
+  );
+});

@@ -1,4 +1,4 @@
-import type { Schema } from "effect";
+import { Schema } from "effect";
 
 /**
  * The pure half of the loop: a program decides, it never does. See
@@ -44,6 +44,22 @@ export interface TaggedCases<T extends Tagged> {
 /** The case names of a tagged union, which is how a root finds a Msg's owner. */
 export function tagsOf<T extends Tagged>(schema: TaggedCases<T>): ReadonlySet<string> {
   return new Set(Object.keys(schema.cases));
+}
+
+/**
+ * The cases of several tagged unions as one flat decoder. A decode picks its
+ * case by tag and reports only that case, not a failure for every union.
+ */
+export function taggedDecoder<
+  const U extends ReadonlyArray<{
+    readonly Type: Tagged;
+    readonly cases: Readonly<Record<string, Schema.Codec<Tagged, unknown>>>;
+  }>,
+>(unions: U): Schema.Codec<U[number]["Type"], unknown> {
+  const decoder = Schema.Union(unions.flatMap((union) => Object.values(union.cases)));
+
+  // SAFETY: each case decodes one member of the `Type` of the union it came from.
+  return decoder as Schema.Codec<U[number]["Type"], unknown>;
 }
 
 /** One feature's slot in a root program: which Msgs it owns and how it updates its slice. */

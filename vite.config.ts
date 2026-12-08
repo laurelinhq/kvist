@@ -120,6 +120,17 @@ export default defineConfig({
         },
       },
       {
+        // Agent tooling: it turns any model into JSON and decodes JSON that
+        // arrives over a socket, so its values are `unknown` by nature.
+        files: ["src/shared/tea/inspect.ts", "src/main/agent/**", "tools/drive/**"],
+        rules: {
+          "anti-slop/no-unknown-parameters": "off",
+          "anti-slop/no-unknown-returns": "off",
+          "anti-slop/no-unsafe-dictionary-type": "off",
+          "anti-slop/no-runtime-typeof": "off",
+        },
+      },
+      {
         // A program decides; it never does. No runtime, no platform, no
         // services: only the pure modules of Effect. See internal/architecture.md.
         files: ["src/**/*.program.ts"],
