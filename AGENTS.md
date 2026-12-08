@@ -365,51 +365,49 @@ order depends on it being emitted first.
 
 ## Testing UI changes
 
-There is a real display. Launch detached, then drive the chrome over CDP —
-asserting on the running app beats asserting on internals, and it survives the
-terminal dying:
+Assert on the running app, not on internals. `pnpm drive` runs an isolated
+Kvist in agent mode: its own temp profile, no dock icon, never frontmost,
+and still rendering while covered, minimised or on another Space. The
+user's own Kvist and profile are untouched, so test while they work.
 
 ```sh
-setsid ./node_modules/.bin/electron . --remote-debugging-port=9222 \
-  > /tmp/kvist.log 2>&1 < /dev/null &
+pnpm drive start                     # builds if dist/ is missing; --build to rebuild
+pnpm drive dispatch main '{"_tag":"TabOpenRequested","url":"http://127.0.0.1:8765/","background":false,"origin":null,"opener":null}'
+pnpm drive keys tab "G"              # real key presses, through before-input-event
+pnpm drive settle                    # wait for every loop to go idle; no sleeps
+pnpm drive state main vim.mode       # any loop: main, chrome, overlay, palette, setup, page
+pnpm drive eval chrome "getComputedStyle(document.body).color"
+pnpm drive shot --out /tmp/shot.png  # the whole window, overlays included
+pnpm drive log chrome                # Msgs, the Cmds they started, how each ended
+pnpm drive stop
 ```
 
-Then `http://127.0.0.1:9222/json/list` to find the chrome target (title
-`Kvist`), connect to its `webSocketDebuggerUrl`, and use `Runtime.evaluate` to
-click and read computed styles. `grim /tmp/shot.png` screenshots Wayland.
+`pnpm drive help` lists every command. The bridge is `src/main/agent/`, and
+agent mode is off in a packaged build. `--config file` seeds `config.toml`,
+for example with `[layout.omnibox] region = "floating"` to test the palette.
 
-**CDP cannot test key bindings, but the main-process inspector can.**
-`Input.dispatchKeyEvent` injects below the level `before-input-event` hooks
-into, so main never sees those keys. Launch with `--inspect=9229` as well, and
-drive `webContents.sendInputEvent` from the main process instead — that does
-fire `before-input-event`, so the whole chain from keystroke to DOM is
-testable:
+`dispatch` decodes JSON with the loop's Msg schema. JSON has no `undefined`,
+so a missing key counts as `undefined` where the field allows it. `eval tab`
+runs in the page's own world; `eval page` runs in the tab preload's isolated
+world. Keys use vim notation (`:open<CR>`, `<Esc>`, `<C-d>`), and capitals
+get Shift. With no target, keys go to the palette or setup wizard when one
+is open, else the focused view.
 
-```js
-page.sendInputEvent({ type: "keyDown", keyCode: "j" });
-page.sendInputEvent({ type: "char", keyCode: "j" });
-page.sendInputEvent({ type: "keyUp", keyCode: "j" });
-```
+**Needs focus.** Native webContents focus cannot be emulated, so these
+paths only run in a focused window. Run `pnpm drive raise` first, on purpose:
 
-Three traps. `require` comes from the inspector's command-line API, which
-only exists when the evaluate passes `includeCommandLineAPI: true`, and is
-gone after an `await` even then — so grab the webContents synchronously and
-only then start an async loop. And each inspector session must send all its
-keys in **one** `Runtime.evaluate`; keys split across separate evaluates
-silently fail to arrive. Capitals need `modifiers: ["shift"]`, or `G` arrives as `g` and leaves
-a pending `g` prefix that eats the next key.
+- The palette closes on the palette webContents' `blur` and checks
+  `win.isFocused()` (`src/main/app/window.ts`).
+- The setup wizard enters insert mode on the native `focus` event
+  (`src/main/app/setup-view.ts`).
+- A focused page field enters insert mode only when the tab has native focus:
+  `TabViews.setEditable` sends `tab.isFocused()`.
 
-**Nothing driven by the rendering lifecycle fires while the display is
-blanked or the window is occluded.** `requestAnimationFrame` stops, and with it
-`scroll` events — in the page's own world, not just the preload's. Check
-`framesIn1s` with rAF before concluding that a scroll-driven handler is broken.
-This is the same trap as the focus one below, one layer down.
+DOM focus events do fire in the background. Focusing an element that already
+has focus fires nothing, so blur between assertions.
 
-**Focus tests need the window frontmost.** Chromium fires no `focusin` or
-`focusout` while the window is in the background, so anything focus-driven
-reads as "nothing happened" if you have since switched apps. Raise the window
-first, and blur between assertions — focusing an element that already has
-focus fires nothing either, which reads as a pass against stale state.
+A locked or blanked screen still stops rendering. Check a rAF frame count
+before concluding that a scroll-driven handler is broken.
 
 Outbound network is often blocked; serve a local test site instead of relying on
 public URLs. Beware `pkill -f` with a pattern matching the repo path — it
