@@ -140,9 +140,9 @@
 
   --kv-bookmarks-prompt-fg: var(--kv-color-fg);
   --kv-bookmarks-hover-bg: var(--kv-color-bg);
-  --kv-bookmarks-selected-fg: var(--kv-color-on-selected);
-  --kv-bookmarks-selected-muted-fg: var(--kv-color-on-selected);
-  --kv-bookmarks-selected-delete-fg: var(--kv-color-on-selected);
+  --kv-bookmarks-selected-fg: var(--kv-color-on-selected, var(--kv-color-on-accent));
+  --kv-bookmarks-selected-muted-fg: var(--kv-color-on-selected, var(--kv-color-on-accent));
+  --kv-bookmarks-selected-delete-fg: var(--kv-color-on-selected, var(--kv-color-on-accent));
 
   --kv-menu-shadow: var(--kv-shadow-raised);
   --kv-menu-hover-bg: var(--kv-color-accent);
@@ -155,8 +155,8 @@
   --kv-completion-hover-bg: var(--kv-color-bg);
   --kv-completion-hover-fg: var(--kv-color-fg);
   --kv-completion-active-bg: var(--kv-color-bg-selected);
-  --kv-completion-active-fg: var(--kv-color-on-selected);
-  --kv-completion-active-hint-fg: var(--kv-color-on-selected);
+  --kv-completion-active-fg: var(--kv-color-on-selected, var(--kv-color-on-accent));
+  --kv-completion-active-hint-fg: var(--kv-color-on-selected, var(--kv-color-on-accent));
   --kv-completion-row-gap: 2px;
   --kv-completion-row-padding: 0 12px;
   --kv-completion-row-min-height: 34px;
@@ -181,9 +181,9 @@
   --kv-setup-heading-fg: var(--kv-color-fg);
   --kv-setup-option-border: 2px solid var(--kv-color-border);
   --kv-setup-option-hover-bg: var(--kv-color-bg);
-  --kv-setup-option-checked-fg: var(--kv-color-on-selected);
+  --kv-setup-option-checked-fg: var(--kv-color-on-selected, var(--kv-color-on-accent));
   --kv-setup-option-checked-shadow: 3px 3px 0 var(--kv-color-shadow);
-  --kv-setup-option-checked-hint-fg: var(--kv-color-on-selected);
+  --kv-setup-option-checked-hint-fg: var(--kv-color-on-selected, var(--kv-color-on-accent));
   --kv-setup-marker-fg: currentcolor;
   --kv-setup-focus-outline: var(--kv-focus-outline);
   --kv-setup-button-fg: var(--kv-color-fg);

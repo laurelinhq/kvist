@@ -186,6 +186,16 @@ test.each(colorschemes)("%s picks a value for every palette role", (scheme) => {
   ).toEqual([]);
 });
 
+test("the selected ink is always read with the colour it replaced", () => {
+  const found = stylesheets.flatMap(({ path, text }) =>
+    [...text.matchAll(/var\(\s*--kv-color-on-selected\s*(,)?/g)]
+      .filter(([, fallback]) => fallback === undefined)
+      .map(() => path),
+  );
+
+  expect([...new Set(found)]).toEqual([]);
+});
+
 test("stylesheets outside tokens.css carry no colour literals", () => {
   const found = outsideTokens.flatMap(({ path, text }) =>
     declarations(text)

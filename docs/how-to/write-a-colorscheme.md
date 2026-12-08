@@ -105,8 +105,9 @@ old stylesheet until you reload it.
 
 A bright selected fill needs its own ink. `riso` paints `--kv-color-bg-selected`
 in fluorescent pink and sets `--kv-color-on-selected` to near-black. A scheme
-written before that role existed keeps the body colour there, so if your
-selected fill is lighter than your `--kv-color-fg`, add the role:
+that leaves the role out keeps the colour each place drew with before the role
+existed, so an older file still reads. Set the role when your selected fill is
+a bright ink:
 
 ```css
 :root {

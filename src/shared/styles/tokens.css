@@ -26,9 +26,10 @@
     --kv-color-border: light-dark(#cecacd, #26233a);
     /* Dark in both schemes: Dawn's accents are too light for light text. */
     --kv-color-on-accent: #191724;
-    /* Text and icons drawn on --kv-color-bg-selected. Its own role because a
-       bright selected fill needs ink while a quiet one needs body text. */
-    --kv-color-on-selected: var(--kv-color-fg);
+    /* Text and icons on --kv-color-bg-selected. A bright fill needs ink, a
+       quiet one needs body text. Starts unset, so a colorscheme without it
+       leaves each consumer on the colour it used before the role. */
+    --kv-color-on-selected: initial;
     --kv-color-shadow: light-dark(rgb(87 82 121 / 25%), rgb(0 0 0 / 50%));
     /* The lit side of a soft, two-sided shadow. */
     --kv-color-glint: light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 6%));
@@ -142,7 +143,7 @@
     --kv-tab-shadow: none;
     --kv-tab-border: none;
     --kv-tab-weight: var(--kv-font-weight);
-    --kv-tab-active-fg: var(--kv-color-on-selected);
+    --kv-tab-active-fg: var(--kv-color-on-selected, var(--kv-color-fg));
     --kv-tab-active-bg: var(--kv-color-bg-selected);
     --kv-tab-active-shadow: var(--kv-shadow-pressed);
     --kv-tab-active-border: var(--kv-tab-border);
@@ -223,15 +224,15 @@
     --kv-bookmarks-prompt-fg: var(--kv-color-accent);
     --kv-bookmarks-item-radius: var(--kv-radius-control);
     --kv-bookmarks-selected-bg: var(--kv-color-bg-selected);
-    --kv-bookmarks-selected-fg: var(--kv-color-on-selected);
+    --kv-bookmarks-selected-fg: var(--kv-color-on-selected, var(--kv-color-accent));
     --kv-bookmarks-selected-muted-fg: color-mix(
       in srgb,
-      var(--kv-color-on-selected) 72%,
+      var(--kv-color-on-selected, var(--kv-bookmarks-muted-fg)) 72%,
       var(--kv-color-bg-selected)
     );
     --kv-bookmarks-selected-delete-fg: color-mix(
       in srgb,
-      var(--kv-color-on-selected) 72%,
+      var(--kv-color-on-selected, var(--kv-bookmarks-delete-fg)) 72%,
       var(--kv-color-bg-selected)
     );
     --kv-bookmarks-hover-bg: var(--kv-color-bg-raised);
@@ -376,11 +377,11 @@
     --kv-setup-option-border: none;
     --kv-setup-option-hover-bg: var(--kv-color-bg-raised);
     --kv-setup-option-checked-bg: var(--kv-color-bg-selected);
-    --kv-setup-option-checked-fg: var(--kv-color-on-selected);
+    --kv-setup-option-checked-fg: var(--kv-color-on-selected, var(--kv-color-accent));
     --kv-setup-option-checked-shadow: none;
     --kv-setup-option-checked-hint-fg: color-mix(
       in srgb,
-      var(--kv-color-on-selected) 72%,
+      var(--kv-color-on-selected, var(--kv-setup-muted-fg)) 72%,
       var(--kv-color-bg-selected)
     );
     --kv-setup-marker-fg: var(--kv-color-accent);
