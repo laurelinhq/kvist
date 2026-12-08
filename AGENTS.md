@@ -383,8 +383,13 @@ pnpm drive stop
 ```
 
 `pnpm drive help` lists every command. The bridge is `src/main/agent/`, and
-agent mode is off in a packaged build. `--config file` seeds `config.toml`,
-for example with `[layout.omnibox] region = "floating"` to test the palette.
+agent mode is off in a packaged build. `--config file` seeds `config.toml`.
+To test the palette, seed it with:
+
+```toml
+[layout.omnibox]
+region = "floating"
+```
 
 `dispatch` decodes JSON with the loop's Msg schema. JSON has no `undefined`,
 so a missing key counts as `undefined` where the field allows it. `eval tab`
