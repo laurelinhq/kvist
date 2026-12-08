@@ -25,6 +25,8 @@ interface Session {
   readonly dir: string;
   readonly socket: string;
   readonly pid: number;
+  /** When the child started, as `ps -o lstart` prints it: a reused PID shows another time. */
+  readonly started: string;
   readonly log: string;
 }
 
@@ -129,19 +131,41 @@ const alive = (pid: number): boolean => {
   }
 };
 
-/** Electron's command line, so a PID the OS has since reused is never killed. */
-const isElectron = (pid: number): boolean =>
-  /electron/i.test(
-    spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }).stdout ?? "",
-  );
+type Identity = "ours" | "other" | "unknown";
 
-/** Kills the agent's Electron and waits for it to exit. False when it is still there. */
-async function terminate(pid: number): Promise<boolean> {
-  if (alive(pid) && isElectron(pid)) process.kill(pid, "SIGKILL");
+/** `ps` fields for a PID, or undefined when `ps` cannot be run or the PID is gone. */
+function psField(pid: number, field: string): string | undefined {
+  const result = spawnSync("ps", ["-p", String(pid), "-o", `${field}=`], { encoding: "utf8" });
 
-  for (let waited = 0; alive(pid) && waited < 5_000; waited += 100) await sleep(100);
+  if (result.error !== undefined) return undefined;
+  const value = result.stdout.trim();
 
-  return !alive(pid) || !isElectron(pid);
+  return result.status === 0 && value !== "" ? value : undefined;
+}
+
+/** Whether `pid` is still the Electron that `start` launched. */
+function identify(session: Session): Identity {
+  if (!alive(session.pid)) return "other";
+  const command = psField(session.pid, "command");
+  const started = psField(session.pid, "lstart");
+
+  if (command === undefined || started === undefined) return "unknown";
+
+  return /electron/i.test(command) && started === session.started ? "ours" : "other";
+}
+
+/** Kills the agent's Electron and waits for it to exit. False when it may still be running. */
+async function terminate(session: Session): Promise<boolean> {
+  const identity = identify(session);
+
+  if (identity === "unknown") return false;
+
+  if (identity === "other") return true;
+  process.kill(session.pid, "SIGKILL");
+
+  for (let waited = 0; alive(session.pid) && waited < 5_000; waited += 100) await sleep(100);
+
+  return identify(session) === "other";
 }
 
 function cleanUp(session: Session): void {
@@ -209,10 +233,13 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
 
   child.unref();
 
+  const pid = child.pid ?? fail("could not launch Electron");
+
   const session: Session = {
     dir,
     socket,
-    pid: child.pid ?? fail("could not launch Electron"),
+    pid,
+    started: psField(pid, "lstart") ?? fail(`could not read the start time of pid ${pid}`),
     log,
   };
 
@@ -223,8 +250,8 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
     if (!alive(session.pid) || waited > 30_000) {
       process.stderr.write(readFileSync(log, "utf8").split("\n").slice(-30).join("\n"));
 
-      if (!(await terminate(session.pid)))
-        fail(`Kvist did not start and pid ${session.pid} would not stop`);
+      if (!(await terminate(session)))
+        fail(`Kvist did not start, and pid ${session.pid} may still run; the session is kept`);
       cleanUp(session);
       fail("Kvist did not start; its log is above");
     }
@@ -244,8 +271,8 @@ async function stop(): Promise<void> {
 
     for (let waited = 0; alive(session.pid) && waited < 10_000; waited += 100) await sleep(100);
 
-    if (!(await terminate(session.pid)))
-      fail(`pid ${session.pid} would not stop; the session is kept`);
+    if (!(await terminate(session)))
+      fail(`pid ${session.pid} may still run, or ps could not check it; the session is kept`);
   }
 
   cleanUp(session);
