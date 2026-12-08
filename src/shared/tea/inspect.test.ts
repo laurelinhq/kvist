@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Exit, Schema, Scope } from "effect";
 import {
   changedPaths,
+  inspectable,
   inspector,
   loopNamed,
   PAYLOAD_LIMIT,
@@ -133,6 +134,26 @@ describe("registerLoop", () => {
       expect(Object.getOwnPropertyDescriptor(globalThis, "__kvist")?.value.loops).toHaveProperty(
         "test",
       );
+    }),
+  );
+});
+
+describe("inspectable", () => {
+  it.effect("forgets the loop when the store's scope closes", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+
+      yield* inspectable(
+        "scoped",
+        Msg,
+        true,
+        { init: next(0), update: (_msg: Msg, model: number) => next(model) },
+        () => Effect.void,
+      ).pipe(Scope.provide(scope));
+
+      expect(loopNamed("scoped")).toBeDefined();
+      yield* Scope.close(scope, Exit.void);
+      expect(loopNamed("scoped")).toBeUndefined();
     }),
   );
 });

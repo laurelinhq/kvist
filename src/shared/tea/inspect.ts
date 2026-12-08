@@ -17,15 +17,6 @@ export interface JsonObject {
 
 export type Outcome = "done" | "failed" | "interrupted";
 
-interface MsgEntry<Msg> {
-  readonly kind: "msg";
-  readonly seq: number;
-  readonly at: number;
-  readonly msg: Msg | null;
-  readonly cmds: ReadonlyArray<{ readonly id: number; readonly tag: string }>;
-  readonly changed: ReadonlyArray<string>;
-}
-
 /** How a finished Cmd is logged; already plain data. */
 export interface CmdEndEntry {
   readonly kind: "cmd-end";
@@ -37,8 +28,6 @@ export interface CmdEndEntry {
   readonly cause: string | undefined;
   readonly msgs: ReadonlyArray<string>;
 }
-
-type Entry<Msg> = MsgEntry<Msg> | CmdEndEntry;
 
 /** How a handled Msg is logged: its payload as JSON, cut when long. */
 export interface MsgLog {
@@ -152,31 +141,18 @@ const outcomeOf = (exit: Exit.Exit<void, unknown>): Outcome => {
   return Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : "failed";
 };
 
-function logged<Msg extends Tagged>(entry: Entry<Msg>): LogEntry {
-  if (entry.kind === "cmd-end") return entry;
-
-  return {
-    kind: entry.kind,
-    seq: entry.seq,
-    at: entry.at,
-    tag: entry.msg === null ? "(init)" : entry.msg._tag,
-    msg: payload(entry.msg),
-    cmds: entry.cmds,
-    changed: entry.changed,
-  };
-}
-
 /** Records into a ring buffer of `limit` entries and tracks running Cmds. */
 export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>(
   limit = 1000,
   now: () => number = Date.now,
 ): Inspector<Model, Msg, Cmd> {
-  const entries: Array<Entry<Msg>> = [];
+  // Payloads are cut when recorded, so a large Msg is not kept alive by the log.
+  const entries: LogEntry[] = [];
   const running = new Map<number, string>();
   let seq = 0;
   let nextCmd = 0;
 
-  const record = (entry: Entry<Msg>): void => {
+  const record = (entry: LogEntry): void => {
     entries.push(entry);
 
     if (entries.length > limit) entries.splice(0, entries.length - limit);
@@ -216,7 +192,8 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>(
         kind: "msg",
         seq: ++seq,
         at: now(),
-        msg,
+        tag: msg === null ? "(init)" : msg._tag,
+        msg: payload(msg),
         cmds: started,
         changed: changedPaths(before, after),
       });
@@ -224,7 +201,7 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>(
       return started.map(({ id, tag }) => watch(id, tag));
     },
     busy: () => [...running.values()],
-    log: (since = 0) => entries.flatMap((entry) => (entry.seq > since ? [logged(entry)] : [])),
+    log: (since = 0) => entries.filter((entry) => entry.seq > since),
   };
 }
 
@@ -296,6 +273,16 @@ export interface Loop {
 
 const loops = new Map<string, Loop>();
 
+/** `globalThis.__kvist.loops`, made on first use. */
+function globalLoops(): Record<string, Loop> {
+  // SAFETY: `__kvist` is written only here, always with this shape.
+  const global = globalThis as { __kvist?: { loops: Record<string, Loop> } };
+
+  global.__kvist ??= { loops: {} };
+
+  return global.__kvist.loops;
+}
+
 /**
  * Makes a loop reachable by name, here and on `globalThis.__kvist.loops`,
  * where the bridge's evaluate finds it in a renderer.
@@ -323,14 +310,17 @@ export function registerLoop<Model, Msg extends Tagged, Cmd extends Tagged>(
   };
 
   loops.set(name, loop);
-
-  // SAFETY: `__kvist` is written only here, always with this shape.
-  const global = globalThis as { __kvist?: { loops: Record<string, Loop> } };
-
-  global.__kvist ??= { loops: {} };
-  global.__kvist.loops[name] = loop;
+  globalLoops()[name] = loop;
 
   return loop;
+}
+
+/** Forgets `loop`, unless a newer loop has taken its name since. */
+export function unregisterLoop(name: string, loop: Loop): void {
+  if (loops.get(name) === loop) loops.delete(name);
+  const global = globalLoops();
+
+  if (global[name] === loop) delete global[name];
 }
 
 /** A loop registered in this process. */
@@ -351,6 +341,9 @@ export function inspectable<Model, Msg extends Tagged, Cmd extends Tagged, E, R>
   const inspect = inspector<Model, Msg, Cmd>();
 
   return Effect.tap(make(program, interpret, inspect), (store) =>
-    Effect.sync(() => registerLoop(name, store, schema, inspect)),
+    Effect.acquireRelease(
+      Effect.sync(() => registerLoop(name, store, schema, inspect)),
+      (loop) => Effect.sync(() => unregisterLoop(name, loop)),
+    ),
   );
 }
