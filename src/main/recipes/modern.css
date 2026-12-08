@@ -149,7 +149,7 @@
   --kv-setup-width: 600px;
   --kv-setup-backdrop: color-mix(in srgb, var(--kv-color-bg) 45%, transparent);
   --kv-setup-heading-fg: var(--kv-color-fg);
-  --kv-setup-option-checked-fg: var(--kv-color-fg);
+  --kv-setup-option-checked-fg: var(--kv-color-on-selected);
   --kv-setup-marker-fg: var(--kv-color-accent);
 
   --kv-settings-header-stuck-shadow:
