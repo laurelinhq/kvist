@@ -110,6 +110,9 @@ long-running interpreter. `update` stays pure.
   writer.
 - Dispatch is re-entrant. A Msg raised while another is being handled is queued
   and handled in order.
+- `make` takes an optional `Observer`, which sees every Msg, the Cmds it
+  started and how each Cmd ended. Only agent mode passes one
+  (`inspectable` in `src/shared/tea/inspect.ts`), for `pnpm drive`.
 - Cmds start on the same tick, on fibers in the store's scope. Each one is
   wrapped so a failure is logged and never takes the loop down. Expected
   failures are typed errors that the interpreter turns into Msgs.

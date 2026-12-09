@@ -16,6 +16,7 @@ package manager is pnpm.
 | `pnpm package`      | build, then electron-builder        | Unpacked app under `release/`, for a quick try.                |
 | `pnpm package:dist` | build, then `tools/package/dist.ts` | Installers for this platform under `release/`.                 |
 | `pnpm icons`        | `node tools/icons/generate.ts`      | Regenerate `src/shared/styles/icons.css` from `lucide-static`. |
+| `pnpm drive`        | `node tools/drive/drive.ts`         | Run and drive an isolated Kvist in the background.             |
 
 `pnpm install` also runs `install-electron` after the install finishes.
 
@@ -53,30 +54,31 @@ change is reading a stale transform. Delete `node_modules/.vitest-cache`.
 
 ## Local UI testing
 
-There is a real display. Build once, so `dist/main/index.js` exists on a fresh
-checkout, then launch detached and drive the chrome over CDP:
+`pnpm drive` launches an isolated Kvist in agent mode and drives it over a
+Unix socket. It builds first when `dist/main/index.js` is missing. One `start`
+or `stop` runs at a time in a checkout. The lock is a SQLite transaction on
+`.drive/lock.db`, so a drive that crashes releases it. The next `start` or
+`stop` removes a staged profile left by an interrupted setup.
 
 ```sh
-pnpm build
-setsid ./node_modules/.bin/electron . --remote-debugging-port=9222 \
-  > /tmp/kvist.log 2>&1 < /dev/null &
+pnpm drive start
+pnpm drive keys tab "G"
+pnpm drive settle
+pnpm drive state main tabs.activeId
+pnpm drive shot --out /tmp/shot.png
+pnpm drive stop
 ```
 
-`http://127.0.0.1:9222/json/list` lists the targets. The chrome's title is
-`Kvist`. Connect to its `webSocketDebuggerUrl` and use `Runtime.evaluate` to
-click and read computed styles.
+Agent mode uses a temp profile, so your own Kvist can stay open and your
+history is not touched. The window never comes to the front and has no dock
+icon. It keeps rendering while covered, minimised or on another Space, and DOM
+focus events fire in the background. `pnpm drive help` lists every command.
 
-CDP cannot test key bindings: `Input.dispatchKeyEvent` injects below the level
-`before-input-event` hooks into, so main never sees those keys. Launch with
-`--inspect=9229` as well and call `webContents.sendInputEvent` from the main
-process instead.
+A few paths need native focus, which cannot be emulated: the palette's `blur`
+dismiss, the setup wizard's `focus` handler, and insert mode on a focused page
+field. Run `pnpm drive raise` before testing those.
 
-Focus tests need the window frontmost. Chromium fires no `focusin` or
-`focusout` while the window is in the background.
-
-Nothing driven by the rendering lifecycle runs while the display is blanked or
-the window is occluded. `requestAnimationFrame` stops, and so do `scroll`
-events. Check with a frame counter before concluding that a handler is broken.
+A locked or blanked screen still stops rendering.
 
 ## See also
 

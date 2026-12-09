@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { inspector } from "./inspect";
 import { combine, next, route, type Program } from "./program";
 import * as Store from "./store";
 
@@ -146,6 +147,115 @@ describe("Store", () => {
       yield* TestClock.adjust("2 seconds");
       store.dispatch(Msg.cases.Added.make({ by: 1 }));
       expect(store.get()).toEqual({ count: 1, echoes: [] });
+    }),
+  );
+});
+
+describe("Store observer", () => {
+  it.effect("sees each Msg with the Cmds it started and the paths it changed", () =>
+    Effect.gen(function* () {
+      const watch = inspector<Model, Msg, Cmd>(10, () => 0);
+
+      const store = yield* Store.make(
+        counter(() => [Cmd.cases.Echo.make({ text: "a" })]),
+        interpret,
+        watch,
+      );
+
+      store.dispatch(Msg.cases.Added.make({ by: 1 }));
+      expect(watch.busy()).toEqual([]);
+      expect(watch.log()).toEqual([
+        { kind: "msg", seq: 1, at: 0, tag: "(init)", msg: null, cmds: [], changed: [] },
+        {
+          kind: "msg",
+          seq: 2,
+          at: 0,
+          tag: "Added",
+          msg: Msg.cases.Added.make({ by: 1 }),
+          cmds: [{ id: 1, tag: "Echo" }],
+          changed: ["count"],
+        },
+        {
+          kind: "msg",
+          seq: 3,
+          at: 0,
+          tag: "Echoed",
+          msg: Msg.cases.Echoed.make({ text: "a" }),
+          cmds: [],
+          changed: ["echoes"],
+        },
+        {
+          kind: "cmd-end",
+          seq: 4,
+          at: 0,
+          id: 1,
+          tag: "Echo",
+          outcome: "done",
+          msgs: ["Echoed"],
+        },
+      ]);
+    }),
+  );
+
+  it.effect("a running Cmd is busy until it ends", () =>
+    Effect.gen(function* () {
+      const watch = inspector<Model, Msg, Cmd>();
+
+      const store = yield* Store.make(
+        counter(() => [Cmd.cases.Slow.make({ key: "k", text: "late" })]),
+        interpret,
+        watch,
+      );
+
+      store.dispatch(Msg.cases.Added.make({ by: 1 }));
+      expect(watch.busy()).toEqual(["Slow"]);
+      yield* TestClock.adjust("2 seconds");
+      expect(watch.busy()).toEqual([]);
+    }),
+  );
+
+  it.effect("a keyed Cmd that is replaced ends as interrupted", () =>
+    Effect.gen(function* () {
+      const watch = inspector<Model, Msg, Cmd>();
+
+      const store = yield* Store.make(
+        counter(() => [Cmd.cases.Slow.make({ key: "k", text: "x" })]),
+        interpret,
+        watch,
+      );
+
+      store.dispatch(Msg.cases.Added.make({ by: 1 }));
+      store.dispatch(Msg.cases.Added.make({ by: 1 }));
+      yield* Effect.yieldNow;
+      expect(watch.busy()).toEqual(["Slow"]);
+      yield* TestClock.adjust("2 seconds");
+
+      const outcomes = watch
+        .log()
+        .flatMap((entry) => (entry.kind === "cmd-end" ? [entry.outcome] : []));
+
+      expect(outcomes).toEqual(["interrupted", "done"]);
+    }),
+  );
+
+  it.effect("a failing Cmd ends as failed, with its cause", () =>
+    Effect.gen(function* () {
+      const watch = inspector<Model, Msg, Cmd>();
+
+      const store = yield* Store.make(
+        counter(() => [Cmd.cases.Fail.make({})]),
+        interpret,
+        watch,
+      );
+
+      store.dispatch(Msg.cases.Added.make({ by: 1 }));
+      yield* Effect.yieldNow;
+
+      const end = watch.log().at(-1);
+
+      expect(end?.kind === "cmd-end" && end.outcome).toBe("failed");
+      expect(end?.kind === "cmd-end" && end.cause).toContain("boom");
+      expect(watch.busy()).toEqual([]);
     }),
   );
 });

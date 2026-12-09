@@ -7,7 +7,8 @@ import { Cmd as LayoutCmd, PEEK_AFTER_SHIFT } from "../features/layout/layout.pr
 import { Cmd as LinkCmd } from "../features/link/link.program";
 import { Msg as MainMsg } from "../features/main/main.program";
 import { regions } from "../features/ui/ui.program";
-import { type Cmd, type Model, type Msg, program } from "./program";
+import { type Cmd, type Model, type Msg, Msg as RootMsg, program } from "./program";
+import { Result, Schema } from "effect";
 
 const E = ChromeEvent.cases;
 
@@ -181,5 +182,15 @@ describe("the find", () => {
     expect(model.main.findResult).toBe(null);
     expect(model.main).not.toBe(live.model.main);
     expect(cmds).toEqual([told]);
+  });
+});
+
+describe("Msg", () => {
+  test("decodes each feature's Msgs by tag", () => {
+    const decode = Schema.decodeUnknownResult(RootMsg);
+
+    expect(Result.isSuccess(decode(MainMsg.cases.FindStopped.make({})))).toBe(true);
+    expect(Result.isSuccess(decode(DownloadsMsg.cases.DownloadsLingerEnded.make({})))).toBe(true);
+    expect(Result.isFailure(decode(JSON.parse('{"_tag":"Nope"}')))).toBe(true);
   });
 });

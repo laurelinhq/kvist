@@ -1,4 +1,4 @@
-import { combine, next, type Program, routesFor } from "../../shared/tea/program";
+import { combine, next, type Program, routesFor, taggedDecoder } from "../../shared/tea/program";
 import * as Bookmarks from "../features/bookmarks/bookmarks.program";
 import * as Downloads from "../features/downloads/downloads.program";
 import * as Layout from "../features/layout/layout.program";
@@ -18,6 +18,16 @@ export interface Model {
   readonly main: Main.Model;
   readonly ui: Ui.Model;
 }
+
+/** Every Msg the chrome handles, for decoding one that arrives from outside. */
+export const Msg = taggedDecoder([
+  Bookmarks.Msg,
+  Downloads.Msg,
+  Layout.Msg,
+  Link.Msg,
+  Main.Msg,
+  Ui.Msg,
+]);
 
 export type Msg = Bookmarks.Msg | Downloads.Msg | Layout.Msg | Link.Msg | Main.Msg | Ui.Msg;
 

@@ -3,12 +3,14 @@ import { ChromeRpcs } from "../../shared/rpc/chrome";
 import { openClient, receivePort } from "../../shared/rpc/client";
 import { injectUserCss } from "../../shared/inject-css";
 import type { CompletionCandidate } from "../../shared/schema/completion";
-import { interpretAll, interpretersFor, make, type Store } from "../../shared/tea/store";
+import { interpretAll, interpretersFor, type Store } from "../../shared/tea/store";
 import * as Bookmarks from "../features/bookmarks/bookmarks.program";
 import * as Downloads from "../features/downloads/downloads.program";
 import * as Layout from "../features/layout/layout.program";
 import * as Link from "../features/link/link.program";
-import { type Cmd, type Model, type Msg, program } from "./program";
+import { type Cmd, type Model, Msg, program } from "./program";
+import { agentDocument } from "../../shared/agent-document";
+import { inspectable } from "../../shared/tea/inspect";
 
 const client = receivePort(() => window.kvist.connect()).then((port) =>
   openClient(ChromeRpcs, port),
@@ -76,7 +78,9 @@ let model = $state.raw<Model>(program.init.model);
 
 /** Lives as long as the document; nothing in the chrome outlives it. */
 const store: Store<Model, Msg> = Effect.runSync(
-  make(program, interpret).pipe(Scope.provide(Effect.runSync(Scope.make()))),
+  inspectable("chrome", Msg, agentDocument(), program, interpret).pipe(
+    Scope.provide(Effect.runSync(Scope.make())),
+  ),
 );
 
 Effect.runFork(

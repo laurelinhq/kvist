@@ -120,6 +120,17 @@ export default defineConfig({
         },
       },
       {
+        // Agent tooling: it turns any model into JSON and decodes JSON that
+        // arrives over a socket, so its values are `unknown` by nature.
+        files: ["src/shared/tea/inspect.ts", "src/main/agent/**", "tools/drive/**"],
+        rules: {
+          "anti-slop/no-unknown-parameters": "off",
+          "anti-slop/no-unknown-returns": "off",
+          "anti-slop/no-unsafe-dictionary-type": "off",
+          "anti-slop/no-runtime-typeof": "off",
+        },
+      },
+      {
         // A program decides; it never does. No runtime, no platform, no
         // services: only the pure modules of Effect. See internal/architecture.md.
         files: ["src/**/*.program.ts"],
@@ -185,6 +196,12 @@ export default defineConfig({
         // `will-download` must pick the save path before it returns, so the
         // reservation check there is a synchronous file system call.
         files: ["src/main/services/downloads-gate.ts"],
+        rules: { "no-restricted-imports": "off" },
+      },
+      {
+        // Agent mode is decided at module load, before app ready and before
+        // any runtime exists, so its profile check is a synchronous call.
+        files: ["src/main/agent/mode.ts"],
         rules: { "no-restricted-imports": "off" },
       },
       {

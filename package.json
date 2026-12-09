@@ -22,7 +22,8 @@
     "package": "vp build && electron-builder --dir --publish never",
     "package:dist": "vp build && node tools/package/dist.ts",
     "postinstall": "install-electron",
-    "icons": "node tools/icons/generate.ts"
+    "icons": "node tools/icons/generate.ts",
+    "drive": "node tools/drive/drive.ts"
   },
   "dependencies": {
     "@effect/platform-node": "4.2.0",

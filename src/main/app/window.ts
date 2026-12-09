@@ -74,6 +74,8 @@ import { Msg as SetupMsg } from "../features/setup/setup.program";
 import { Msg as SettingsMsg } from "../features/settings/settings.program";
 import { activeSetupChoices } from "../setup-files";
 
+import { agentMode } from "../agent/mode";
+import { loadDocument } from "./documents";
 import { mainStore, runtime, useSync } from "./runtime";
 import { nextTurn } from "../../shared/tea/store";
 
@@ -93,10 +95,7 @@ const zoom: ZoomStoreAccess = {
 const preload = join(import.meta.dirname, "../preload/index.cjs");
 const pagePreload = join(import.meta.dirname, "../preload/page.cjs");
 const overlayPreload = join(import.meta.dirname, "../preload/overlay.cjs");
-const rendererHtml = join(import.meta.dirname, "../renderer/index.html");
-const overlayHtml = join(import.meta.dirname, "../renderer/overlay.html");
 const palettePreload = join(import.meta.dirname, "../preload/palette.cjs");
-const paletteHtml = join(import.meta.dirname, "../renderer/palette.html");
 const iconPath = join(app.getAppPath(), "images/icon.png");
 
 /** The echo area, as the imperative code that has not moved onto the store calls it. */
@@ -151,8 +150,12 @@ export function createWindow(saved: SessionState | null): void {
     // The default theme's --kv-color-bg, shown until the chrome reports what it painted.
     backgroundColor: "#191724",
     icon: iconPath,
+    // An agent's copy must not take focus from the app someone is typing in.
+    show: !agentMode,
     webPreferences: { preload },
   });
+
+  if (agentMode) win.showInactive();
 
   const { events: chromeEvents, send: chrome } = chromeLink();
 
@@ -319,9 +322,7 @@ export function createWindow(saved: SessionState | null): void {
       view.setBackgroundColor("#00000000");
       views.addOverlay(view);
 
-      const loaded = process.env.VITE_DEV_SERVER_URL
-        ? contents.loadURL(new URL("overlay.html", process.env.VITE_DEV_SERVER_URL).href)
-        : contents.loadFile(overlayHtml);
+      const loaded = loadDocument(contents, "overlay");
 
       // Destroy failed loads so the next completion can build a fresh view.
       void loaded.catch(() => {
@@ -369,11 +370,7 @@ export function createWindow(saved: SessionState | null): void {
     ),
   );
 
-  if (process.env.VITE_DEV_SERVER_URL) {
-    void win.loadURL(process.env.VITE_DEV_SERVER_URL);
-  } else {
-    void win.loadFile(rendererHtml);
-  }
+  void loadDocument(win.webContents, "index");
 
   const configureTabs = (config: UserConfig): void => {
     tabViews.applyCss(themeCss(config));
@@ -567,9 +564,7 @@ export function createWindow(saved: SessionState | null): void {
       view.setBackgroundColor("#00000000");
       views.addOverlay(view);
 
-      const loaded = process.env.VITE_DEV_SERVER_URL
-        ? contents.loadURL(new URL("palette.html", process.env.VITE_DEV_SERVER_URL).href)
-        : contents.loadFile(paletteHtml);
+      const loaded = loadDocument(contents, "palette");
 
       void loaded.catch(() => {
         if (!contents.isDestroyed()) contents.close();

@@ -1,4 +1,4 @@
-import { Cause, Effect, FiberMap, FiberSet, PubSub, Stream } from "effect";
+import { Cause, Effect, Exit, FiberMap, FiberSet, PubSub, Stream } from "effect";
 import type { Scope } from "effect";
 import { type Program, type Tagged, type TaggedCases, tagsOf } from "./program";
 
@@ -17,6 +17,27 @@ export interface Store<Model, Msg> {
   readonly changes: Stream.Stream<Model>;
 }
 
+/** Follows one running Cmd for an observer. */
+export interface CmdWatch<Msg> {
+  readonly dispatched: (msg: Msg) => void;
+  /** Runs once, however the Cmd ends: done, failed or interrupted. */
+  readonly ended: (exit: Exit.Exit<void, unknown>) => void;
+}
+
+/**
+ * Sees every Msg a store handles and every Cmd it starts. Dev tooling only:
+ * a store without one runs exactly as before.
+ */
+export interface Observer<Model, Msg, Cmd> {
+  /** `msg` is null for the program's init. Returns one watch per Cmd, in order. */
+  readonly handled: (
+    msg: Msg | null,
+    before: Model,
+    after: Model,
+    cmds: ReadonlyArray<Cmd>,
+  ) => ReadonlyArray<CmdWatch<Msg>>;
+}
+
 /**
  * Runs a program. Cmds start on the same tick as the Msg that produced
  * them, on fibers owned by the store's scope; closing the scope interrupts
@@ -25,6 +46,7 @@ export interface Store<Model, Msg> {
 export const make = <Model, Msg, Cmd, E, R>(
   program: Program<Model, Msg, Cmd>,
   interpret: Interpret<Msg, Cmd, E, R>,
+  observer?: Observer<Model, Msg, Cmd>,
 ): Effect.Effect<Store<Model, Msg>, never, R | Scope.Scope> =>
   Effect.gen(function* () {
     const runKeyed = yield* FiberMap.makeRuntime<R, string>();
@@ -45,31 +67,57 @@ export const make = <Model, Msg, Cmd, E, R>(
       }),
     );
 
-    const start = (cmd: Cmd): void => {
-      const work = interpret(cmd, dispatch).pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("command failed", cause),
-        ),
+    const start = (cmd: Cmd, watch?: CmdWatch<Msg>): void => {
+      let failure: Cause.Cause<unknown> | undefined;
+
+      const send =
+        watch === undefined
+          ? dispatch
+          : (msg: Msg) => {
+              watch.dispatched(msg);
+              dispatch(msg);
+            };
+
+      const work = interpret(cmd, send).pipe(
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+          failure = cause;
+
+          return Effect.logError("command failed", cause);
+        }),
       );
 
       const key = program.keyOf?.(cmd);
+      const fiber = key === undefined ? runFree(work) : runKeyed(key, work);
 
-      if (key === undefined) runFree(work);
-      else runKeyed(key, work);
+      fiber.addObserver((exit) =>
+        watch?.ended(failure === undefined ? exit : Exit.failCause(failure)),
+      );
     };
 
-    const drain = (): ReadonlyArray<Cmd> => {
-      const cmds: Cmd[] = [];
+    const observe = (
+      msg: Msg | null,
+      before: Model,
+      cmds: ReadonlyArray<Cmd>,
+    ): ReadonlyArray<CmdWatch<Msg> | undefined> =>
+      observer === undefined ? [] : observer.handled(msg, before, model, cmds);
+
+    const drain = (): ReadonlyArray<readonly [Cmd, CmdWatch<Msg> | undefined]> => {
+      const started: Array<readonly [Cmd, CmdWatch<Msg> | undefined]> = [];
 
       for (let msg = pending.shift(); msg !== undefined; msg = pending.shift()) {
+        const before = model;
         const result = program.update(msg, model);
 
         model = result.model;
         pending.push(...result.msgs);
-        cmds.push(...result.cmds);
+
+        const watches = observe(msg, before, result.cmds);
+
+        result.cmds.forEach((cmd, i) => started.push([cmd, watches[i]]));
       }
 
-      return cmds;
+      return started;
     };
 
     function dispatch(msg: Msg): void {
@@ -79,7 +127,7 @@ export const make = <Model, Msg, Cmd, E, R>(
       if (draining) return;
 
       const before = model;
-      let cmds: ReadonlyArray<Cmd>;
+      let cmds: ReadonlyArray<readonly [Cmd, CmdWatch<Msg> | undefined]>;
 
       draining = true;
 
@@ -96,12 +144,14 @@ export const make = <Model, Msg, Cmd, E, R>(
 
       if (model !== before) PubSub.publishUnsafe(models, model);
 
-      for (const cmd of cmds) start(cmd);
+      for (const [cmd, watch] of cmds) start(cmd, watch);
     }
 
     PubSub.publishUnsafe(models, model);
 
-    for (const cmd of program.init.cmds) start(cmd);
+    const initWatches = observe(null, model, program.init.cmds);
+
+    program.init.cmds.forEach((cmd, i) => start(cmd, initWatches[i]));
 
     for (const msg of program.init.msgs) dispatch(msg);
 

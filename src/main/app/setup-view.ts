@@ -11,11 +11,11 @@ import { setupLink } from "../links";
 import { serve } from "../services/surface";
 import { SetupOverlay, type SetupSenders } from "../setup-overlay";
 import type { ViewStack } from "../view-stack";
+import { loadDocument } from "./documents";
 import { mainStore, runtime } from "./runtime";
 import { project } from "./store";
 
 const setupPreload = join(import.meta.dirname, "../preload/setup.cjs");
-const setupHtml = join(import.meta.dirname, "../renderer/setup.html");
 
 /** The wizard's own surface: it can preview and save choices, and nothing else. */
 function serveSetup(contents: Electron.WebContents): SetupSenders {
@@ -68,9 +68,7 @@ export function mountSetupView(parts: SetupWindowParts): SetupViewHandle {
     view.setBackgroundColor("#00000000");
     parts.views.addOverlay(view);
 
-    const loaded = process.env.VITE_DEV_SERVER_URL
-      ? contents.loadURL(new URL("setup.html", process.env.VITE_DEV_SERVER_URL).href)
-      : contents.loadFile(setupHtml);
+    const loaded = loadDocument(contents, "setup");
 
     void loaded.catch(() => {
       if (!contents.isDestroyed()) contents.close();
