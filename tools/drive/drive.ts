@@ -25,8 +25,11 @@ interface Session {
   readonly dir: string;
   readonly socket: string;
   readonly pid: number;
-  /** When the child started, as `ps -o lstart` prints it: a reused PID shows another time. */
-  readonly started: string;
+  /**
+   * When the child started, as `ps -o lstart` prints it: a reused PID shows
+   * another time. Absent when `ps` could not read it, so nothing is killed.
+   */
+  readonly started?: string;
   readonly log: string;
 }
 
@@ -146,6 +149,8 @@ function psField(pid: number, field: string): string | undefined {
 /** Whether `pid` is still the Electron that `start` launched. */
 function identify(session: Session): Identity {
   if (!alive(session.pid)) return "other";
+
+  if (session.started === undefined) return "unknown";
   const command = psField(session.pid, "command");
   const started = psField(session.pid, "lstart");
 
@@ -235,15 +240,15 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
 
   const pid = child.pid ?? fail("could not launch Electron");
 
-  const session: Session = {
-    dir,
-    socket,
-    pid,
-    started: psField(pid, "lstart") ?? fail(`could not read the start time of pid ${pid}`),
-    log,
-  };
+  const unverified: Session = { dir, socket, pid, log };
 
+  // Saved before `ps` runs, so `stop` can always find the child.
   mkdirSync(join(root, ".drive"), { recursive: true });
+  writeFileSync(sessionFile, JSON.stringify(unverified, null, 2));
+
+  const started = psField(pid, "lstart");
+  const session: Session = started === undefined ? unverified : { ...unverified, started };
+
   writeFileSync(sessionFile, JSON.stringify(session, null, 2));
 
   for (let waited = 0; !existsSync(socket); waited += 100) {
