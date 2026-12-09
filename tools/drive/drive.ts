@@ -268,7 +268,9 @@ async function abandonSession(session: Session, reason: string): Promise<never> 
   process.stderr.write(readFileSync(session.log, "utf8").split("\n").slice(-30).join("\n"));
 
   if (!(await terminate(session)))
-    fail(`${reason}, and pid ${session.pid} may still run; the session is kept`);
+    fail(
+      `${reason}, and pid ${session.pid} may still run; the session is kept. Run \`pnpm drive stop\` to retry cleanup.`,
+    );
   cleanUp(session);
   fail(`${reason}; its log is above`);
 }
@@ -380,9 +382,11 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   }
 
   // This child's own socket, not whatever the record says now.
-  const settled = await request(socket, R.Settle.make({ timeout: 15_000 }), 20_000);
+  const settled = await request(socket, R.Settle.make({ timeout: 15_000 }), 20_000).catch(
+    (error: Error) => abandonSession(session, `readiness check failed: ${error.message}`),
+  );
 
-  if (!settled.ok) fail(settled.error);
+  if (!settled.ok) return abandonSession(session, `readiness check failed: ${settled.error}`);
   print(session);
 }
 
