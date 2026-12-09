@@ -1,12 +1,12 @@
 import { createServer, type Server, type Socket } from "node:net";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { app, nativeImage, screen, type NativeImage, type WebContents } from "electron";
 import { Clock, Effect, FiberSet, FileSystem, Option, Result, Schema } from "effect";
 import type { Scope } from "effect";
 import { loopNamed, type Loop } from "../../shared/tea/inspect";
 import { type Bitmap, composite, placeAt } from "./composite";
 import { keyEvents } from "./keys";
-import { AGENT_PROFILE_MARKER, parseRequest, type Reply, Request, replyLine } from "./protocol";
+import { parseRequest, type Reply, Request, replyLine } from "./protocol";
 import {
   childViews,
   DOCUMENT_NAMES,
@@ -449,21 +449,13 @@ function converse(socket: Socket, respond: (line: string) => Promise<Answer>): v
   });
 }
 
-/**
- * Refuses a bridge that could reach more than a throwaway profile: one whose
- * data directory `pnpm drive` did not make, or whose socket sits in a
- * directory other users can enter.
- */
-const checkIsolation = (path: string, dataDir: string) =>
+/** Refuses a socket other users could reach: a relative path, or a folder they can enter. */
+const checkIsolation = (path: string) =>
   Effect.gen(function* () {
     // Node reads a numeric string as a TCP port.
     if (!isAbsolute(path))
       return yield* fail(`the bridge socket must be an absolute path: ${path}`);
     const fs = yield* FileSystem.FileSystem;
-    const marker = join(dataDir, AGENT_PROFILE_MARKER);
-
-    if (!(yield* fs.exists(marker)))
-      return yield* fail(`${marker} is missing; launch with pnpm drive`);
     const folder = yield* fs.stat(dirname(path));
     const owner = Option.getOrUndefined(folder.uid);
 
@@ -478,11 +470,10 @@ const checkIsolation = (path: string, dataDir: string) =>
  */
 export const serveBridge = (
   path: string,
-  dataDir: string,
   surfaces: Surfaces,
 ): Effect.Effect<never, BridgeFailed, Scope.Scope | FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    yield* checkIsolation(path, dataDir);
+    yield* checkIsolation(path);
 
     const run = yield* FiberSet.makeRuntimePromise<never, Answer, never>();
     const respond = (line: string) => run(answer(surfaces, line));

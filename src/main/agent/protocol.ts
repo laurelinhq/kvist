@@ -21,8 +21,8 @@ export const Request = Schema.TaggedUnion({
 export type Request = typeof Request.Type;
 
 /**
- * `pnpm drive` creates this file in the data directory it makes. The bridge
- * starts only where it exists, so it never drives an everyday profile.
+ * `pnpm drive` creates this file in the config and data directories it
+ * makes. Agent mode starts only where both exist (`agent/mode.ts`).
  */
 export const AGENT_PROFILE_MARKER = "agent-profile";
 

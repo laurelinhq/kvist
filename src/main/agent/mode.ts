@@ -1,10 +1,21 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { app, type WebContents } from "electron";
+import { configDir, dataDir } from "../paths";
+import { AGENT_PROFILE_MARKER } from "./protocol";
+
+/** Asked for: `KVIST_AGENT=1` on a dev build. */
+export const agentRequested = process.env.KVIST_AGENT === "1" && !app.isPackaged;
+
+/** Both roots carry the marker `pnpm drive` writes, so neither is an everyday profile. */
+const isolated = [configDir, dataDir].every((dir) => existsSync(join(dir, AGENT_PROFILE_MARKER)));
 
 /**
  * Agent mode lets `pnpm drive` run Kvist in the background while someone
- * works in other apps. A packaged build never enters it.
+ * works in other apps. Decided before anything changes how the app
+ * activates or relaunches, so an everyday profile never enters it.
  */
-export const agentMode = process.env.KVIST_AGENT === "1" && !app.isPackaged;
+export const agentMode = agentRequested && isolated;
 
 /** Tells a chrome-side document it runs in agent mode. */
 export const agentDocumentQuery: Readonly<Record<string, string>> = agentMode

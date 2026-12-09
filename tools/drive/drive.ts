@@ -299,6 +299,7 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   mkdirSync(join(config, "kvist"), { recursive: true });
   mkdirSync(join(dir, "data", "kvist"), { recursive: true });
   writeFileSync(join(dir, "data", "kvist", AGENT_PROFILE_MARKER), "");
+  writeFileSync(join(config, "kvist", AGENT_PROFILE_MARKER), "");
   mkdirSync(join(dir, "cache"));
   mkdirSync(join(dir, "downloads"));
 

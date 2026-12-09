@@ -199,6 +199,12 @@ export default defineConfig({
         rules: { "no-restricted-imports": "off" },
       },
       {
+        // Agent mode is decided at module load, before app ready and before
+        // any runtime exists, so its profile check is a synchronous call.
+        files: ["src/main/agent/mode.ts"],
+        rules: { "no-restricted-imports": "off" },
+      },
+      {
         // Components read the model and dispatch; the client is the store's.
         files: [
           "src/renderer/**/*.svelte",

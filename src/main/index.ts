@@ -11,7 +11,7 @@ import { ConfigFiles } from "./services/config-files";
 import { DownloadsGate } from "./services/downloads-gate";
 import { MainStore } from "./app/store";
 import { applyXdgPaths, configDir, dataDir } from "./paths";
-import { agentMode, applyAgentMode } from "./agent/mode";
+import { agentMode, agentRequested, applyAgentMode } from "./agent/mode";
 import { serveBridge } from "./agent/bridge";
 import { probeFirstRun } from "./first-run";
 import { PromptsGate } from "./services/prompts-gate";
@@ -180,9 +180,15 @@ if (!gotTheLock) {
 
     const agentSocket = process.env.KVIST_AGENT_SOCKET;
 
+    if (agentRequested && !agentMode) {
+      runtime.runFork(
+        Effect.logWarning("agent mode is off: launch with pnpm drive for a marked profile"),
+      );
+    }
+
     if (agentMode && agentSocket !== undefined && agentSocket !== "") {
       const bridge = runtime.runFork(
-        Effect.scoped(serveBridge(agentSocket, dataDir, surfaces)).pipe(
+        Effect.scoped(serveBridge(agentSocket, surfaces)).pipe(
           Effect.catch((error) => Effect.logWarning("agent bridge not started", error.message)),
         ),
       );
