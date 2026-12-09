@@ -38,6 +38,13 @@ interface Session {
   readonly log: string;
 }
 
+interface StagedProfile {
+  readonly dir: string;
+  readonly pid?: never;
+}
+
+type SessionRecord = Session | StagedProfile;
+
 const USAGE = `pnpm drive <command>
 
   start [--config file] [--build]   launch an isolated Kvist in the background
@@ -79,11 +86,17 @@ function flags(args: ReadonlyArray<string>): Flags {
   return { rest, named };
 }
 
-function readSession(): Session | undefined {
+function readRecord(): SessionRecord | undefined {
   if (!existsSync(sessionFile)) return undefined;
 
-  // SAFETY: only `start` writes this file, always from a `Session`.
-  return JSON.parse(readFileSync(sessionFile, "utf8")) as Session;
+  // SAFETY: only `start` writes this file, always from a `SessionRecord`.
+  return JSON.parse(readFileSync(sessionFile, "utf8")) as SessionRecord;
+}
+
+function readSession(): Session | undefined {
+  const record = readRecord();
+
+  return record?.pid === undefined ? undefined : record;
 }
 
 function request(socket: string, body: Request, timeout = 60_000): Promise<Reply> {
@@ -185,18 +198,18 @@ async function terminate(session: Session): Promise<boolean> {
 }
 
 /** Replaces the record in one step, so an interrupted write never leaves half a file. */
-function saveSession(session: Session): void {
+function saveRecord(record: SessionRecord): void {
   const temp = `${sessionFile}.${process.pid}.tmp`;
 
-  writeFileSync(temp, JSON.stringify(session, null, 2));
+  writeFileSync(temp, JSON.stringify(record, null, 2));
   renameSync(temp, sessionFile);
 }
 
-/** Deletes the session's profile, and its record only while the record is still this session's. */
-function cleanUp(session: Session): void {
-  rmSync(session.dir, { recursive: true, force: true });
+/** Deletes the profile before its record, so an interrupted cleanup can resume. */
+function cleanUp(record: SessionRecord): void {
+  rmSync(record.dir, { recursive: true, force: true });
 
-  if (readSession()?.pid === session.pid) rmSync(sessionFile, { force: true });
+  if (readRecord()?.dir === record.dir) rmSync(sessionFile, { force: true });
 }
 
 const SQLITE_BUSY = 5;
@@ -232,9 +245,9 @@ function lock(): void {
 const LAUNCH_GATE = 'IFS= read -r line && [ "$line" = ready ] && exec "$@" </dev/null; exit 1';
 
 /** Closes the gate unopened, so the shell exits without starting Electron. */
-function abandonLaunch(child: ChildProcess, dir: string, message: string): never {
+function abandonLaunch(child: ChildProcess, profile: StagedProfile, message: string): never {
   child.stdin?.destroy();
-  rmSync(dir, { recursive: true, force: true });
+  cleanUp(profile);
   fail(`${message}; Electron was not started`);
 }
 
@@ -264,12 +277,12 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   const { named } = flags(args);
 
   lock();
-  const running = readSession();
+  const previous = readRecord();
 
-  if (running !== undefined) {
-    if (alive(running.pid))
-      fail(`already running (pid ${running.pid}); run \`pnpm drive stop\` first`);
-    cleanUp(running);
+  if (previous !== undefined) {
+    if (previous.pid !== undefined && alive(previous.pid))
+      fail(`already running (pid ${previous.pid}); run \`pnpm drive stop\` first`);
+    cleanUp(previous);
   }
 
   if (named.has("build") || !existsSync(join(root, "dist/main/index.js"))) {
@@ -283,6 +296,16 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
 
   // Short, for the Unix socket path limit (104 bytes on macOS).
   const dir = mkdtempSync(join(tmpdir(), "kvist-agent-"));
+  const profile: StagedProfile = { dir };
+
+  // Publish the empty directory before copying any private config into it.
+  try {
+    saveRecord(profile);
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    fail(`could not record the staged profile: ${String(error)}`);
+  }
+
   const config = join(dir, "config");
 
   mkdirSync(join(config, "kvist"), { recursive: true });
@@ -323,26 +346,26 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   });
 
   const launchFailed = (error: Error) =>
-    abandonLaunch(child, dir, `could not run /bin/sh: ${error.message}`);
+    abandonLaunch(child, profile, `could not run /bin/sh: ${error.message}`);
 
   child.once("error", launchFailed);
   await new Promise((done) => child.once("spawn", done));
   child.off("error", launchFailed);
   child.unref();
 
-  const stdin = child.stdin ?? abandonLaunch(child, dir, "the launch shell has no stdin");
-  const pid = child.pid ?? abandonLaunch(child, dir, "the launch shell has no pid");
+  const stdin = child.stdin ?? abandonLaunch(child, profile, "the launch shell has no stdin");
+  const pid = child.pid ?? abandonLaunch(child, profile, "the launch shell has no pid");
 
   const started =
-    psField(pid, "lstart") ?? abandonLaunch(child, dir, `ps could not read pid ${pid}`);
+    psField(pid, "lstart") ?? abandonLaunch(child, profile, `ps could not read pid ${pid}`);
 
   const session: Session = { dir, socket, pid, started, log };
 
   // The record lands before the gate opens, so `stop` can always find the Electron that follows.
   try {
-    saveSession(session);
+    saveRecord(session);
   } catch (error) {
-    abandonLaunch(child, dir, `could not save the session: ${String(error)}`);
+    abandonLaunch(child, profile, `could not save the session: ${String(error)}`);
   }
 
   await openGate(stdin).catch((error: Error) =>
@@ -365,7 +388,14 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
 
 async function stop(): Promise<void> {
   lock();
-  const session = readSession() ?? fail("not running");
+  const session = readRecord() ?? fail("not running");
+
+  if (session.pid === undefined) {
+    cleanUp(session);
+    print({ removed: session.dir });
+
+    return;
+  }
 
   if (alive(session.pid)) {
     await request(session.socket, R.Quit.make({}), 5_000).catch(() => undefined);
