@@ -186,14 +186,51 @@ test.each(colorschemes)("%s picks a value for every palette role", (scheme) => {
   ).toEqual([]);
 });
 
-test("the selected ink is always read with the colour it replaced", () => {
+/**
+ * What each place that draws on a selected fill used before
+ * --kv-color-on-selected existed. A colorscheme without the role resolves to
+ * the value here, so its selected text reads as it did.
+ */
+const SELECTED_INK_FALLBACKS: ReadonlyMap<string, string> = new Map([
+  [`${TOKENS}:--kv-tab-active-fg`, "var(--kv-color-fg)"],
+  [`${TOKENS}:--kv-bookmarks-selected-fg`, "var(--kv-color-accent)"],
+  [`${TOKENS}:--kv-bookmarks-selected-muted-fg`, "var(--kv-bookmarks-muted-fg)"],
+  [`${TOKENS}:--kv-bookmarks-selected-delete-fg`, "var(--kv-bookmarks-delete-fg)"],
+  [`${TOKENS}:--kv-setup-option-checked-fg`, "var(--kv-color-accent)"],
+  [`${TOKENS}:--kv-setup-option-checked-hint-fg`, "var(--kv-setup-muted-fg)"],
+  [`${MODERN}:--kv-bookmarks-selected-fg`, "var(--kv-color-fg)"],
+  [`${MODERN}:--kv-menu-hover-fg`, "var(--kv-color-fg)"],
+  [`${MODERN}:--kv-completion-hover-fg`, "var(--kv-color-fg)"],
+  [`${MODERN}:--kv-setup-option-checked-fg`, "var(--kv-color-fg)"],
+  [`${NEOBRUTALISM}:--kv-bookmarks-selected-fg`, "var(--kv-color-on-accent)"],
+  [`${NEOBRUTALISM}:--kv-bookmarks-selected-muted-fg`, "var(--kv-color-on-accent)"],
+  [`${NEOBRUTALISM}:--kv-bookmarks-selected-delete-fg`, "var(--kv-color-on-accent)"],
+  [`${NEOBRUTALISM}:--kv-completion-active-fg`, "var(--kv-color-on-accent)"],
+  [`${NEOBRUTALISM}:--kv-completion-active-hint-fg`, "var(--kv-color-on-accent)"],
+  [`${NEOBRUTALISM}:--kv-setup-option-checked-fg`, "var(--kv-color-on-accent)"],
+  [`${NEOBRUTALISM}:--kv-setup-option-checked-hint-fg`, "var(--kv-color-on-accent)"],
+]);
+
+/** Reads the role with nothing wrapped around it, and the fallback it names. */
+const SELECTED_INK = /^var\(--kv-color-on-selected,\s*(var\(--[a-z-]+\))\)$/;
+
+test("the selected ink names the colour its consumer replaced", () => {
+  const unchecked = new Set(SELECTED_INK_FALLBACKS.keys());
+
   const found = stylesheets.flatMap(({ path, text }) =>
-    [...text.matchAll(/var\(\s*--kv-color-on-selected\s*(,)?/g)].flatMap(([, fallback]) =>
-      fallback === undefined ? [path] : [],
-    ),
+    declarations(text).flatMap(([property, value]) => {
+      if (!value.includes("--kv-color-on-selected")) return [];
+
+      const key = `${path}:${property}`;
+      const fallback = SELECTED_INK.exec(value.replace(/\s+/g, " ").trim())?.[1];
+      unchecked.delete(key);
+
+      return fallback === SELECTED_INK_FALLBACKS.get(key) ? [] : [`${key}: ${value}`];
+    }),
   );
 
   expect(found).toEqual([]);
+  expect([...unchecked]).toEqual([]);
 });
 
 test("stylesheets outside tokens.css carry no colour literals", () => {
