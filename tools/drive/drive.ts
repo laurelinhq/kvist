@@ -113,14 +113,18 @@ function request(socket: string, body: Request, timeout = 60_000): Promise<Reply
   });
 }
 
-async function send(body: Request, timeout?: number): Promise<unknown> {
-  const session = readSession() ?? fail("not running; run `pnpm drive start` first");
-
+async function sendTo(session: Session, body: Request, timeout?: number): Promise<unknown> {
   const reply = await request(session.socket, body, timeout).catch((error: Error) =>
     fail(`${error.message} (log: ${session.log})`),
   );
 
   return reply.ok ? reply.value : fail(reply.error);
+}
+
+function send(body: Request, timeout?: number): Promise<unknown> {
+  const session = readSession() ?? fail("not running; run `pnpm drive start` first");
+
+  return sendTo(session, body, timeout);
 }
 
 const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -140,8 +144,8 @@ const alive = (pid: number): boolean => {
 type Identity = "ours" | "other" | "unknown";
 
 /** `ps` fields for a PID, or undefined when `ps` cannot be run or the PID is gone. */
-function psField(pid: number, field: string): string | undefined {
-  const result = spawnSync("ps", ["-p", String(pid), "-o", `${field}=`], { encoding: "utf8" });
+function psField(pid: number, field: string, env = process.env): string | undefined {
+  const result = spawnSync("ps", ["-p", String(pid), "-o", `${field}=`], { encoding: "utf8", env });
 
   if (result.error !== undefined) return undefined;
   const value = result.stdout.trim();
@@ -193,25 +197,33 @@ function cleanUp(session: Session): void {
 
 const takeoverFile = `${lockFile}.takeover`;
 
-/** A PID file's holder. Anything but a positive integer is no holder, so PID 0 never reads as alive. */
-function holderOf(file: string): number | undefined {
-  try {
-    const pid = Number(readFileSync(file, "utf8"));
+const lockStartTime = (pid: number) =>
+  psField(pid, "lstart", { ...process.env, TZ: "UTC", LC_ALL: "C" });
 
-    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+function readLock(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
   } catch {
     return undefined;
   }
 }
 
-/**
- * Creates `file` holding this PID, or returns false when it exists. Linked
- * from a finished temp file, so the lock is never seen empty.
- */
-function claim(file: string): boolean {
+function liveLockHolder(file: string): number | undefined {
+  const [pidText, recorded] = readLock(file)?.trimEnd().split("\n") ?? [];
+  const pid = Number(pidText);
+
+  if (!Number.isSafeInteger(pid) || pid <= 0 || !alive(pid)) return undefined;
+  const started = lockStartTime(pid);
+
+  // Keep old PID-only locks and unverifiable owners until their process exits.
+  return recorded === undefined || started === undefined || recorded === started ? pid : undefined;
+}
+
+/** Link a complete record so another process can never see a half-written lock. */
+function claim(file: string, owner: string): boolean {
   const temp = `${file}.${process.pid}.tmp`;
 
-  writeFileSync(temp, String(process.pid));
+  writeFileSync(temp, owner);
 
   try {
     linkSync(temp, file);
@@ -224,51 +236,46 @@ function claim(file: string): boolean {
   }
 }
 
-const releaseIfOurs = (file: string) => {
-  if (holderOf(file) === process.pid) rmSync(file, { force: true });
+const releaseIfOurs = (file: string, owner: string) => {
+  if (readLock(file) === owner) rmSync(file, { force: true });
 };
 
-/**
- * Takes over a lock whose holder has exited. Only the holder of the takeover
- * file may delete the lock, so two takeovers cannot delete each other's
- * fresh lock.
- */
-function takeOver(): boolean {
-  if (!claim(takeoverFile)) {
-    if (holderOf(takeoverFile) !== undefined && alive(holderOf(takeoverFile)!)) return false;
-    // Left by a drive that died mid-takeover.
+function takeOver(owner: string): boolean {
+  if (!claim(takeoverFile, owner)) {
+    if (liveLockHolder(takeoverFile) !== undefined) return false;
     rmSync(takeoverFile, { force: true });
 
-    if (!claim(takeoverFile)) return false;
+    if (!claim(takeoverFile, owner)) return false;
   }
 
   try {
-    const holder = holderOf(lockFile);
-
-    if (holder !== undefined && alive(holder)) return false;
+    if (liveLockHolder(lockFile) !== undefined) return false;
     rmSync(lockFile, { force: true });
 
-    return claim(lockFile);
+    return claim(lockFile, owner);
   } finally {
-    releaseIfOurs(takeoverFile);
+    releaseIfOurs(takeoverFile, owner);
   }
 }
 
 /** Lets one `start` or `stop` run at a time in this checkout. */
 function lock(): void {
+  const started = lockStartTime(process.pid) ?? fail("could not read drive's start time");
+  const owner = `${process.pid}\n${started}`;
+
   mkdirSync(join(root, ".drive"), { recursive: true });
 
-  if (!claim(lockFile)) {
-    const holder = holderOf(lockFile);
+  if (!claim(lockFile, owner)) {
+    const holder = liveLockHolder(lockFile);
 
-    if (holder !== undefined && alive(holder)) {
+    if (holder !== undefined) {
       fail(`another drive start or stop is running (pid ${holder})`);
     }
 
-    if (!takeOver()) fail("another drive start or stop is running");
+    if (!takeOver(owner)) fail("another drive start or stop is running");
   }
 
-  process.on("exit", () => releaseIfOurs(lockFile));
+  process.on("exit", () => releaseIfOurs(lockFile, owner));
 }
 
 async function start(args: ReadonlyArray<string>): Promise<void> {
@@ -393,7 +400,7 @@ async function shot(args: ReadonlyArray<string>): Promise<void> {
   const [target] = rest;
   const session = readSession() ?? fail("not running");
 
-  const value = await send(R.Shot.make(target === undefined ? {} : { target }));
+  const value = await sendTo(session, R.Shot.make(target === undefined ? {} : { target }));
 
   const png =
     typeof value === "object" && value !== null && "png" in value
