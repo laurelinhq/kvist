@@ -20,6 +20,7 @@ const R = Request.cases;
 
 const root = join(import.meta.dirname, "../..");
 const sessionFile = join(root, ".drive", "session");
+const lockFile = join(root, ".drive", "lock");
 
 interface Session {
   readonly dir: string;
@@ -173,13 +174,53 @@ async function terminate(session: Session): Promise<boolean> {
   return identify(session) === "other";
 }
 
+/** Deletes the session's profile, and its record only while the record is still this session's. */
 function cleanUp(session: Session): void {
   rmSync(session.dir, { recursive: true, force: true });
-  rmSync(sessionFile, { force: true });
+
+  if (readSession()?.pid === session.pid) rmSync(sessionFile, { force: true });
+}
+
+/** The PID in the lock file, or undefined when there is none. */
+function lockHolder(): number | undefined {
+  try {
+    return Number(readFileSync(lockFile, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Lets one `start` or `stop` run at a time in this checkout. A lock whose
+ * holder has exited is stale and is taken over.
+ */
+function lock(): void {
+  mkdirSync(join(root, ".drive"), { recursive: true });
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      writeFileSync(lockFile, String(process.pid), { flag: "wx" });
+      process.on("exit", () => {
+        if (lockHolder() === process.pid) rmSync(lockFile, { force: true });
+      });
+
+      return;
+    } catch {
+      const holder = lockHolder();
+
+      if (holder !== undefined && alive(holder))
+        fail(`another drive start or stop is running (pid ${holder})`);
+      rmSync(lockFile, { force: true });
+    }
+  }
+
+  fail("could not take the drive lock");
 }
 
 async function start(args: ReadonlyArray<string>): Promise<void> {
   const { named } = flags(args);
+
+  lock();
   const running = readSession();
 
   if (running !== undefined) {
@@ -239,12 +280,15 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   child.unref();
 
   const pid = child.pid ?? fail("could not launch Electron");
-
   const unverified: Session = { dir, socket, pid, log };
 
-  // Saved before `ps` runs, so `stop` can always find the child.
-  mkdirSync(join(root, ".drive"), { recursive: true });
-  writeFileSync(sessionFile, JSON.stringify(unverified, null, 2));
+  // Saved before `ps` runs, so `stop` can always find the child. If even this fails, nothing could stop it later.
+  try {
+    writeFileSync(sessionFile, JSON.stringify(unverified, null, 2));
+  } catch (error) {
+    child.kill("SIGKILL");
+    fail(`could not save the session: ${String(error)}`);
+  }
 
   const started = psField(pid, "lstart");
   const session: Session = started === undefined ? unverified : { ...unverified, started };
@@ -264,11 +308,15 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
     await sleep(100);
   }
 
-  await send(R.Settle.make({ timeout: 15_000 }), 20_000);
+  // This child's own socket, not whatever the record says now.
+  const settled = await request(socket, R.Settle.make({ timeout: 15_000 }), 20_000);
+
+  if (!settled.ok) fail(settled.error);
   print(session);
 }
 
 async function stop(): Promise<void> {
+  lock();
   const session = readSession() ?? fail("not running");
 
   if (alive(session.pid)) {
