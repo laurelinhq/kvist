@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -181,40 +182,84 @@ function cleanUp(session: Session): void {
   if (readSession()?.pid === session.pid) rmSync(sessionFile, { force: true });
 }
 
-/** The PID in the lock file, or undefined when there is none. */
-function lockHolder(): number | undefined {
+const takeoverFile = `${lockFile}.takeover`;
+
+/** A PID file's holder. Anything but a positive integer is no holder, so PID 0 never reads as alive. */
+function holderOf(file: string): number | undefined {
   try {
-    return Number(readFileSync(lockFile, "utf8"));
+    const pid = Number(readFileSync(file, "utf8"));
+
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
   } catch {
     return undefined;
   }
 }
 
 /**
- * Lets one `start` or `stop` run at a time in this checkout. A lock whose
- * holder has exited is stale and is taken over.
+ * Creates `file` holding this PID, or returns false when it exists. Linked
+ * from a finished temp file, so the lock is never seen empty.
  */
+function claim(file: string): boolean {
+  const temp = `${file}.${process.pid}.tmp`;
+
+  writeFileSync(temp, String(process.pid));
+
+  try {
+    linkSync(temp, file);
+
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+const releaseIfOurs = (file: string) => {
+  if (holderOf(file) === process.pid) rmSync(file, { force: true });
+};
+
+/**
+ * Takes over a lock whose holder has exited. Only the holder of the takeover
+ * file may delete the lock, so two takeovers cannot delete each other's
+ * fresh lock.
+ */
+function takeOver(): boolean {
+  if (!claim(takeoverFile)) {
+    if (holderOf(takeoverFile) !== undefined && alive(holderOf(takeoverFile)!)) return false;
+    // Left by a drive that died mid-takeover.
+    rmSync(takeoverFile, { force: true });
+
+    if (!claim(takeoverFile)) return false;
+  }
+
+  try {
+    const holder = holderOf(lockFile);
+
+    if (holder !== undefined && alive(holder)) return false;
+    rmSync(lockFile, { force: true });
+
+    return claim(lockFile);
+  } finally {
+    releaseIfOurs(takeoverFile);
+  }
+}
+
+/** Lets one `start` or `stop` run at a time in this checkout. */
 function lock(): void {
   mkdirSync(join(root, ".drive"), { recursive: true });
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      writeFileSync(lockFile, String(process.pid), { flag: "wx" });
-      process.on("exit", () => {
-        if (lockHolder() === process.pid) rmSync(lockFile, { force: true });
-      });
+  if (!claim(lockFile)) {
+    const holder = holderOf(lockFile);
 
-      return;
-    } catch {
-      const holder = lockHolder();
-
-      if (holder !== undefined && alive(holder))
-        fail(`another drive start or stop is running (pid ${holder})`);
-      rmSync(lockFile, { force: true });
+    if (holder !== undefined && alive(holder)) {
+      fail(`another drive start or stop is running (pid ${holder})`);
     }
+
+    if (!takeOver()) fail("another drive start or stop is running");
   }
 
-  fail("could not take the drive lock");
+  process.on("exit", () => releaseIfOurs(lockFile));
 }
 
 async function start(args: ReadonlyArray<string>): Promise<void> {
