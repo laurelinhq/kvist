@@ -1,9 +1,8 @@
 // Drives an isolated Kvist in agent mode, over the bridge in src/main/agent/.
 // Run `pnpm drive help` for the commands.
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
-  linkSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -16,21 +15,24 @@ import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { Writable } from "node:stream";
 import { AGENT_PROFILE_MARKER, type Reply, Request } from "../../src/main/agent/protocol.ts";
 
 const R = Request.cases;
 
 const root = join(import.meta.dirname, "../..");
 const sessionFile = join(root, ".drive", "session");
-const lockFile = join(root, ".drive", "lock");
+const lockDatabase = join(root, ".drive", "lock.db");
 
 interface Session {
   readonly dir: string;
   readonly socket: string;
   readonly pid: number;
   /**
-   * When the child started, as `ps -o lstart` prints it: a reused PID shows
-   * another time. Absent when `ps` could not read it, so nothing is killed.
+   * When the launch shell started, as `ps -o lstart` prints it. It survives the
+   * shell's exec into Electron, and a reused PID shows another time. Absent
+   * only in records from older drives, so nothing is killed.
    */
   readonly started?: string;
   readonly log: string;
@@ -144,8 +146,8 @@ const alive = (pid: number): boolean => {
 type Identity = "ours" | "other" | "unknown";
 
 /** `ps` fields for a PID, or undefined when `ps` cannot be run or the PID is gone. */
-function psField(pid: number, field: string, env = process.env): string | undefined {
-  const result = spawnSync("ps", ["-p", String(pid), "-o", `${field}=`], { encoding: "utf8", env });
+function psField(pid: number, field: string): string | undefined {
+  const result = spawnSync("ps", ["-p", String(pid), "-o", `${field}=`], { encoding: "utf8" });
 
   if (result.error !== undefined) return undefined;
   const value = result.stdout.trim();
@@ -163,7 +165,9 @@ function identify(session: Session): Identity {
 
   if (command === undefined || started === undefined) return "unknown";
 
-  return /electron/i.test(command) && started === session.started ? "ours" : "other";
+  if (started !== session.started) return "other";
+
+  return /electron/i.test(command) ? "ours" : "unknown";
 }
 
 /** Kills the agent's Electron and waits for it to exit. False when it may still be running. */
@@ -195,88 +199,65 @@ function cleanUp(session: Session): void {
   if (readSession()?.pid === session.pid) rmSync(sessionFile, { force: true });
 }
 
-const takeoverFile = `${lockFile}.takeover`;
+const SQLITE_BUSY = 5;
 
-const lockStartTime = (pid: number) =>
-  psField(pid, "lstart", { ...process.env, TZ: "UTC", LC_ALL: "C" });
+/** Extended codes such as `SQLITE_BUSY_RECOVERY` keep the primary code in the low byte. */
+const isBusy = (error: unknown): boolean =>
+  error instanceof Error &&
+  "errcode" in error &&
+  typeof error.errcode === "number" &&
+  (error.errcode & 0xff) === SQLITE_BUSY;
 
-function readLock(file: string): string | undefined {
-  try {
-    return readFileSync(file, "utf8");
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-function liveLockHolder(file: string): number | undefined {
-  const [pidText, recorded] = readLock(file)?.trimEnd().split("\n") ?? [];
-  const pid = Number(pidText);
-
-  if (!Number.isSafeInteger(pid) || pid <= 0 || !alive(pid)) return undefined;
-  const started = lockStartTime(pid);
-
-  // Keep old PID-only locks and unverifiable owners until their process exits.
-  return recorded === undefined || started === undefined || recorded === started ? pid : undefined;
-}
-
-/** Link a complete record so another process can never see a half-written lock. */
-function claim(file: string, owner: string): boolean {
-  const temp = `${file}.${process.pid}.tmp`;
-
-  writeFileSync(temp, owner);
-
-  try {
-    linkSync(temp, file);
-
-    return true;
-  } catch {
-    return false;
-  } finally {
-    rmSync(temp, { force: true });
-  }
-}
-
-const releaseIfOurs = (file: string, owner: string) => {
-  if (readLock(file) === owner) rmSync(file, { force: true });
-};
-
-function takeOver(owner: string): boolean {
-  if (!claim(takeoverFile, owner)) {
-    if (liveLockHolder(takeoverFile) !== undefined) return false;
-    rmSync(takeoverFile, { force: true });
-
-    if (!claim(takeoverFile, owner)) return false;
-  }
-
-  try {
-    if (liveLockHolder(lockFile) !== undefined) return false;
-    rmSync(lockFile, { force: true });
-
-    return claim(lockFile, owner);
-  } finally {
-    releaseIfOurs(takeoverFile, owner);
-  }
-}
-
-/** Lets one `start` or `stop` run at a time in this checkout. */
+/**
+ * Lets one `start` or `stop` run at a time in this checkout. The open
+ * transaction holds the file lock until exit, even a crash. Never delete the
+ * database: a new file would take a second lock beside the held one.
+ */
 function lock(): void {
-  const started = lockStartTime(process.pid) ?? fail("could not read drive's start time");
-  const owner = `${process.pid}\n${started}`;
-
   mkdirSync(join(root, ".drive"), { recursive: true });
 
-  if (!claim(lockFile, owner)) {
-    const holder = liveLockHolder(lockFile);
+  try {
+    const database = new DatabaseSync(lockDatabase, { timeout: 0 });
 
-    if (holder !== undefined) {
-      fail(`another drive start or stop is running (pid ${holder})`);
-    }
-
-    if (!takeOver(owner)) fail("another drive start or stop is running");
+    database.exec("BEGIN IMMEDIATE");
+    // The listener keeps the handle referenced, so garbage collection never releases the lock early.
+    process.on("exit", () => database.close());
+  } catch (error) {
+    if (isBusy(error)) fail("another drive start or stop is running");
+    fail(`could not lock ${lockDatabase}: ${String(error)}`);
   }
+}
 
-  process.on("exit", () => releaseIfOurs(lockFile, owner));
+/** Execs Electron only after reading `ready`. On EOF it exits, so a drive that dies first leaves no Electron. */
+const LAUNCH_GATE = 'IFS= read -r line && [ "$line" = ready ] && exec "$@" </dev/null; exit 1';
+
+/** Closes the gate unopened, so the shell exits without starting Electron. */
+function abandonLaunch(child: ChildProcess, dir: string, message: string): never {
+  child.stdin?.destroy();
+  rmSync(dir, { recursive: true, force: true });
+  fail(`${message}; Electron was not started`);
+}
+
+function openGate(stdin: Writable): Promise<void> {
+  return new Promise((done, failed) => {
+    stdin.once("error", failed);
+    stdin.write("ready\n", (error) => {
+      stdin.destroy();
+
+      if (error === undefined || error === null) done();
+      else failed(error);
+    });
+  });
+}
+
+/** Shows the log, then removes the session only once its process is known to be gone. */
+async function abandonSession(session: Session, reason: string): Promise<never> {
+  process.stderr.write(readFileSync(session.log, "utf8").split("\n").slice(-30).join("\n"));
+
+  if (!(await terminate(session)))
+    fail(`${reason}, and pid ${session.pid} may still run; the session is kept`);
+  cleanUp(session);
+  fail(`${reason}; its log is above`);
 }
 
 async function start(args: ReadonlyArray<string>): Promise<void> {
@@ -324,10 +305,10 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   // SAFETY: outside Electron, the electron package exports its binary's path.
   const electron = createRequire(import.meta.url)("electron") as string;
 
-  const child = spawn(electron, ["."], {
+  const child = spawn("/bin/sh", ["-c", LAUNCH_GATE, "kvist-drive-gate", electron, "."], {
     cwd: root,
     detached: true,
-    stdio: ["ignore", output, output],
+    stdio: ["pipe", output, output],
     env: {
       ...process.env,
       KVIST_AGENT: "1",
@@ -341,33 +322,36 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
     },
   });
 
+  const launchFailed = (error: Error) =>
+    abandonLaunch(child, dir, `could not run /bin/sh: ${error.message}`);
+
+  child.once("error", launchFailed);
+  await new Promise((done) => child.once("spawn", done));
+  child.off("error", launchFailed);
   child.unref();
 
-  const pid = child.pid ?? fail("could not launch Electron");
-  const unverified: Session = { dir, socket, pid, log };
+  const stdin = child.stdin ?? abandonLaunch(child, dir, "the launch shell has no stdin");
+  const pid = child.pid ?? abandonLaunch(child, dir, "the launch shell has no pid");
 
-  // Saved before `ps` runs, so `stop` can always find the child. If even this fails, nothing could stop it later.
+  const started =
+    psField(pid, "lstart") ?? abandonLaunch(child, dir, `ps could not read pid ${pid}`);
+
+  const session: Session = { dir, socket, pid, started, log };
+
+  // The record lands before the gate opens, so `stop` can always find the Electron that follows.
   try {
-    saveSession(unverified);
+    saveSession(session);
   } catch (error) {
-    child.kill("SIGKILL");
-    fail(`could not save the session: ${String(error)}`);
+    abandonLaunch(child, dir, `could not save the session: ${String(error)}`);
   }
 
-  const started = psField(pid, "lstart");
-  const session: Session = started === undefined ? unverified : { ...unverified, started };
-
-  saveSession(session);
+  await openGate(stdin).catch((error: Error) =>
+    abandonSession(session, `could not open the launch gate: ${error.message}`),
+  );
 
   for (let waited = 0; !existsSync(socket); waited += 100) {
-    if (!alive(session.pid) || waited > 30_000) {
-      process.stderr.write(readFileSync(log, "utf8").split("\n").slice(-30).join("\n"));
-
-      if (!(await terminate(session)))
-        fail(`Kvist did not start, and pid ${session.pid} may still run; the session is kept`);
-      cleanUp(session);
-      fail("Kvist did not start; its log is above");
-    }
+    if (!alive(session.pid) || waited > 30_000)
+      await abandonSession(session, "Kvist did not start");
 
     await sleep(100);
   }

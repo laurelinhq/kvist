@@ -55,7 +55,9 @@ change is reading a stale transform. Delete `node_modules/.vitest-cache`.
 ## Local UI testing
 
 `pnpm drive` launches an isolated Kvist in agent mode and drives it over a
-Unix socket. It builds first when `dist/main/index.js` is missing.
+Unix socket. It builds first when `dist/main/index.js` is missing. One `start`
+or `stop` runs at a time in a checkout. The lock is a SQLite transaction on
+`.drive/lock.db`, so a drive that crashes releases it.
 
 ```sh
 pnpm drive start
