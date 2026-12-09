@@ -67,6 +67,7 @@ goes in
 
     --kv-color-border: light-dark(#cecacd, #26233a);
     --kv-color-on-accent: #191724;
+    --kv-color-on-selected: light-dark(#575279, #e0def4);
     --kv-color-shadow: light-dark(rgb(87 82 121 / 25%), rgb(0 0 0 / 50%));
     --kv-color-glint: light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 6%));
   }
@@ -96,10 +97,23 @@ old stylesheet until you reload it.
 | `--kv-color-danger`      | Errors, close buttons, and failed downloads.     |
 | `--kv-color-border`      | Borders and separators.                          |
 | `--kv-color-on-accent`   | Text drawn on an accent fill.                    |
+| `--kv-color-on-selected` | Text and icons on a selected fill.               |
 | `--kv-color-shadow`      | Shadows.                                         |
 | `--kv-color-glint`       | The lit edge of a soft shadow.                   |
 
 ## Tune one role
+
+A bright selected fill needs its own ink. `riso` paints `--kv-color-bg-selected`
+in fluorescent pink and sets `--kv-color-on-selected` to near-black. A scheme
+that leaves the role out keeps the colour each place drew with before the role
+existed, so an older file still reads. Set the role when your selected fill is
+a bright ink:
+
+```css
+:root {
+  --kv-color-on-selected: light-dark(#111111, #111111);
+}
+```
 
 Some recipes read a role in their own way. `neobrutalism` draws its borders and
 hard shadows in `--kv-color-border` and `--kv-color-shadow`, which `riso` makes

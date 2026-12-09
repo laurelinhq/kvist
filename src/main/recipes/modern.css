@@ -37,7 +37,7 @@
 
   --kv-control-button-size: var(--kv-control-height);
   --kv-control-button-radius: var(--kv-radius-control);
-  --kv-control-button-hover-bg: var(--kv-color-bg-selected);
+  --kv-control-button-hover-bg: color-mix(in srgb, var(--kv-color-fg) 12%, transparent);
   --kv-control-button-padding: 0;
 
   --kv-chrome-inset: var(--kv-space);
@@ -107,7 +107,7 @@
   --kv-find-prompt-fg: var(--kv-color-fg-faint);
   --kv-prompt-prompt-fg: var(--kv-color-accent);
   --kv-bookmarks-prompt-fg: var(--kv-color-fg-faint);
-  --kv-bookmarks-selected-fg: var(--kv-color-fg);
+  --kv-bookmarks-selected-fg: var(--kv-color-on-selected, var(--kv-color-fg));
   --kv-bookmarks-item-radius: 6px;
   --kv-downloads-bar-height: 6px;
   --kv-downloads-bar-width: 120px;
@@ -117,14 +117,14 @@
   --kv-menu-item-radius: 6px;
   --kv-menu-shadow: var(--kv-shadow-overlay);
   --kv-menu-hover-bg: var(--kv-color-bg-selected);
-  --kv-menu-hover-fg: var(--kv-color-fg);
+  --kv-menu-hover-fg: var(--kv-color-on-selected, var(--kv-color-fg));
   --kv-menu-min-width: 220px;
 
   --kv-completion-bg: var(--kv-color-bg-raised);
   --kv-completion-radius: 10px;
   --kv-completion-item-radius: 6px;
   --kv-completion-hover-bg: var(--kv-color-bg-selected);
-  --kv-completion-hover-fg: var(--kv-color-fg);
+  --kv-completion-hover-fg: var(--kv-color-on-selected, var(--kv-color-fg));
   --kv-completion-badge-width: 22px;
   --kv-completion-badge-weight: 400;
   --kv-completion-badge-radius: 6px;
@@ -149,7 +149,7 @@
   --kv-setup-width: 600px;
   --kv-setup-backdrop: color-mix(in srgb, var(--kv-color-bg) 45%, transparent);
   --kv-setup-heading-fg: var(--kv-color-fg);
-  --kv-setup-option-checked-fg: var(--kv-color-fg);
+  --kv-setup-option-checked-fg: var(--kv-color-on-selected, var(--kv-color-fg));
   --kv-setup-marker-fg: var(--kv-color-accent);
 
   --kv-settings-header-stuck-shadow:

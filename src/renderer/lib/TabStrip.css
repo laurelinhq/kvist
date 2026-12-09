@@ -90,6 +90,12 @@
     color: var(--kv-tab-marker-fg);
   }
 
+  /* On the selected tab the marker reads as part of its label, whatever ink
+     that label uses. */
+  .kv-tab.is-active .kv-tab__marker {
+    color: currentcolor;
+  }
+
   .kv-tab__marker.is-loading > .kv-icon {
     animation: var(--kv-tab-loading-animation);
   }

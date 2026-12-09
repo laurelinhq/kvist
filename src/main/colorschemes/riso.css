@@ -5,7 +5,7 @@
 :root {
   --kv-color-bg: light-dark(#fdf3dc, #2b2d36);
   --kv-color-bg-raised: light-dark(#fffdf6, #1e2028);
-  --kv-color-bg-selected: light-dark(#ffb3cb, #ff8fb1);
+  --kv-color-bg-selected: light-dark(#ff9dbf, #ff5fa8);
   --kv-color-bg-track: light-dark(#f0e2bd, #3b3e4a);
 
   --kv-color-fg: light-dark(#111111, #eeebe3);
@@ -18,7 +18,9 @@
   --kv-color-danger: light-dark(#c8173f, #ff7b95);
 
   --kv-color-border: light-dark(#111111, #0e0f14);
+  /* The selected fill is a print ink, so the text on it is ink too, not paper. */
   --kv-color-on-accent: #111111;
+  --kv-color-on-selected: #111111;
   --kv-color-shadow: light-dark(#111111, #0e0f14);
   --kv-color-glint: transparent;
 }
