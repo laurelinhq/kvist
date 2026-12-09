@@ -10,7 +10,7 @@ import { BookmarksRepo } from "./services/bookmarks-repo";
 import { ConfigFiles } from "./services/config-files";
 import { DownloadsGate } from "./services/downloads-gate";
 import { MainStore } from "./app/store";
-import { applyXdgPaths, configDir, dataDir } from "./paths";
+import { applyXdgPaths, configDir, dataDir, usesOwnProfile } from "./paths";
 import { agentMode, applyAgentMode } from "./agent/mode";
 import { serveBridge } from "./agent/bridge";
 import { probeFirstRun } from "./first-run";
@@ -180,7 +180,13 @@ if (!gotTheLock) {
 
     const agentSocket = process.env.KVIST_AGENT_SOCKET;
 
-    if (agentMode && agentSocket !== undefined && agentSocket !== "") {
+    if (agentMode && agentSocket !== undefined && agentSocket !== "" && !usesOwnProfile()) {
+      runtime.runFork(
+        Effect.logWarning(
+          "agent mode: no bridge on the default profile; set XDG_CONFIG_HOME and XDG_DATA_HOME",
+        ),
+      );
+    } else if (agentMode && agentSocket !== undefined && agentSocket !== "") {
       const bridge = runtime.runFork(Effect.scoped(serveBridge(agentSocket, surfaces)));
 
       app.on("quit", () => bridge.interruptUnsafe());

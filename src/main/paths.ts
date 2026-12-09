@@ -29,6 +29,15 @@ export const stylesDir = join(configDir, "styles");
 export const dataDir = xdg("XDG_DATA_HOME", join(".local", "share"));
 
 /**
+ * Whether config and data both live somewhere other than the defaults, as
+ * `pnpm drive` sets them. The agent bridge needs this, so it can never
+ * drive the user's own profile.
+ */
+export const usesOwnProfile = (): boolean =>
+  configDir !== join(homedir(), ".config", APP_DIR) &&
+  dataDir !== join(homedir(), ".local", "share", APP_DIR);
+
+/**
  * Electron puts userData under XDG_CONFIG_HOME on Linux, so Chromium
  * profile state would bury the hand-edited config. Keeps ~/.config/kvist
  * for the user. Must run before app ready. Chromium caches stay in the
