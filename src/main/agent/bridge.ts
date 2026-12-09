@@ -1,6 +1,7 @@
 import { createServer, type Server, type Socket } from "node:net";
+import { isAbsolute } from "node:path";
 import { app, nativeImage, screen, type NativeImage, type WebContents } from "electron";
-import { Clock, Effect, FiberSet, Result, Schema } from "effect";
+import { Clock, Effect, FiberSet, FileSystem, Result, Schema } from "effect";
 import type { Scope } from "effect";
 import { loopNamed, type Loop } from "../../shared/tea/inspect";
 import { type Bitmap, composite, placeAt } from "./composite";
@@ -449,15 +450,18 @@ function converse(socket: Socket, respond: (line: string) => Promise<Answer>): v
 }
 
 /**
- * Serves `pnpm drive` on a Unix socket at `path` until the scope closes. A
- * socket, not a TCP port: only this user can reach it, and two agents never
- * fight over a port.
+ * Serves `pnpm drive` on a Unix socket at `path`, readable by this user only,
+ * until the scope closes. The path must be absolute: Node reads a numeric
+ * string as a TCP port.
  */
 export const serveBridge = (
   path: string,
   surfaces: Surfaces,
-): Effect.Effect<never, BridgeFailed, Scope.Scope> =>
+): Effect.Effect<never, BridgeFailed, Scope.Scope | FileSystem.FileSystem> =>
   Effect.gen(function* () {
+    if (!isAbsolute(path))
+      return yield* fail(`the bridge socket must be an absolute path: ${path}`);
+
     const run = yield* FiberSet.makeRuntimePromise<never, Answer, never>();
     const respond = (line: string) => run(answer(surfaces, line));
 
@@ -466,10 +470,14 @@ export const serveBridge = (
         const server = createServer((socket) => converse(socket, respond));
 
         server.once("error", (error) => resume(Effect.fail(failure(error))));
-        server.listen(path, () => resume(Effect.succeed(server)));
+        server.listen({ path }, () => resume(Effect.succeed(server)));
       }),
       (server) => Effect.sync(() => server.close()),
     );
+
+    const fs = yield* FileSystem.FileSystem;
+
+    yield* fs.chmod(path, 0o600).pipe(Effect.mapError(failure));
 
     return yield* Effect.never;
   });

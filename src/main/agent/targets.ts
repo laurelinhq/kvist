@@ -1,4 +1,5 @@
 import { type BrowserWindow, type Rectangle, type WebContents, WebContentsView } from "electron";
+import { isDocumentUrl } from "../app/documents";
 
 /** What the bridge needs from the running app, passed in so it imports no window glue. */
 export interface Surfaces {
@@ -17,12 +18,6 @@ export const DOCUMENT_NAMES: ReadonlyArray<DocumentName> = [
   "setup",
 ];
 
-const DOCUMENT_FILES: Readonly<Record<Exclude<DocumentName, "chrome">, string>> = {
-  overlay: "/overlay.html",
-  palette: "/palette.html",
-  setup: "/setup.html",
-};
-
 /**
  * Where an evaluate runs. A `tab` runs in the page's own world, a `page` in
  * the tab preload's isolated world, where the page loop lives.
@@ -38,11 +33,9 @@ export type Target =
 const isDocumentName = (name: string): name is DocumentName =>
   DOCUMENT_NAMES.some((known) => known === name);
 
-const pathOf = (url: string): string => (URL.canParse(url) ? new URL(url).pathname : "");
-
 /**
- * A chrome-side document's webContents, while it exists. Only the window's
- * own child views count, never a tab, so a page at `/overlay.html` is not
+ * A chrome-side document's webContents, while it exists. Only a child view
+ * showing the app's own file counts, so a page at `/overlay.html` is never
  * taken for the overlay.
  */
 export function documentContents(surfaces: Surfaces, name: DocumentName): WebContents | undefined {
@@ -51,12 +44,10 @@ export function documentContents(surfaces: Surfaces, name: DocumentName): WebCon
   if (window === undefined || window.isDestroyed()) return undefined;
 
   if (name === "chrome") return window.webContents;
-  const file = DOCUMENT_FILES[name];
-  const tabs = new Set(surfaces.tabIds().map((id) => surfaces.tab(id)));
 
   return childViews(window)
     .map((view) => view.contents)
-    .find((contents) => !tabs.has(contents) && pathOf(contents.getURL()).endsWith(file));
+    .find((contents) => isDocumentUrl(contents.getURL(), name));
 }
 
 /** Reads `chrome`, `overlay`, `palette`, `setup`, `tab`, `tab:<id>`, `page` or `page:<id>`. */

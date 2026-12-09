@@ -1,9 +1,28 @@
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { WebContents } from "electron";
 import { agentDocumentQuery } from "../agent/mode";
 
 /** The chrome-side documents Vite builds, by their HTML file's name. */
 export type DocumentName = "index" | "overlay" | "palette" | "setup";
+
+/** Where a chrome-side document is served from, without the query. */
+function documentBase(name: DocumentName): URL {
+  const devServer = process.env.VITE_DEV_SERVER_URL;
+
+  return devServer === undefined || devServer === ""
+    ? pathToFileURL(join(import.meta.dirname, `../renderer/${name}.html`))
+    : new URL(`${name}.html`, devServer);
+}
+
+/** Whether `url` is the app's own copy of a document, not a page that happens to share its name. */
+export function isDocumentUrl(url: string, name: DocumentName): boolean {
+  if (!URL.canParse(url)) return false;
+  const base = documentBase(name);
+  const actual = new URL(url);
+
+  return actual.origin === base.origin && actual.pathname === base.pathname;
+}
 
 /**
  * Loads one of the chrome-side documents: from the Vite dev server in
