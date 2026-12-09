@@ -1,12 +1,12 @@
 import { createServer, type Server, type Socket } from "node:net";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { app, nativeImage, screen, type NativeImage, type WebContents } from "electron";
-import { Clock, Effect, FiberSet, Result, Schema } from "effect";
+import { Clock, Effect, FiberSet, FileSystem, Option, Result, Schema } from "effect";
 import type { Scope } from "effect";
 import { loopNamed, type Loop } from "../../shared/tea/inspect";
 import { type Bitmap, composite, placeAt } from "./composite";
 import { keyEvents } from "./keys";
-import { parseRequest, type Reply, Request, replyLine } from "./protocol";
+import { AGENT_PROFILE_MARKER, parseRequest, type Reply, Request, replyLine } from "./protocol";
 import {
   childViews,
   DOCUMENT_NAMES,
@@ -450,17 +450,39 @@ function converse(socket: Socket, respond: (line: string) => Promise<Answer>): v
 }
 
 /**
+ * Refuses a bridge that could reach more than a throwaway profile: one whose
+ * data directory `pnpm drive` did not make, or whose socket sits in a
+ * directory other users can enter.
+ */
+const checkIsolation = (path: string, dataDir: string) =>
+  Effect.gen(function* () {
+    // Node reads a numeric string as a TCP port.
+    if (!isAbsolute(path))
+      return yield* fail(`the bridge socket must be an absolute path: ${path}`);
+    const fs = yield* FileSystem.FileSystem;
+    const marker = join(dataDir, AGENT_PROFILE_MARKER);
+
+    if (!(yield* fs.exists(marker)))
+      return yield* fail(`${marker} is missing; launch with pnpm drive`);
+    const folder = yield* fs.stat(dirname(path));
+    const owner = Option.getOrUndefined(folder.uid);
+
+    if ((folder.mode & 0o077) !== 0 || (owner !== undefined && owner !== process.getuid?.())) {
+      return yield* fail(`${dirname(path)} must be private to this user`);
+    }
+  }).pipe(Effect.mapError((error) => (error instanceof BridgeFailed ? error : failure(error))));
+
+/**
  * Serves `pnpm drive` on a Unix socket at `path`, readable by this user only,
- * until the scope closes. The path must be absolute: Node reads a numeric
- * string as a TCP port.
+ * until the scope closes.
  */
 export const serveBridge = (
   path: string,
+  dataDir: string,
   surfaces: Surfaces,
-): Effect.Effect<never, BridgeFailed, Scope.Scope> =>
+): Effect.Effect<never, BridgeFailed, Scope.Scope | FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    if (!isAbsolute(path))
-      return yield* fail(`the bridge socket must be an absolute path: ${path}`);
+    yield* checkIsolation(path, dataDir);
 
     const run = yield* FiberSet.makeRuntimePromise<never, Answer, never>();
     const respond = (line: string) => run(answer(surfaces, line));

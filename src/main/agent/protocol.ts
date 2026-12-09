@@ -20,6 +20,12 @@ export const Request = Schema.TaggedUnion({
 
 export type Request = typeof Request.Type;
 
+/**
+ * `pnpm drive` creates this file in the data directory it makes. The bridge
+ * starts only where it exists, so it never drives an everyday profile.
+ */
+export const AGENT_PROFILE_MARKER = "agent-profile";
+
 /** One reply line: a value, or why there is none. */
 export type Reply =
   | { readonly ok: true; readonly value: unknown }

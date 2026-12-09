@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,7 +16,7 @@ import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type Reply, Request } from "../../src/main/agent/protocol.ts";
+import { AGENT_PROFILE_MARKER, type Reply, Request } from "../../src/main/agent/protocol.ts";
 
 const R = Request.cases;
 
@@ -175,6 +176,14 @@ async function terminate(session: Session): Promise<boolean> {
   return identify(session) === "other";
 }
 
+/** Replaces the record in one step, so an interrupted write never leaves half a file. */
+function saveSession(session: Session): void {
+  const temp = `${sessionFile}.${process.pid}.tmp`;
+
+  writeFileSync(temp, JSON.stringify(session, null, 2));
+  renameSync(temp, sessionFile);
+}
+
 /** Deletes the session's profile, and its record only while the record is still this session's. */
 function cleanUp(session: Session): void {
   rmSync(session.dir, { recursive: true, force: true });
@@ -288,7 +297,8 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   const config = join(dir, "config");
 
   mkdirSync(join(config, "kvist"), { recursive: true });
-  mkdirSync(join(dir, "data"));
+  mkdirSync(join(dir, "data", "kvist"), { recursive: true });
+  writeFileSync(join(dir, "data", "kvist", AGENT_PROFILE_MARKER), "");
   mkdirSync(join(dir, "cache"));
   mkdirSync(join(dir, "downloads"));
 
@@ -329,7 +339,7 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
 
   // Saved before `ps` runs, so `stop` can always find the child. If even this fails, nothing could stop it later.
   try {
-    writeFileSync(sessionFile, JSON.stringify(unverified, null, 2));
+    saveSession(unverified);
   } catch (error) {
     child.kill("SIGKILL");
     fail(`could not save the session: ${String(error)}`);
@@ -338,7 +348,7 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   const started = psField(pid, "lstart");
   const session: Session = started === undefined ? unverified : { ...unverified, started };
 
-  writeFileSync(sessionFile, JSON.stringify(session, null, 2));
+  saveSession(session);
 
   for (let waited = 0; !existsSync(socket); waited += 100) {
     if (!alive(session.pid) || waited > 30_000) {

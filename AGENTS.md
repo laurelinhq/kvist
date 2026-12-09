@@ -383,7 +383,8 @@ pnpm drive stop
 ```
 
 `pnpm drive help` lists every command. The bridge is `src/main/agent/`, and
-agent mode is off in a packaged build. `--config file` seeds `config.toml`.
+agent mode is off in a packaged build. The bridge also refuses a profile
+`pnpm drive` did not make, and a socket in a folder others can enter. `--config file` seeds `config.toml`.
 To test the palette, seed it with:
 
 ```toml

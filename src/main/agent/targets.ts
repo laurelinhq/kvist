@@ -35,8 +35,8 @@ const isDocumentName = (name: string): name is DocumentName =>
 
 /**
  * A chrome-side document's webContents, while it exists. Only a child view
- * showing the app's own file counts, so a page at `/overlay.html` is never
- * taken for the overlay.
+ * that is not a tab and shows the app's own file counts, so a page at
+ * `/overlay.html` is never taken for the overlay.
  */
 export function documentContents(surfaces: Surfaces, name: DocumentName): WebContents | undefined {
   const window = surfaces.window();
@@ -45,9 +45,11 @@ export function documentContents(surfaces: Surfaces, name: DocumentName): WebCon
 
   if (name === "chrome") return window.webContents;
 
+  const tabs = new Set(surfaces.tabIds().map((id) => surfaces.tab(id)));
+
   return childViews(window)
     .map((view) => view.contents)
-    .find((contents) => isDocumentUrl(contents.getURL(), name));
+    .find((contents) => !tabs.has(contents) && isDocumentUrl(contents.getURL(), name));
 }
 
 /** Reads `chrome`, `overlay`, `palette`, `setup`, `tab`, `tab:<id>`, `page` or `page:<id>`. */
