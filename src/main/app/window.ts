@@ -430,6 +430,7 @@ export function createWindow(saved: SessionState | null): void {
       isOn: () => isPalette(currentConfig().settings.layout),
       takesUrlFocus: () => urlFocusOpensPalette(currentConfig().settings.layout),
       summon: (text) => mainStore().dispatch(PaletteMsg.cases.PaletteSummoned.make({ text })),
+      close: () => mainStore().dispatch(PaletteMsg.cases.PaletteReplaced.make({})),
     },
     {
       choose: (part, name) => {

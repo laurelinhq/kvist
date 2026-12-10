@@ -118,6 +118,7 @@ function createStubs(
     isOn: () => routes.commands,
     takesUrlFocus: () => routes.url,
     summon: vi.fn<(text: string) => void>(),
+    close: vi.fn<() => void>(),
   };
 
   const recipes = { choose: vi.fn<(part: ThemePart, name: string | undefined) => void>() };
@@ -903,6 +904,7 @@ test("with the omnibox floating, o and : summon the palette and leave the chrome
   commands.execute("cmdline.open");
 
   expect(palette.summon.mock.calls).toEqual([["https://active.example"], [":"]]);
+  expect(palette.close).not.toHaveBeenCalled();
   expect(sent).toEqual([]);
   expect(win.webContents.focus).not.toHaveBeenCalled();
 });
@@ -920,6 +922,17 @@ test("with a tab-strip field and no tabs, o summons the palette and : stays in t
 
   expect(palette.summon).toHaveBeenCalledTimes(1);
   expect(win.webContents.focus).toHaveBeenCalledTimes(1);
+});
+
+test("with a tab-strip field and no tabs, : closes the palette before focusing the chrome", () => {
+  const { commands, win, palette } = createStubs(undefined, { commands: false, url: true });
+
+  commands.execute("cmdline.open");
+
+  expect(palette.close).toHaveBeenCalledTimes(1);
+  expect(palette.close.mock.invocationCallOrder[0]).toBeLessThan(
+    win.webContents.focus.mock.invocationCallOrder[0] ?? 0,
+  );
 });
 
 test("every completion crosses the wire, including commands that take no argument", () => {

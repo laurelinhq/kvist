@@ -20,6 +20,8 @@ export const Msg = Schema.TaggedUnion({
   PaletteSummoned: { text: Schema.String },
   /** `handBack` returns the keyboard to the page, as Escape does. Either way, typing ends. */
   PaletteDismissed: { handBack: Schema.Boolean },
+  /** Another chrome input takes the keyboard. Its key already set the mode, so the mode is left alone. */
+  PaletteReplaced: {},
 });
 
 export type Msg = typeof Msg.Type;
@@ -35,5 +37,6 @@ export function update(msg: Msg, model: Model): Next<Model, VimMsg, never> {
 
       return next({ ...model, open: false }, [], [handBack ? toNormal : inputClosed]);
     },
+    PaletteReplaced: () => next(model.open ? { ...model, open: false } : model),
   });
 }

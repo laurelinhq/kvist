@@ -20,6 +20,8 @@ export interface PaletteAccess {
   /** Whether URL focus opens the palette. Also true for a tab-strip field whose strip is turned off. */
   takesUrlFocus(): boolean;
   summon(text: string): void;
+  /** Close an open palette for another chrome input, leaving the mode and the keyboard alone. */
+  close(): void;
 }
 
 /** What `:recipe`, `:colorscheme` and `:appearance` set. */
@@ -378,8 +380,16 @@ export function createActions(
     },
     cmdline: {
       open: () => {
-        if (palette.isOn()) palette.summon(":");
-        else focusChrome();
+        if (palette.isOn()) {
+          palette.summon(":");
+
+          return;
+        }
+
+        // A fallback palette may be open. Its blur would hand the keyboard
+        // back to the page and end command mode.
+        palette.close();
+        focusChrome();
       },
     },
     insert: {
