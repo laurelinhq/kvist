@@ -15,9 +15,13 @@ import type { TabPosition } from "./features/tabs/tabs.program";
 /** The tab verbs the commands use; the collection itself lives in the store. */
 /** The command palette, as the keybinds reach it. */
 export interface PaletteAccess {
-  /** Whether the omnibox floats. Read at call time, so a config save applies at once. */
+  /** Whether the omnibox floats, so `:` opens the palette. Read at call time, so a config save applies at once. */
   isOn(): boolean;
+  /** Whether URL focus opens the palette. Also true for a tab-strip field whose strip is turned off. */
+  takesUrlFocus(): boolean;
   summon(text: string): void;
+  /** Close an open palette for another chrome input, leaving the mode and the keyboard alone. */
+  close(): void;
 }
 
 /** What `:recipe`, `:colorscheme` and `:appearance` set. */
@@ -364,7 +368,7 @@ export function createActions(
       page: () => tabs.active?.focus(),
       chrome: focusChrome,
       omnibox: () => {
-        if (palette.isOn()) {
+        if (palette.takesUrlFocus()) {
           palette.summon(tabs.active?.snapshot().url ?? "");
 
           return;
@@ -376,8 +380,16 @@ export function createActions(
     },
     cmdline: {
       open: () => {
-        if (palette.isOn()) palette.summon(":");
-        else focusChrome();
+        if (palette.isOn()) {
+          palette.summon(":");
+
+          return;
+        }
+
+        // A fallback palette may be open. Its blur would hand the keyboard
+        // back to the page and end command mode.
+        palette.close();
+        focusChrome();
       },
     },
     insert: {

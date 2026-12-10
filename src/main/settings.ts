@@ -12,6 +12,7 @@ import {
   ELEMENT_IDS,
   type ElementId,
   type Layout,
+  type OmniboxPlacement,
   type Placement,
   REGIONS,
   SUPPORT,
@@ -114,6 +115,8 @@ const CssLength = Schema.String.check(
 
 const PLACEMENT_KEYS: ReadonlyArray<string> = ["region", "order", "size", "visible", "autohide"];
 
+const OMNIBOX_KEYS: ReadonlyArray<string> = [...PLACEMENT_KEYS, "address-in-tabs"];
+
 /** `[input] mode`: a preset's name, resolved once the user's presets are known. */
 export function parseKeymapName(value: unknown, fallback: string, problems: Problem[]): string {
   const table = section(value, "input", problems);
@@ -167,15 +170,11 @@ function parseAutohide(
 
 function parsePlacement(
   id: ElementId,
-  value: unknown,
+  table: Table,
   fallback: Placement,
   problems: Problem[],
 ): Placement {
   const field = `layout.${id}`;
-  const table = section(value, field, problems);
-
-  reportUnknownKeys(table, field, PLACEMENT_KEYS, problems);
-
   const region = parseRegion(id, table.region, fallback.region, problems);
 
   const order = read(
@@ -214,6 +213,27 @@ function parsePlacement(
   };
 }
 
+function parseOmnibox(
+  value: unknown,
+  fallback: OmniboxPlacement,
+  problems: Problem[],
+): OmniboxPlacement {
+  const table = section(value, "layout.omnibox", problems);
+
+  reportUnknownKeys(table, "layout.omnibox", OMNIBOX_KEYS, problems);
+
+  const addressInTabs = read(
+    table["address-in-tabs"],
+    "layout.omnibox.address-in-tabs",
+    Schema.Boolean,
+    "not true or false",
+    fallback.addressInTabs,
+    problems,
+  );
+
+  return { ...parsePlacement("omnibox", table, fallback, problems), addressInTabs };
+}
+
 /** `[layout]`, field by field over `base`: a table that sets only `size` keeps the base's region. */
 export function parseLayout(value: unknown, base: Layout, problems: Problem[]): Layout {
   const table = section(value, "layout", problems);
@@ -228,11 +248,18 @@ export function parseLayout(value: unknown, base: Layout, problems: Problem[]): 
     }
   }
 
-  const placement = (id: ElementId): Placement => parsePlacement(id, table[id], base[id], problems);
+  const placement = (id: ElementId): Placement => {
+    const field = `layout.${id}`;
+    const element = section(table[id], field, problems);
+
+    reportUnknownKeys(element, field, PLACEMENT_KEYS, problems);
+
+    return parsePlacement(id, element, base[id], problems);
+  };
 
   return {
     tabs: placement("tabs"),
-    omnibox: placement("omnibox"),
+    omnibox: parseOmnibox(table.omnibox, base.omnibox, problems),
     bookmarks: placement("bookmarks"),
     downloads: placement("downloads"),
     status: placement("status"),

@@ -1,4 +1,4 @@
-/* The vim mode badge. The omnibox shows it, and so does the status line when the omnibox floats. */
+/* The vim mode badge. The omnibox shows it. With the palette, so does the idle status line, or the tab strip beside its site button. */
 @layer kvist.components {
   .kv-mode {
     flex: none;

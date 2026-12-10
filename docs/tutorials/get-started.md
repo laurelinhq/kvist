@@ -47,8 +47,8 @@ The wizard asks six questions, then shows a Ready step:
 2. **Colours.** Pick a colorscheme and light, dark, or system appearance.
 3. **How do you drive it?** Pick `Standard` for the shortcuts every other
    browser uses, or `Vim` for modal keys.
-4. **Where does the URL bar go?** Top, bottom, or a command palette that
-   floats over the page.
+4. **Where does the URL bar go?** Top, bottom, a command palette that
+   floats over the page, or in the tab strip, before the tabs.
 5. **Tabs and spacing.** Pick the edge for tabs, and compact, normal, or
    comfortable density.
 6. **Search engine.** Pick the engine for text typed in the URL bar.

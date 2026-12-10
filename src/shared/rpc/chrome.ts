@@ -58,6 +58,8 @@ export const ChromeIntent = Schema.TaggedUnion({
   /** A typed `:` line; it ends in normal mode. */
   CommandEntered: { line: Schema.String },
   ModeRequested: { mode: Mode },
+  /** The tab strip's address was pressed. Main runs `focus.omnibox` as its key would, mode included. */
+  AddressEditRequested: {},
   TabRequested: { url: Schema.UndefinedOr(Schema.String) },
   TabCloseRequested: { id: TabId },
   TabActivated: { id: TabId },

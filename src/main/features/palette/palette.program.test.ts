@@ -40,3 +40,11 @@ test("dismissing a closed palette does nothing", () => {
   expect(next.model).toBe(init);
   expect(next.msgs).toEqual([]);
 });
+
+test("a replaced palette closes and leaves the mode to the input that took over", () => {
+  const replaced = update(Msg.cases.PaletteReplaced.make({}), summon("kvist://newtab/"));
+
+  expect(replaced.model.open).toBe(false);
+  expect(replaced.msgs).toEqual([]);
+  expect(update(Msg.cases.PaletteReplaced.make({}), init).model).toBe(init);
+});

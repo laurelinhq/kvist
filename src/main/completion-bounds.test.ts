@@ -114,6 +114,29 @@ test("a list that would run off the right edge slides back inside it", () => {
   expect(bounds.x + bounds.width).toBe(1000);
 });
 
+describe("a URL field in the tab strip", () => {
+  test("in a narrow right sidebar, the list is exactly as wide as the field", () => {
+    const field: Rect = { x: 789.5, y: 12.25, width: 198.75, height: 28 };
+    const { bounds, inset } = placeCompletion(field, Number.POSITIVE_INFINITY, "down", content);
+
+    expect(inset.width).toBe(field.width);
+    expect(bounds.x + inset.left).toBeCloseTo(field.x, 10);
+    expect(bounds.x + inset.left + inset.width).toBeCloseTo(field.x + field.width, 10);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(content.width);
+    expect(bounds.width - (inset.left + inset.width)).toBeLessThan(1);
+  });
+
+  test("in a bottom row, the list opens upwards on the field's top edge, as wide as the field", () => {
+    const field: Rect = { x: 10.5, y: 760.5, width: 256.25, height: 28 };
+    const { bounds, inset } = placeCompletion(field, 140.5, "up", content);
+
+    expect(inset.edge).toBe("bottom");
+    expect(inset.width).toBe(field.width);
+    expect(bounds.y + bounds.height - inset.offset).toBeCloseTo(field.y, 10);
+    expect(bounds.x + inset.left).toBeCloseTo(field.x, 10);
+  });
+});
+
 test("an empty list takes no space", () => {
   expect(placeCompletion(omnibox, 0, "down", content).bounds.height).toBe(0);
 });

@@ -214,7 +214,9 @@ rendered by `src/palette/`), with its own preload and `PaletteRpcs`.
   command mode let it type, and its own Escape is its own.
 - **It replaces the status-row command line.** `statusLine()` never returns
   `"command"` while the omnibox floats, or that line would mount and steal
-  focus. An idle row shows the mode and URL instead.
+  focus. An idle row shows the mode and URL instead. With
+  `address-in-tabs` and a tab strip that is always shown, the idle row shows
+  nothing: the strip holds the URL and the mode.
 - The draft stays in the palette's document, as the omnibox's does. Picked
   rows reuse `CompletionMenu` inline: the palette is already above the page,
   so it needs no second overlay.

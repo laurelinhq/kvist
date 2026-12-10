@@ -1,5 +1,11 @@
 import { Schema } from "effect";
-import { isPalette, type Layout, type Placement } from "../../../shared/layout";
+import {
+  isIntegrated,
+  isPalette,
+  type Layout,
+  type Placement,
+  tabStripHoldsAddress,
+} from "../../../shared/layout";
 import { next, type Next } from "../../../shared/tea/program";
 import type { Model as MainModel } from "../main/main.program";
 
@@ -13,11 +19,18 @@ export const PEEK_AFTER_LEAVE = 400;
 export interface Model {
   readonly tabsHovered: boolean;
   readonly tabsPeeking: boolean;
-  /** Main asked for the omnibox while the layout hides it. */
+  /** Main asked for the omnibox. Cleared when the field is left. */
   readonly omniboxSummoned: boolean;
+  /** The omnibox has focus, from a summon or a click. */
+  readonly omniboxFocused: boolean;
 }
 
-export const init: Model = { tabsHovered: false, tabsPeeking: false, omniboxSummoned: false };
+export const init: Model = {
+  tabsHovered: false,
+  tabsPeeking: false,
+  omniboxSummoned: false,
+  omniboxFocused: false,
+};
 
 export const Msg = Schema.TaggedUnion({
   TabStripHovered: {},
@@ -26,6 +39,8 @@ export const Msg = Schema.TaggedUnion({
   TabsShifted: {},
   TabStripPeekEnded: {},
   OmniboxSummoned: {},
+  OmniboxFocused: {},
+  /** Focus left the omnibox, or the omnibox went away while it had focus. */
   OmniboxDismissed: {},
 });
 
@@ -48,20 +63,36 @@ export function update(msg: Msg, model: Model): Next<Model, never, Cmd> {
     TabsShifted: () => peek(model, PEEK_AFTER_SHIFT),
     TabStripPeekEnded: () => next({ ...model, tabsPeeking: false }),
     OmniboxSummoned: () => next({ ...model, omniboxSummoned: true }),
-    OmniboxDismissed: () => next({ ...model, omniboxSummoned: false }),
+    OmniboxFocused: () => next({ ...model, omniboxFocused: true }),
+    OmniboxDismissed: () => next({ ...model, omniboxSummoned: false, omniboxFocused: false }),
   });
 }
 
 /** Tucked is the thin edge an auto-hidden strip leaves to hover over. */
 export type TabStripState = "shown" | "tucked" | "gone";
 
-export function tabStrip(model: Model, placement: Placement): TabStripState {
+/** A URL field in the strip holds it out while summoned or focused, past pointer leave and peeks. */
+const editingIntegrated = (model: Model, layout: Layout): boolean =>
+  isIntegrated(layout) && (model.omniboxSummoned || model.omniboxFocused);
+
+export function tabStrip(model: Model, layout: Layout): TabStripState {
+  const placement = layout.tabs;
+
   if (!placement.visible) return "gone";
 
   if (!placement.autohide) return "shown";
 
-  return model.tabsHovered || model.tabsPeeking ? "shown" : "tucked";
+  return model.tabsHovered || model.tabsPeeking || editingIntegrated(model, layout)
+    ? "shown"
+    : "tucked";
 }
+
+/**
+ * Main asked for the omnibox and it has not taken focus yet. Only then does
+ * a field that mounts focus itself: a hover, a peek or startup must not.
+ */
+export const omniboxSummonPending = (model: Model): boolean =>
+  model.omniboxSummoned && !model.omniboxFocused;
 
 export const omniboxShown = (model: Model, placement: Placement): boolean =>
   placement.visible || model.omniboxSummoned;
@@ -75,7 +106,7 @@ export type StatusLine = "command" | "prompt" | "message" | "location";
 /**
  * The command line, a prompt or a message, in that order. A hidden row
  * still shows errors, or a failed command would say nothing. The palette
- * replaces the command line, and an idle row shows the URL.
+ * replaces the command line. An idle row shows the URL the tab strip lacks.
  */
 export function statusLine(main: MainModel, layout: Layout): StatusLine | null {
   const palette = isPalette(layout);
@@ -87,5 +118,10 @@ export function statusLine(main: MainModel, layout: Layout): StatusLine | null {
 
   if (main.message !== null && (visible || main.message.level === "error")) return "message";
 
-  return palette && visible ? "location" : null;
+  return palette && visible && !tabStripHoldsAddress(layout) ? "location" : null;
 }
+
+export const tabStripShowsMode = (layout: Layout, model: Model): boolean =>
+  isIntegrated(layout)
+    ? omniboxShown(model, layout.omnibox)
+    : layout.status.visible && tabStripHoldsAddress(layout);

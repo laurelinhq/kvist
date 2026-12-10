@@ -16,6 +16,15 @@
     box-shadow: var(--kv-omnibox-shadow);
   }
 
+  /* A field among the tabs draws no frame of its own: the strip is the panel. */
+  .kv-omnibox.is-integrated {
+    min-width: 0;
+  }
+
+  .kv-omnibox.is-integrated > .kv-omnibox__field {
+    align-self: stretch;
+  }
+
   .kv-omnibox__field {
     display: var(--kv-omnibox-field-display);
     flex: 1;

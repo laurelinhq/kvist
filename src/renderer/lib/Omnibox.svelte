@@ -20,7 +20,11 @@
   import { createAnchor } from "./anchor.svelte";
   import { createCompletion, handleCompletionKey, type Candidate } from "../../shared/completion/completion.svelte";
 
-  let { region }: { region: Region } = $props();
+  /**
+   * `integrated` is the compact field inside the tab strip: just the field,
+   * the star and the zoom. `region` is then the strip's edge.
+   */
+  let { region, integrated = false }: { region: Region; integrated?: boolean } = $props();
   let input = $state<HTMLInputElement>();
   let draft = $state("");
   let focused = $state(false);
@@ -147,13 +151,20 @@
     focused = false;
   }
 
-  // Focus moving between the bar's own controls is not leaving it.
-  function onfocusout(event: FocusEvent & { currentTarget: HTMLFormElement }): void {
-    const to = event.relatedTarget;
+  // Whether focus is inside the form. Plain, not state: only the exit paths read it.
+  let holdsFocus = false;
 
-    if (to instanceof Node && event.currentTarget.contains(to)) return;
-    // Every exit, even the window's: a click on the page would otherwise
-    // leave a summoned bar up with nothing to dismiss it.
+  // Focus on any of the bar's controls holds a tucked tab strip out.
+  function onfocusin(): void {
+    if (holdsFocus) return;
+    holdsFocus = true;
+    layout.omniboxFocused();
+  }
+
+  // Every exit, even the window's: a click on the page would otherwise
+  // leave a summoned bar up with nothing to dismiss it.
+  function leave(to: EventTarget | null): void {
+    holdsFocus = false;
     layout.omniboxDismissed();
 
     // The window going to the background also blurs the input, and so does
@@ -164,27 +175,90 @@
     if (document.hasFocus() && !typing) vim.toNormal();
   }
 
+  // Focus moving between the bar's own controls is not leaving it.
+  function onfocusout(event: FocusEvent & { currentTarget: HTMLFormElement }): void {
+    const to = event.relatedTarget;
+
+    if (to instanceof Node && event.currentTarget.contains(to)) return;
+    leave(to);
+  }
+
+  // A form removed while it has focus may never see a focusout. Leaving here
+  // keeps a strip from staying held open by a field that is gone.
+  const leaveOnRemoval: Attachment<HTMLFormElement> = () => () => {
+    if (holdsFocus) leave(null);
+  };
+
   // A button click blurs the input first, which would dismiss a summoned bar
   // before the click lands. macOS never focuses the button, so keep the input's.
   function keepSummoned(event: MouseEvent): void {
     if (layout.omniboxHidden) event.preventDefault();
   }
 
-  // Main asks for focus with a Cmd, which runs before a hidden omnibox has
-  // rendered. So a summoned one focuses itself as it appears.
+  // Main asks for focus with a Cmd, which runs before a hidden omnibox or a
+  // tucked strip has rendered. So a summoned field focuses itself as it appears.
   const focusable: Attachment<HTMLInputElement> = (node) => {
-    if (untrack(() => layout.omniboxHidden)) node.focus();
+    if (untrack(() => layout.omniboxSummonPending)) node.focus();
 
     return registerElement("omnibox", node);
   };
 </script>
 
-{#if layout.omniboxShown}
+{#snippet field()}
+  <div class="kv-omnibox__field">
+    <span class="kv-omnibox__prompt"><Icon role="search" glyph=":" /></span>
+    <input
+      class="kv-omnibox__input"
+      bind:this={input}
+      {@attach focusable}
+      bind:value={draft}
+      spellcheck="false"
+      autocomplete="off"
+      placeholder="enter url or search"
+      {onfocus}
+      {onblur}
+      {onkeydown}
+    />
+    <button
+      class="kv-omnibox__bookmark"
+      class:is-bookmarked={browser.active?.bookmarked}
+      type="button"
+      onmousedown={keepSummoned}
+      title={keys.title(browser.active?.bookmarked ? "Remove bookmark" : "Bookmark this page", "bookmark.toggle")}
+      aria-label="Bookmark this page"
+      aria-pressed={browser.active?.bookmarked ?? false}
+      onclick={() => browse.runCommand("bookmark.toggle")}
+      >{#if browser.active?.bookmarked}<Icon role="bookmarked" glyph="*" />{:else}<Icon
+          role="bookmark"
+          glyph="*"
+        />{/if}</button
+    >
+    <span class="kv-omnibox__zoom" class:is-default={zoom === 100} title={keys.title("zoom", "zoom.in", "zoom.out", "zoom.reset")}>{zoom}%</span>
+  </div>
+{/snippet}
+
+{#if layout.omniboxShown && integrated}
+  <!-- Inside the tab slot, which carries the strip's size. "initial" drops
+       that inherited value, so the width token applies when no size is set. -->
+  <form
+    class={["kv-omnibox", "is-integrated", "is-horizontal"]}
+    style:--kv-layout-size={layout.size("omnibox") ?? "initial"}
+    onsubmit={submit}
+    {onfocusin}
+    {onfocusout}
+    {@attach leaveOnRemoval}
+    use:anchor.element
+  >
+    {@render field()}
+  </form>
+{:else if layout.omniboxShown}
   <form
     class={["kv-panel", "kv-omnibox", `is-${elementDirection(region)}`]}
     data-label="url"
     onsubmit={submit}
+    {onfocusin}
     {onfocusout}
+    {@attach leaveOnRemoval}
     use:anchor.element
   >
     {#if vim.enabled}
@@ -214,36 +288,7 @@
       onclick={() => browse.reload()}><Icon role="reload" glyph="r" /></button
     >
 
-    <div class="kv-omnibox__field">
-      <span class="kv-omnibox__prompt"><Icon role="search" glyph=":" /></span>
-      <input
-        class="kv-omnibox__input"
-        bind:this={input}
-        {@attach focusable}
-        bind:value={draft}
-        spellcheck="false"
-        autocomplete="off"
-        placeholder="enter url or search"
-        {onfocus}
-        {onblur}
-        {onkeydown}
-      />
-      <button
-        class="kv-omnibox__bookmark"
-        class:is-bookmarked={browser.active?.bookmarked}
-        type="button"
-        onmousedown={keepSummoned}
-        title={keys.title(browser.active?.bookmarked ? "Remove bookmark" : "Bookmark this page", "bookmark.toggle")}
-        aria-label="Bookmark this page"
-        aria-pressed={browser.active?.bookmarked ?? false}
-        onclick={() => browse.runCommand("bookmark.toggle")}
-        >{#if browser.active?.bookmarked}<Icon role="bookmarked" glyph="*" />{:else}<Icon
-            role="bookmark"
-            glyph="*"
-          />{/if}</button
-      >
-      <span class="kv-omnibox__zoom" class:is-default={zoom === 100} title={keys.title("zoom", "zoom.in", "zoom.out", "zoom.reset")}>{zoom}%</span>
-    </div>
+    {@render field()}
 
     <div class="kv-omnibox__actions">
       <button

@@ -106,6 +106,23 @@
     gap: calc(var(--kv-gap) / 2);
   }
 
+  .kv-settings__options {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: calc(var(--kv-gap) / 2) var(--kv-gap);
+    margin-top: var(--kv-space);
+    padding: calc(var(--kv-space) / 2) var(--kv-gap);
+  }
+
+  .kv-settings__options input {
+    margin: 0;
+  }
+
+  .kv-settings__options .kv-settings__hint {
+    grid-column: 2;
+  }
+
   .kv-settings__token {
     grid-template-columns: minmax(20ch, 1fr) minmax(24ch, 2fr) minmax(18ch, 1fr);
     align-items: center;

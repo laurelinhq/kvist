@@ -394,6 +394,9 @@ export function createCommands(actions: Actions): Commands {
   };
 }
 
+/** The mode a key bound to `name` enters as it fires. A button that stands in for the key enters it too. */
+export const keyMode = (name: CommandName): Mode | undefined => specs.get(name)?.enter;
+
 /** The mode a typed `:` line leaves behind once it has run. */
 export function modeAfter(line: string): Mode {
   const [word = ""] = line.trim().split(/\s+/);

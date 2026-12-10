@@ -1,5 +1,5 @@
 import type { Rect } from "../../shared/schema/browser";
-import { afterLayoutChange } from "./stores.svelte";
+import { afterLayoutChange, afterModeChange } from "./stores.svelte";
 
 /**
  * Report the element's border box so the dropdown meets its outer edge.
@@ -41,12 +41,18 @@ export function createAnchor(preferred?: string) {
 
       if (region !== null) observer.observe(region);
       window.addEventListener("resize", report);
+      // A control before a field in the tab strip can move it without
+      // resizing anything. The list opens only while the field has focus.
+      // Focus changes the mode, and the mode badge lands after the focus.
+      node.addEventListener("focusin", report);
       afterLayoutChange(report);
+      afterModeChange(report);
 
       return {
         destroy() {
           observer.disconnect();
           window.removeEventListener("resize", report);
+          node.removeEventListener("focusin", report);
         },
       };
     },
