@@ -1,6 +1,15 @@
 import { Schema } from "effect";
 
-export const REGIONS = ["top", "bottom", "left", "right", "floating", "overlay"] as const;
+/** `integrated` puts the omnibox inside the tab strip; it is never a region of the shell. */
+export const REGIONS = [
+  "top",
+  "bottom",
+  "left",
+  "right",
+  "floating",
+  "integrated",
+  "overlay",
+] as const;
 
 export const Region = Schema.Literals(REGIONS);
 
@@ -33,9 +42,17 @@ export const Placement = Schema.Struct({
 
 export type Placement = typeof Placement.Type;
 
+export const OmniboxPlacement = Schema.Struct({
+  ...Placement.fields,
+  /** `address-in-tabs`: a floating omnibox's tab strip shows the active site. Ignored elsewhere. */
+  addressInTabs: Schema.Boolean,
+});
+
+export type OmniboxPlacement = typeof OmniboxPlacement.Type;
+
 export const Layout = Schema.Struct({
   tabs: Placement,
-  omnibox: Placement,
+  omnibox: OmniboxPlacement,
   bookmarks: Placement,
   downloads: Placement,
   status: Placement,

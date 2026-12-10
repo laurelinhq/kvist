@@ -3,6 +3,7 @@ const ui = {
   state: document.getElementById("save-state"),
   setup: document.getElementById("setup-fields"),
   layout: document.getElementById("layout-fields"),
+  layoutOptions: document.getElementById("layout-options"),
   tokens: document.getElementById("token-fields"),
   keys: document.getElementById("key-fields"),
   filter: document.getElementById("token-filter"),
@@ -297,6 +298,18 @@ function renderLayout() {
 
   table.append(body);
   ui.layout.replaceChildren(table);
+
+  const omnibox = draft.layout.omnibox;
+  const address = checkbox(omnibox.addressInTabs, (value) => (omnibox.addressInTabs = value));
+  address.addEventListener("change", queuePreview);
+
+  const label = by("label", "", "Show address in tab strip");
+  const hint = by("span", "kv-settings__hint", "Applies when the URL bar is set to floating.");
+  address.id = "address-in-tabs";
+  label.htmlFor = address.id;
+  hint.id = "address-in-tabs-hint";
+  address.setAttribute("aria-describedby", hint.id);
+  ui.layoutOptions.replaceChildren(address, label, hint);
 }
 
 function tokenEffective(name) {

@@ -2,12 +2,17 @@ import { expect, test } from "vite-plus/test";
 import { colorschemeChoices, colorschemeLabel, urlBarChoices } from "./labels";
 
 test("every supported URL-bar region is offered, with a plain label when none is written", () => {
-  expect(urlBarChoices(["top", "floating", "left"])).toEqual([
+  expect(urlBarChoices(["top", "floating", "integrated", "left"])).toEqual([
     { value: "top", label: "Top", hint: "A bar above the page, always there." },
     {
       value: "floating",
       label: "Command palette",
       hint: "Hidden until summoned, then a floating box over the page.",
+    },
+    {
+      value: "integrated",
+      label: "In tab strip",
+      hint: "A field before the tabs, sharing their row or column.",
     },
     { value: "left", label: "Left", hint: "" },
   ]);

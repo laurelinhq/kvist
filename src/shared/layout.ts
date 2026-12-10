@@ -2,7 +2,7 @@ import type { Rect } from "./schema/browser";
 import type { CompletionGrow } from "./schema/completion";
 import { ELEMENT_IDS, type ElementId, type Layout, type Region } from "./schema/layout";
 
-export type { ElementId, Layout, Placement, Region } from "./schema/layout";
+export type { ElementId, Layout, OmniboxPlacement, Placement, Region } from "./schema/layout";
 
 export { ELEMENT_IDS, REGIONS } from "./schema/layout";
 
@@ -18,7 +18,7 @@ const placed = (id: ElementId, region: Region) => ({
 
 export const DEFAULT_LAYOUT: Layout = {
   tabs: placed("tabs", "top"),
-  omnibox: placed("omnibox", "top"),
+  omnibox: { ...placed("omnibox", "top"), addressInTabs: false },
   bookmarks: placed("bookmarks", "bottom"),
   downloads: placed("downloads", "bottom"),
   status: placed("status", "bottom"),
@@ -39,7 +39,7 @@ const EVERY_EDGE: ReadonlyArray<Region> = ["top", "bottom", "left", "right"];
  */
 export const SUPPORT: Readonly<Record<ElementId, Support>> = {
   tabs: { regions: EVERY_EDGE, autohide: true },
-  omnibox: { regions: ["top", "bottom", "floating"], autohide: false },
+  omnibox: { regions: ["top", "bottom", "floating", "integrated"], autohide: false },
   bookmarks: { regions: EVERY_EDGE, autohide: false },
   downloads: { regions: EVERY_EDGE, autohide: false },
   status: { regions: EVERY_EDGE, autohide: false },
@@ -65,12 +65,39 @@ export function arrange(layout: Layout): Readonly<Record<Region, ReadonlyArray<E
     left: inRegion("left"),
     right: inRegion("right"),
     floating: inRegion("floating"),
+    integrated: inRegion("integrated"),
     overlay: inRegion("overlay"),
   };
 }
 
 /** A floating omnibox is the command palette: hidden until summoned, then drawn over the page. */
 export const isPalette = (layout: Layout): boolean => layout.omnibox.region === "floating";
+
+/** An integrated omnibox is a field inside the tab strip, before the tabs. */
+export const isIntegrated = (layout: Layout): boolean => layout.omnibox.region === "integrated";
+
+/**
+ * URL focus opens the palette when the omnibox floats, or when its tab strip
+ * is turned off and the field has nowhere to show. `:` follows `isPalette`.
+ */
+export const urlFocusOpensPalette = (layout: Layout): boolean =>
+  isPalette(layout) || (isIntegrated(layout) && !layout.tabs.visible);
+
+/** The tab strip shows the active site, as a button that opens the palette. */
+export const showsTabStripAddress = (layout: Layout): boolean =>
+  isPalette(layout) && layout.omnibox.addressInTabs;
+
+/**
+ * The tab strip keeps the address on screen, so an idle status row need not
+ * repeat it. An auto-hidden strip is mostly tucked, so the row keeps it
+ * rather than resizing the page on every peek.
+ */
+export const tabStripHoldsAddress = (layout: Layout): boolean =>
+  showsTabStripAddress(layout) && layout.tabs.visible && !layout.tabs.autohide;
+
+/** `[layout.omnibox] size` widens only the floating palette. A fallback palette is not a narrow field. */
+export const paletteSize = (layout: Layout): string | undefined =>
+  isPalette(layout) ? layout.omnibox.size : undefined;
 
 export type ElementDirection = "horizontal" | "vertical";
 

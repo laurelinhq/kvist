@@ -314,10 +314,13 @@ describe("layout", () => {
     expect(problems).toEqual([
       {
         field: "layout.omnibox.region",
-        reason: '"left" is not supported for omnibox yet; use "top", "bottom", "floating"',
+        reason:
+          '"left" is not supported for omnibox yet; use "top", "bottom", "floating", "integrated"',
       },
     ]);
     expect(problemsOf("[layout.tabs]\nregion = 'floating'")).toEqual(["layout.tabs.region"]);
+    expect(problemsOf("[layout.tabs]\nregion = 'integrated'")).toEqual(["layout.tabs.region"]);
+    expect(problemsOf("[layout.status]\nregion = 'integrated'")).toEqual(["layout.status.region"]);
     expect(problemsOf("[layout.completion]\nregion = 'top'")).toEqual(["layout.completion.region"]);
     expect(problemsOf("[layout.downloads]\nregion = 'floating'")).toEqual([
       "layout.downloads.region",
@@ -336,6 +339,43 @@ describe("layout", () => {
 
     expect(settings.layout.omnibox.region).toBe("floating");
     expect(problems).toEqual([]);
+  });
+
+  test("the omnibox can join the tab strip, and the strip keeps its region", () => {
+    const { settings, problems } = parseSettings("[layout.omnibox]\nregion = 'integrated'");
+
+    expect(settings.layout.omnibox.region).toBe("integrated");
+    expect(settings.layout.tabs).toEqual(DEFAULT_LAYOUT.tabs);
+    expect(problems).toEqual([]);
+  });
+
+  test("the floating omnibox can show its address in the tab strip, and is off by default", () => {
+    expect(DEFAULT_LAYOUT.omnibox.addressInTabs).toBe(false);
+
+    const { settings, problems } = parseSettings(
+      "[layout.omnibox]\nregion = 'floating'\naddress-in-tabs = true",
+    );
+
+    expect(settings.layout.omnibox).toEqual({
+      ...DEFAULT_LAYOUT.omnibox,
+      region: "floating",
+      addressInTabs: true,
+    });
+    expect(settings.layout.tabs).toEqual(DEFAULT_LAYOUT.tabs);
+    expect(problems).toEqual([]);
+  });
+
+  test("address-in-tabs takes true or false, and only on the omnibox", () => {
+    expect(problemsOf("[layout.omnibox]\naddress-in-tabs = 'yes'")).toEqual([
+      "layout.omnibox.address-in-tabs",
+    ]);
+    expect(
+      settingsOf("[layout.omnibox]\naddress-in-tabs = 'yes'").layout.omnibox.addressInTabs,
+    ).toBe(false);
+    expect(problemsOf("[layout.tabs]\naddress-in-tabs = true")).toEqual([
+      "layout.tabs.address-in-tabs",
+    ]);
+    expect(problemsOf("[layout.omnibox]\nregion = 'top'\naddress-in-tabs = true")).toEqual([]);
   });
 
   test("the panels and lines go to any edge", () => {

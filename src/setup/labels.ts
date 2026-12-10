@@ -40,6 +40,11 @@ const URL_BAR: Partial<Record<Region, Choice<Region>>> = {
     label: "Command palette",
     hint: "Hidden until summoned, then a floating box over the page.",
   },
+  integrated: {
+    value: "integrated",
+    label: "In tab strip",
+    hint: "A field before the tabs, sharing their row or column.",
+  },
 };
 
 const capitalized = (region: Region): string => region[0]!.toUpperCase() + region.slice(1);

@@ -130,7 +130,7 @@ function settingsLayout(layout: Layout): SettingsDraft["layout"] {
 
   return {
     tabs: placement("tabs"),
-    omnibox: placement("omnibox"),
+    omnibox: { ...placement("omnibox"), addressInTabs: layout.omnibox.addressInTabs },
     bookmarks: placement("bookmarks"),
     downloads: placement("downloads"),
     status: placement("status"),
@@ -168,6 +168,11 @@ function settingsEdits(base: UserConfig, draft: SettingsDraft): TomlEdit[] {
     if (before.autohide !== after.autohide)
       edits.push({ table, key: "autohide", value: after.autohide });
   }
+
+  const addressInTabs = draft.layout.omnibox.addressInTabs;
+
+  if (base.settings.layout.omnibox.addressInTabs !== addressInTabs)
+    edits.push({ table: "layout.omnibox", key: "address-in-tabs", value: addressInTabs });
 
   return edits;
 }

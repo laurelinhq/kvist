@@ -30,9 +30,14 @@ export const SettingsPlacement = Schema.Struct({
   autohide: Schema.Boolean,
 });
 
+export const SettingsOmniboxPlacement = Schema.Struct({
+  ...SettingsPlacement.fields,
+  addressInTabs: Schema.Boolean,
+});
+
 export const SettingsLayout = Schema.Struct({
   tabs: SettingsPlacement,
-  omnibox: SettingsPlacement,
+  omnibox: SettingsOmniboxPlacement,
   bookmarks: SettingsPlacement,
   downloads: SettingsPlacement,
   status: SettingsPlacement,

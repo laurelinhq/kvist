@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { DEFAULT_CONFIG, DEFAULT_SETTINGS } from "../shared/config";
+import type { Placement } from "../shared/layout";
 import {
   FRAME_ORIGIN_HEADER,
   isFromSettingsPage,
@@ -88,6 +89,60 @@ test("settings render layout and token changes without losing unrelated config",
 
   expect(resized.toml).toContain("# mine\nadblock = false");
   expect(resized.toml).toContain('size = "40ch"');
+});
+
+test("settings write address-in-tabs to the omnibox table only when it changes", () => {
+  const recipe = {
+    id: "tui",
+    name: "TUI",
+    description: "",
+    colorscheme: undefined,
+    appearance: undefined,
+    inputMode: "vim" as const,
+    omnibox: "top" as const,
+    tabs: "top" as const,
+  };
+
+  const floating = { ...DEFAULT_SETTINGS.layout.omnibox, region: "floating" as const };
+
+  const base = {
+    ...DEFAULT_CONFIG,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      layout: { ...DEFAULT_SETTINGS.layout, omnibox: floating },
+    },
+  };
+
+  const placement = (p: Placement) => ({ ...p, size: null });
+
+  const draft = (addressInTabs: boolean) => ({
+    setup: {
+      recipe: "tui",
+      colorscheme: undefined,
+      appearance: undefined,
+      inputMode: "vim" as const,
+      omnibox: "floating" as const,
+      tabs: "top" as const,
+      density: "normal" as const,
+      searchUrl: DEFAULT_SETTINGS.searchUrl,
+    },
+    layout: {
+      tabs: placement(DEFAULT_SETTINGS.layout.tabs),
+      omnibox: { ...floating, size: null, addressInTabs },
+      bookmarks: placement(DEFAULT_SETTINGS.layout.bookmarks),
+      downloads: placement(DEFAULT_SETTINGS.layout.downloads),
+      status: placement(DEFAULT_SETTINGS.layout.status),
+      find: placement(DEFAULT_SETTINGS.layout.find),
+      completion: placement(DEFAULT_SETTINGS.layout.completion),
+    },
+    tokenOverrides: [],
+  });
+
+  const source = { toml: "# mine\n[layout.omnibox]\nregion = 'floating'\n", css: "" };
+  const on = renderSettingsFiles(source, base, draft(true), recipe);
+
+  expect(on.toml).toBe("# mine\n[layout.omnibox]\nregion = 'floating'\naddress-in-tabs = true\n");
+  expect(renderSettingsFiles(source, base, draft(false), recipe).toml).toBe(source.toml);
 });
 
 test("only requests main stamped as the settings page are accepted", () => {
