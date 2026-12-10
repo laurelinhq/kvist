@@ -58,6 +58,11 @@ test("siteLabel names local pages and files without their path", () => {
   expect(siteLabel("file:///")).toBe("file://");
 });
 
+test("siteLabel keeps direction controls encoded without hiding right-to-left text", () => {
+  expect(siteLabel("file:///home/me/My%20Notes%E2%80%AE.html")).toBe("My Notes%E2%80%AE.html");
+  expect(siteLabel("file:///home/me/%D7%A9%D7%9C%D7%95%D7%9D.txt")).toBe("שלום.txt");
+});
+
 test("siteLabel is empty for no URL and keeps what it cannot shorten", () => {
   expect(siteLabel("")).toBe("");
   expect(siteLabel("   ")).toBe("");

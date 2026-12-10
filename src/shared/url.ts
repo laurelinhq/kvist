@@ -83,7 +83,7 @@ export function siteLabel(url: string): string {
   if (parsed.protocol === "file:") {
     const name = parsed.pathname.split("/").findLast((part) => part !== "") ?? "";
 
-    return name === "" ? "file://" : safeDecode(name);
+    return name === "" ? "file://" : fileLabel(name);
   }
 
   if (parsed.host !== "") return `${parsed.protocol}//${parsed.host}`;
@@ -91,9 +91,9 @@ export function siteLabel(url: string): string {
   return parsed.protocol === "about:" ? trimmed : parsed.protocol;
 }
 
-function safeDecode(part: string): string {
+function fileLabel(part: string): string {
   try {
-    return decodeURIComponent(part);
+    return decodeURIComponent(part).replace(/\p{Bidi_Control}/gu, encodeURIComponent);
   } catch {
     return part;
   }
