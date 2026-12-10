@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
-import { DEFAULT_LAYOUT, type Layout, type Placement } from "../../../shared/layout";
+import {
+  DEFAULT_LAYOUT,
+  type Layout,
+  type OmniboxPlacement,
+  type Placement,
+} from "../../../shared/layout";
 import { init as mainInit, type Model as MainModel } from "../main/main.program";
 import {
   Cmd,
@@ -8,10 +13,12 @@ import {
   type Model,
   Msg,
   omniboxShown,
+  omniboxSummonPending,
   PEEK_AFTER_LEAVE,
   PEEK_AFTER_SHIFT,
   statusLine,
   tabStrip,
+  tabStripShowsMode,
   update,
 } from "./layout.program";
 
@@ -32,36 +39,46 @@ function run(msgs: ReadonlyArray<Msg>, model: Model = init) {
 
 const hidden = (placement: Placement): Placement => ({ ...placement, visible: false });
 const autohiding: Placement = { ...DEFAULT_LAYOUT.tabs, autohide: true };
+const withTabs = (tabs: Placement): Layout => ({ ...DEFAULT_LAYOUT, tabs });
+
+const integrated = (tabs: Placement, omnibox: Partial<Placement> = {}): Layout => ({
+  ...DEFAULT_LAYOUT,
+  tabs,
+  omnibox: { ...DEFAULT_LAYOUT.omnibox, region: "integrated", ...omnibox },
+});
+
 const main = (changes: Partial<MainModel>): MainModel => ({ ...mainInit, ...changes });
 
 describe("the tab strip", () => {
   test("shows unless the layout hides it, and is gone when hidden", () => {
-    expect(tabStrip(init, DEFAULT_LAYOUT.tabs)).toBe("shown");
-    expect(tabStrip(init, hidden(DEFAULT_LAYOUT.tabs))).toBe("gone");
-    expect(tabStrip(init, hidden(autohiding))).toBe("gone");
+    expect(tabStrip(init, DEFAULT_LAYOUT)).toBe("shown");
+    expect(tabStrip(init, withTabs(hidden(DEFAULT_LAYOUT.tabs)))).toBe("gone");
+    expect(tabStrip(init, withTabs(hidden(autohiding)))).toBe("gone");
   });
 
   test("auto-hidden, it is tucked until hovered, and leaving starts a short peek", () => {
-    expect(tabStrip(init, autohiding)).toBe("tucked");
+    const layout = withTabs(autohiding);
+
+    expect(tabStrip(init, layout)).toBe("tucked");
 
     const hovered = run([M.TabStripHovered.make({})]).model;
 
-    expect(tabStrip(hovered, autohiding)).toBe("shown");
+    expect(tabStrip(hovered, layout)).toBe("shown");
 
     const left = run([M.TabStripLeft.make({})], hovered);
 
-    expect(tabStrip(left.model, autohiding)).toBe("shown");
+    expect(tabStrip(left.model, layout)).toBe("shown");
     expect(left.cmds).toEqual([Cmd.cases.PeekTabStrip.make({ millis: PEEK_AFTER_LEAVE })]);
 
     const ended = run([M.TabStripPeekEnded.make({})], left.model).model;
 
-    expect(tabStrip(ended, autohiding)).toBe("tucked");
+    expect(tabStrip(ended, layout)).toBe("tucked");
   });
 
   test("a tab change peeks, and the peek ends on its own", () => {
     const shifted = run([M.TabsShifted.make({})]);
 
-    expect(tabStrip(shifted.model, autohiding)).toBe("shown");
+    expect(tabStrip(shifted.model, withTabs(autohiding))).toBe("shown");
     expect(shifted.cmds).toEqual([Cmd.cases.PeekTabStrip.make({ millis: PEEK_AFTER_SHIFT })]);
   });
 
@@ -72,7 +89,91 @@ describe("the tab strip", () => {
       M.TabStripPeekEnded.make({}),
     ]);
 
-    expect(tabStrip(model, autohiding)).toBe("shown");
+    expect(tabStrip(model, withTabs(autohiding))).toBe("shown");
+  });
+});
+
+describe("a URL field in an auto-hidden tab strip", () => {
+  const layout = integrated(autohiding);
+
+  test("a summon from the keyboard holds the strip out past pointer leave and peek expiry", () => {
+    const summoned = run([M.OmniboxSummoned.make({})]).model;
+
+    expect(tabStrip(summoned, layout)).toBe("shown");
+
+    const typing = run(
+      [
+        M.OmniboxFocused.make({}),
+        M.TabStripHovered.make({}),
+        M.TabStripLeft.make({}),
+        M.TabStripPeekEnded.make({}),
+        M.TabsShifted.make({}),
+        M.TabStripPeekEnded.make({}),
+      ],
+      summoned,
+    ).model;
+
+    expect(tabStrip(typing, layout)).toBe("shown");
+  });
+
+  test("a click into the field holds the strip out after the pointer leaves", () => {
+    const { model } = run([
+      M.TabStripHovered.make({}),
+      M.OmniboxFocused.make({}),
+      M.TabStripLeft.make({}),
+      M.TabStripPeekEnded.make({}),
+    ]);
+
+    expect(tabStrip(model, layout)).toBe("shown");
+  });
+
+  test("leaving the field lets the strip tuck again", () => {
+    const { model } = run([
+      M.OmniboxSummoned.make({}),
+      M.OmniboxFocused.make({}),
+      M.OmniboxDismissed.make({}),
+    ]);
+
+    expect(tabStrip(model, layout)).toBe("tucked");
+  });
+
+  test("a hidden strip stays gone, and a field elsewhere holds nothing", () => {
+    const { model } = run([M.OmniboxSummoned.make({}), M.OmniboxFocused.make({})]);
+
+    expect(tabStrip(model, integrated(hidden(autohiding)))).toBe("gone");
+    expect(tabStrip(model, withTabs(autohiding))).toBe("tucked");
+  });
+
+  test("a hidden omnibox in the strip still shows only while summoned", () => {
+    const hiddenField = integrated(autohiding, { visible: false });
+    const summoned = run([M.OmniboxSummoned.make({})]).model;
+
+    expect(omniboxShown(init, hiddenField.omnibox)).toBe(false);
+    expect(omniboxShown(summoned, hiddenField.omnibox)).toBe(true);
+    expect(tabStrip(summoned, hiddenField)).toBe("shown");
+  });
+});
+
+describe("a field that mounts", () => {
+  test("focuses itself only while a summon waits for it", () => {
+    expect(omniboxSummonPending(init)).toBe(false);
+
+    const summoned = run([M.OmniboxSummoned.make({})]).model;
+
+    expect(omniboxSummonPending(summoned)).toBe(true);
+    expect(omniboxSummonPending(run([M.OmniboxFocused.make({})], summoned).model)).toBe(false);
+    expect(omniboxSummonPending(run([M.OmniboxDismissed.make({})], summoned).model)).toBe(false);
+  });
+
+  test("never focuses because a hover, a peek or a tab change mounted it", () => {
+    const { model } = run([
+      M.TabStripHovered.make({}),
+      M.TabsShifted.make({}),
+      M.TabStripLeft.make({}),
+      M.TabStripPeekEnded.make({}),
+    ]);
+
+    expect(omniboxSummonPending(model)).toBe(false);
   });
 });
 
@@ -113,13 +214,14 @@ describe("the status line", () => {
   const info = { text: "hi", level: "info" } as const;
   const error = { text: "no", level: "error" } as const;
 
-  const withStatus = (status: Placement, omnibox: Placement = DEFAULT_LAYOUT.omnibox): Layout => ({
-    ...DEFAULT_LAYOUT,
-    status,
-    omnibox,
-  });
+  const withStatus = (
+    status: Placement,
+    omnibox: OmniboxPlacement = DEFAULT_LAYOUT.omnibox,
+    tabs: Placement = DEFAULT_LAYOUT.tabs,
+  ): Layout => ({ ...DEFAULT_LAYOUT, status, omnibox, tabs });
 
-  const floating: Placement = { ...DEFAULT_LAYOUT.omnibox, region: "floating" };
+  const floating: OmniboxPlacement = { ...DEFAULT_LAYOUT.omnibox, region: "floating" };
+  const addressInTabs: OmniboxPlacement = { ...floating, addressInTabs: true };
 
   test("is the command line, a prompt or a message, in that order", () => {
     const layout = withStatus(DEFAULT_LAYOUT.status);
@@ -154,5 +256,83 @@ describe("the status line", () => {
     expect(statusLine(main({}), layout)).toBe(null);
     expect(statusLine(main({ message: info }), layout)).toBe(null);
     expect(statusLine(main({ message: error }), layout)).toBe("message");
+  });
+
+  test("with the address in a shown tab strip, idle it shows nothing, and the rest still shows", () => {
+    const layout = withStatus(DEFAULT_LAYOUT.status, addressInTabs);
+
+    expect(statusLine(main({}), layout)).toBe(null);
+    expect(statusLine(main({ mode: "command" }), layout)).toBe(null);
+    expect(statusLine(main({ prompt }), layout)).toBe("prompt");
+    expect(statusLine(main({ message: info }), layout)).toBe("message");
+    expect(statusLine(main({ message: error }), layout)).toBe("message");
+  });
+
+  test("with the address asked for but the strip hidden or auto-hidden, idle it shows where you are", () => {
+    const status = DEFAULT_LAYOUT.status;
+
+    expect(
+      statusLine(main({}), withStatus(status, addressInTabs, hidden(DEFAULT_LAYOUT.tabs))),
+    ).toBe("location");
+    expect(statusLine(main({}), withStatus(status, addressInTabs, autohiding))).toBe("location");
+  });
+
+  test("the address option does nothing unless the omnibox floats", () => {
+    const docked = withStatus(DEFAULT_LAYOUT.status, {
+      ...DEFAULT_LAYOUT.omnibox,
+      addressInTabs: true,
+    });
+
+    expect(statusLine(main({}), docked)).toBe(null);
+    expect(statusLine(main({ mode: "command" }), docked)).toBe("command");
+  });
+});
+
+describe("the mode in the tab strip", () => {
+  const floating: OmniboxPlacement = { ...DEFAULT_LAYOUT.omnibox, region: "floating" };
+  const addressInTabs: OmniboxPlacement = { ...floating, addressInTabs: true };
+
+  const layoutWith = (
+    omnibox: OmniboxPlacement,
+    tabs: Placement = DEFAULT_LAYOUT.tabs,
+    status: Placement = DEFAULT_LAYOUT.status,
+  ): Layout => ({ ...DEFAULT_LAYOUT, omnibox, tabs, status });
+
+  test("shows where the strip takes the idle row's location", () => {
+    const layout = layoutWith(addressInTabs);
+
+    expect(statusLine(main({}), layout)).toBe(null);
+    expect(tabStripShowsMode(layout, init)).toBe(true);
+  });
+
+  test("is absent while the idle row still shows the mode", () => {
+    expect(tabStripShowsMode(layoutWith(floating), init)).toBe(false);
+    expect(tabStripShowsMode(layoutWith(addressInTabs, autohiding), init)).toBe(false);
+    expect(tabStripShowsMode(layoutWith(addressInTabs, hidden(DEFAULT_LAYOUT.tabs)), init)).toBe(
+      false,
+    );
+  });
+
+  test("is absent when a hidden row would show no mode either", () => {
+    const layout = layoutWith(addressInTabs, DEFAULT_LAYOUT.tabs, hidden(DEFAULT_LAYOUT.status));
+
+    expect(tabStripShowsMode(layout, init)).toBe(false);
+  });
+
+  test.each(["top", "bottom", "left", "right"] as const)(
+    "shows with an integrated field at %s",
+    (region) => {
+      const layout = integrated({ ...DEFAULT_LAYOUT.tabs, region });
+      expect(tabStripShowsMode(layout, init)).toBe(true);
+      const hiddenField = integrated(layout.tabs, { visible: false });
+      expect(tabStripShowsMode(hiddenField, init)).toBe(false);
+      expect(tabStripShowsMode(hiddenField, run([M.OmniboxSummoned.make({})]).model)).toBe(true);
+    },
+  );
+
+  test("is absent with a standalone URL bar", () => {
+    expect(
+      tabStripShowsMode(layoutWith({ ...DEFAULT_LAYOUT.omnibox, addressInTabs: true }), init),
+    ).toBe(false);
   });
 });

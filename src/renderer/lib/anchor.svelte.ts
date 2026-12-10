@@ -41,12 +41,17 @@ export function createAnchor(preferred?: string) {
 
       if (region !== null) observer.observe(region);
       window.addEventListener("resize", report);
+      // A control can appear before a field in the tab strip and move it
+      // without resizing anything. The list only opens while the field has
+      // focus, so measuring on focus keeps it under the field.
+      node.addEventListener("focusin", report);
       afterLayoutChange(report);
 
       return {
         destroy() {
           observer.disconnect();
           window.removeEventListener("resize", report);
+          node.removeEventListener("focusin", report);
         },
       };
     },

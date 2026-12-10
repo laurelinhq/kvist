@@ -69,6 +69,72 @@
     flex: none;
   }
 
+  /* The URL field keeps its width however many tabs crowd the row; only a
+     narrow window shrinks it. In a column it is as wide as the strip. */
+  .kv-tabstrip.is-horizontal > .kv-omnibox.is-integrated {
+    flex: 0 0 var(--kv-layout-size, var(--kv-omnibox-integrated-width));
+    max-width: 40%;
+  }
+
+  .kv-tabstrip.is-vertical > .kv-omnibox.is-integrated {
+    flex: none;
+    min-height: var(--kv-tabstrip-height);
+  }
+
+  .kv-tabstrip__address {
+    display: flex;
+    align-items: center;
+    gap: var(--kv-gap);
+    min-width: 0;
+    height: var(--kv-tabstrip-height);
+    padding: var(--kv-tabstrip-address-padding);
+    color: var(--kv-tabstrip-address-fg);
+    background: var(--kv-tabstrip-address-bg);
+    border: var(--kv-tabstrip-address-border);
+    border-radius: var(--kv-tabstrip-address-radius);
+    text-align: left;
+    transition: background-color var(--kv-motion-duration);
+  }
+
+  .kv-tabstrip__address:hover {
+    background: var(--kv-tabstrip-address-hover-bg);
+  }
+
+  /* Only as wide as the site name, up to the cap; a crowded row shrinks it. */
+  .kv-tabstrip.is-horizontal > .kv-tabstrip__address {
+    flex: 0 1 auto;
+    max-width: var(--kv-tabstrip-address-width);
+  }
+
+  .kv-tabstrip.is-vertical > .kv-tabstrip__address {
+    flex: none;
+  }
+
+  .kv-tabstrip__heading {
+    display: contents;
+  }
+
+  .kv-tabstrip.is-horizontal .kv-tabstrip__heading > .kv-mode {
+    align-self: center;
+  }
+
+  .kv-tabstrip.is-vertical .kv-tabstrip__heading:has(> .kv-mode) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--kv-tabstrip-gap);
+  }
+
+  .kv-tabstrip__address-site {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kv-tabstrip__address-site.is-empty {
+    color: var(--kv-omnibox-placeholder-fg);
+  }
+
   .kv-tab.is-active {
     color: var(--kv-tab-active-fg);
     background: var(--kv-tab-active-bg);

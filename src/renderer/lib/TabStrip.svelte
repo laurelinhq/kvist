@@ -2,11 +2,16 @@
   import type { Attachment } from "svelte/attachments";
   import "./TabStrip.css";
   import Icon from "../../shared/icons/Icon.svelte";
+  import Omnibox from "./Omnibox.svelte";
   import WindowControls from "./WindowControls.svelte";
-  import { browser, browse, keys, layout, windowControls } from "./stores.svelte";
+  import { browser, browse, keys, layout, vim, windowControls } from "./stores.svelte";
   import { elementDirection, type Region } from "../../shared/layout";
+  import { siteLabel } from "../../shared/url";
 
   let { region }: { region: Region } = $props();
+
+  const activeUrl = $derived(browser.active?.url ?? "");
+  const activeSite = $derived(siteLabel(activeUrl));
 
   // Set by the keyboard reveal, read once by the strip as it renders.
   let focusOnReveal = false;
@@ -56,8 +61,30 @@
     {onfocusout}
     {@attach takeFocus}
   >
-    {#if windowControls.native}
-      <WindowControls />
+    <div class="kv-tabstrip__heading">
+      {#if windowControls.native}
+        <WindowControls />
+      {/if}
+      {#if vim.enabled && layout.tabStripShowsMode}
+        <span class="kv-mode is-{vim.mode}">{vim.mode}</span>
+      {/if}
+    </div>
+    {#if layout.tabStripAddress}
+      <button
+        class="kv-tabstrip__address"
+        type="button"
+        title={activeUrl || keys.title("Enter address", "focus.omnibox")}
+        aria-label={activeUrl ? `Edit address ${activeUrl}` : "Enter address"}
+        onclick={() => browse.editAddress()}
+      >
+        <Icon role="search" glyph=":" />
+        <span class="kv-tabstrip__address-site" class:is-empty={activeSite === ""}
+          >{activeSite || "enter url or search"}</span
+        >
+      </button>
+    {/if}
+    {#if layout.omniboxIntegrated}
+      <Omnibox {region} integrated />
     {/if}
     {#each browser.tabs as tab (tab.id)}
       <div class="kv-tab" class:is-active={tab.id === browser.activeId}>

@@ -16,12 +16,21 @@ import {
   findShown,
   Msg as LayoutMsg,
   omniboxShown,
+  omniboxSummonPending,
   type StatusLine,
   statusLine,
   tabStrip,
+  tabStripShowsMode,
   type TabStripState,
 } from "../features/layout/layout.program";
-import type { ElementId, Layout, Placement, Region } from "../../shared/layout";
+import {
+  type ElementId,
+  isIntegrated,
+  type Layout,
+  type Placement,
+  type Region,
+  showsTabStripAddress,
+} from "../../shared/layout";
 import { keyTitle } from "../../shared/key-title";
 
 /**
@@ -145,13 +154,28 @@ export const layout = {
   elementsIn: (region: Region): ReadonlyArray<ElementId> => regions(app.model.ui)[region],
   size: (id: ElementId): string | undefined => placement(id).size,
   get tabStrip(): TabStripState {
-    return tabStrip(app.model.layout, placement("tabs"));
+    return tabStrip(app.model.layout, app.model.ui.settings.layout);
   },
   get tabsAutohide(): boolean {
     return placement("tabs").autohide;
   },
   get omniboxShown(): boolean {
     return omniboxShown(app.model.layout, placement("omnibox"));
+  },
+  /** The omnibox is a field inside the tab strip, so it shows only while the strip does. */
+  get omniboxIntegrated(): boolean {
+    return isIntegrated(app.model.ui.settings.layout);
+  },
+  /** The tab strip carries a button with the active site, which opens the palette. */
+  get tabStripAddress(): boolean {
+    return showsTabStripAddress(app.model.ui.settings.layout);
+  },
+  get tabStripShowsMode(): boolean {
+    return tabStripShowsMode(app.model.ui.settings.layout, app.model.layout);
+  },
+  /** Main asked for the omnibox, and it has not taken focus yet. */
+  get omniboxSummonPending(): boolean {
+    return omniboxSummonPending(app.model.layout);
   },
   /** The layout hides the omnibox, so it only exists while summoned. */
   get omniboxHidden(): boolean {
@@ -168,6 +192,7 @@ export const layout = {
   },
   tabStripHovered: () => app.dispatch(L.TabStripHovered.make({})),
   tabStripLeft: () => app.dispatch(L.TabStripLeft.make({})),
+  omniboxFocused: () => app.dispatch(L.OmniboxFocused.make({})),
   omniboxDismissed: () => app.dispatch(L.OmniboxDismissed.make({})),
 };
 
@@ -179,6 +204,7 @@ export const browse = {
   reload: () => ask(I.ReloadRequested.make({})),
   toggleDevTools: () => ask(I.DevToolsToggled.make({})),
   runCommand: (line: string) => ask(I.CommandEntered.make({ line })),
+  editAddress: () => ask(I.AddressEditRequested.make({})),
   setMode: (mode: "insert" | "command" | "find") => ask(I.ModeRequested.make({ mode })),
   createTab: () => ask(I.TabRequested.make({ url: undefined })),
   closeTab: (id: TabId) => ask(I.TabCloseRequested.make({ id })),

@@ -135,6 +135,15 @@
     --kv-tabstrip-padding: var(--kv-panel-padding);
     --kv-tabstrip-gap: 0;
     --kv-tabstrip-new-padding: 0 1.5ch;
+    /* The site button before the tabs ([layout.omnibox] address-in-tabs).
+       The width caps it in a row; in a column it is as wide as the strip. */
+    --kv-tabstrip-address-width: 24ch;
+    --kv-tabstrip-address-fg: var(--kv-color-fg-dim);
+    --kv-tabstrip-address-bg: var(--kv-tab-bg);
+    --kv-tabstrip-address-hover-bg: var(--kv-tab-hover-bg);
+    --kv-tabstrip-address-border: var(--kv-tab-border);
+    --kv-tabstrip-address-radius: var(--kv-tab-radius);
+    --kv-tabstrip-address-padding: var(--kv-tab-padding);
 
     --kv-tab-fg: var(--kv-color-fg-faint);
     --kv-tab-padding: 0 1ch;
@@ -285,6 +294,8 @@
     --kv-omnibox-zoom-default-fg: var(--kv-color-fg-faint);
     --kv-omnibox-bookmark-fg: var(--kv-color-fg-faint);
     --kv-omnibox-bookmark-active-fg: var(--kv-color-accent);
+    /* The URL field's width before the tabs in a row ([layout.omnibox] region = "integrated"). */
+    --kv-omnibox-integrated-width: 32ch;
 
     /* "dashboard" is the framed clock, links and scratchpad; "start" is a
        centred clock, search field and link tiles. */

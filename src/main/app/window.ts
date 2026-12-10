@@ -15,7 +15,7 @@ import { bookmarkRows } from "../bookmark-rows";
 import { BookmarksRepo } from "../services/bookmarks-repo";
 import { SessionRepo, type SessionState } from "../services/session-repo";
 import type { TabId, WindowControl } from "../../shared/schema/browser";
-import { completeCommand, createCommands, modeAfter } from "../commands";
+import { type CommandName, completeCommand, createCommands, keyMode, modeAfter } from "../commands";
 import { Msg as DownloadsMsg } from "../features/downloads/downloads.program";
 import { project, projectThrottled } from "./store";
 import { say, warn } from "../features/messages/messages.program";
@@ -67,7 +67,7 @@ import { Msg as PaletteMsg } from "../features/palette/palette.program";
 import { Msg as WindowMsg, trafficLights } from "../features/window/window.program";
 import { acceptOmnibox } from "../../shared/omnibox-action";
 import { resolveUrl } from "../../shared/url";
-import { isPalette } from "../../shared/layout";
+import { isPalette, paletteSize, urlFocusOpensPalette } from "../../shared/layout";
 import { serve } from "../services/surface";
 import { mountSetupView } from "./setup-view";
 import { Msg as SetupMsg } from "../features/setup/setup.program";
@@ -428,6 +428,7 @@ export function createWindow(saved: SessionState | null): void {
     () => currentConfig().settings.searchUrl,
     {
       isOn: () => isPalette(currentConfig().settings.layout),
+      takesUrlFocus: () => urlFocusOpensPalette(currentConfig().settings.layout),
       summon: (text) => mainStore().dispatch(PaletteMsg.cases.PaletteSummoned.make({ text })),
     },
     {
@@ -554,6 +555,14 @@ export function createWindow(saved: SessionState | null): void {
     }
   };
 
+  // Not `runCommand`: a `:` line ends in normal mode, which hands focus back to the page.
+  const pressAsKey = (name: CommandName): void => {
+    const mode = keyMode(name);
+
+    if (mode !== undefined) vim.dispatch(VimMsgs.cases.ModeRequested.make({ mode }));
+    commands.execute(name);
+  };
+
   const dismissPalette = (handBack: boolean): void =>
     mainStore().dispatch(PaletteMsg.cases.PaletteDismissed.make({ handBack }));
 
@@ -594,7 +603,7 @@ export function createWindow(saved: SessionState | null): void {
       (model) => ({
         ...model.palette,
         bounds: layout(model.tabs).bounds,
-        size: model.config.current?.settings.layout.omnibox.size,
+        size: paletteSize((model.config.current ?? DEFAULT_CONFIG).settings.layout),
       }),
       (view) => palette.render(view),
     ),
@@ -866,6 +875,7 @@ export function createWindow(saved: SessionState | null): void {
                 FindStopped: () => tabs.active?.stopFind(),
                 ModeRequested: ({ mode }) =>
                   vim.dispatch(VimMsgs.cases.ModeRequested.make({ mode })),
+                AddressEditRequested: () => pressAsKey("focus.omnibox"),
                 DownloadCancelRequested: ({ id }) =>
                   mainStore().dispatch(DownloadsMsg.cases.DownloadCancelRequested.make({ id })),
                 BookmarkRemoveRequested: ({ id }) =>

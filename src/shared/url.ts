@@ -60,3 +60,42 @@ export function originOf(url: string): string | null {
 
   return parsed.origin;
 }
+
+/**
+ * The short name of the site a URL shows: the host without `www.`, a file's
+ * name, or the scheme and host of a local page. Empty for no URL; a string
+ * that does not parse is returned as it is.
+ */
+export function siteLabel(url: string): string {
+  const trimmed = url.trim();
+
+  if (trimmed === "") return "";
+  let parsed: URL;
+
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return trimmed;
+  }
+
+  if (parsed.protocol === "http:" || parsed.protocol === "https:")
+    return parsed.host.replace(/^www\./, "");
+
+  if (parsed.protocol === "file:") {
+    const name = parsed.pathname.split("/").findLast((part) => part !== "") ?? "";
+
+    return name === "" ? "file://" : safeDecode(name);
+  }
+
+  if (parsed.host !== "") return `${parsed.protocol}//${parsed.host}`;
+
+  return parsed.protocol === "about:" ? trimmed : parsed.protocol;
+}
+
+function safeDecode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}

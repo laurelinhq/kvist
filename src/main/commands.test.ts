@@ -12,6 +12,7 @@ import {
   type DefaultKey,
   defaultKeys,
   describeCommands,
+  keyMode,
   modeAfter,
 } from "./commands";
 import { buildKeymap } from "./features/vim/keymap";
@@ -38,9 +39,15 @@ function createClipboardStub(readText = "https://clipboard.example") {
  * actions actually use are here; the rest of each module is not this test's
  * business.
  */
+/** Which of the omnibox's two callers the palette takes, as the layout decides. */
+interface PaletteRoutes {
+  readonly commands: boolean;
+  readonly url: boolean;
+}
+
 function createStubs(
   getSearchUrl: () => string = () => DEFAULT_SEARCH_URL,
-  paletteOn: boolean = false,
+  routes: PaletteRoutes = { commands: false, url: false },
 ) {
   const active = {
     // SAFETY: cast narrows the literal for the test stub; the object is built right above.
@@ -106,7 +113,13 @@ function createStubs(
   const clipboard = createClipboardStub();
   const opener = { openPath: vi.fn<(path: string) => Promise<string>>(() => Promise.resolve("")) };
   const userStyles = { filesFor: vi.fn<(url: string) => string[]>(() => []) };
-  const palette = { isOn: () => paletteOn, summon: vi.fn<(text: string) => void>() };
+
+  const palette = {
+    isOn: () => routes.commands,
+    takesUrlFocus: () => routes.url,
+    summon: vi.fn<(text: string) => void>(),
+  };
+
   const recipes = { choose: vi.fn<(part: ThemePart, name: string | undefined) => void>() };
   const setup = { open: vi.fn<() => void>() };
   const settings = { open: vi.fn<() => void>() };
@@ -782,6 +795,12 @@ test("a typed line ends in normal mode unless its command opens something to typ
   expect(modeAfter("")).toBe("normal");
 });
 
+test("a button standing in for o enters insert mode, though a typed line could not", () => {
+  expect(keyMode("focus.omnibox")).toBe("insert");
+  expect(modeAfter("focus.omnibox")).toBe("normal");
+  expect(keyMode("bookmark.toggle")).toBe(undefined);
+});
+
 test(":recipe hands its trimmed name to the config loop, and nothing when there is none", () => {
   const { commands, recipes } = createStubs();
 
@@ -878,7 +897,7 @@ test("with the omnibox at the top, o focuses the bar and : the status row", () =
 });
 
 test("with the omnibox floating, o and : summon the palette and leave the chrome alone", () => {
-  const { commands, sent, win, palette } = createStubs(undefined, true);
+  const { commands, sent, win, palette } = createStubs(undefined, { commands: true, url: true });
 
   commands.execute("focus.omnibox");
   commands.execute("cmdline.open");
@@ -886,6 +905,21 @@ test("with the omnibox floating, o and : summon the palette and leave the chrome
   expect(palette.summon.mock.calls).toEqual([["https://active.example"], [":"]]);
   expect(sent).toEqual([]);
   expect(win.webContents.focus).not.toHaveBeenCalled();
+});
+
+test("with a tab-strip field and no tabs, o summons the palette and : stays in the status row", () => {
+  const { commands, sent, win, palette } = createStubs(undefined, { commands: false, url: true });
+
+  commands.execute("focus.omnibox");
+
+  expect(palette.summon.mock.calls).toEqual([["https://active.example"]]);
+  expect(sent).toEqual([]);
+  expect(win.webContents.focus).not.toHaveBeenCalled();
+
+  commands.execute("cmdline.open");
+
+  expect(palette.summon).toHaveBeenCalledTimes(1);
+  expect(win.webContents.focus).toHaveBeenCalledTimes(1);
 });
 
 test("every completion crosses the wire, including commands that take no argument", () => {

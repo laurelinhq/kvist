@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { DEFAULT_SEARCH_URL, originOf, resolveUrl } from "./url";
+import { DEFAULT_SEARCH_URL, originOf, resolveUrl, siteLabel } from "./url";
 
 test("a URL with a scheme is returned as typed", () => {
   expect(resolveUrl("https://example.com")).toBe("https://example.com");
@@ -41,4 +41,25 @@ test("originOf returns null for opaque and unsupported origins", () => {
   expect(originOf("blob:https://example.com/abc")).toBeNull();
   expect(originOf("mailto:foo@bar.com")).toBeNull();
   expect(originOf("not a url")).toBeNull();
+});
+
+test("siteLabel names a web page by its host, without www, keeping a port", () => {
+  expect(siteLabel("https://www.example.com/a/b?q=1#x")).toBe("example.com");
+  expect(siteLabel("http://127.0.0.1:8765/page")).toBe("127.0.0.1:8765");
+  expect(siteLabel("https://[::1]:3000/")).toBe("[::1]:3000");
+});
+
+test("siteLabel names local pages and files without their path", () => {
+  expect(siteLabel("kvist://newtab")).toBe("kvist://newtab");
+  expect(siteLabel("kvist://settings/#layout")).toBe("kvist://settings");
+  expect(siteLabel("file:///home/me/My%20Notes.html")).toBe("My Notes.html");
+  expect(siteLabel("file:///")).toBe("file://");
+});
+
+test("siteLabel is empty for no URL and keeps what it cannot shorten", () => {
+  expect(siteLabel("")).toBe("");
+  expect(siteLabel("   ")).toBe("");
+  expect(siteLabel("about:blank")).toBe("about:blank");
+  expect(siteLabel("data:text/html,hi")).toBe("data:");
+  expect(siteLabel("not a url")).toBe("not a url");
 });
