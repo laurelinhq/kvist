@@ -62,7 +62,7 @@ export function originOf(url: string): string | null {
 }
 
 /**
- * The short name of the site a URL shows: the host without `www.`, a file's
+ * The short name of the site a URL shows: the whole host, a file's
  * name, or the scheme and host of a local page. Empty for no URL; a string
  * that does not parse is returned as it is.
  */
@@ -78,8 +78,7 @@ export function siteLabel(url: string): string {
     return trimmed;
   }
 
-  if (parsed.protocol === "http:" || parsed.protocol === "https:")
-    return parsed.host.replace(/^www\./, "");
+  if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.host;
 
   if (parsed.protocol === "file:") {
     const name = parsed.pathname.split("/").findLast((part) => part !== "") ?? "";

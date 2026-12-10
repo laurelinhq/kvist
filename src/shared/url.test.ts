@@ -43,8 +43,10 @@ test("originOf returns null for opaque and unsupported origins", () => {
   expect(originOf("not a url")).toBeNull();
 });
 
-test("siteLabel names a web page by its host, without www, keeping a port", () => {
-  expect(siteLabel("https://www.example.com/a/b?q=1#x")).toBe("example.com");
+test("siteLabel names a web page by its whole host, keeping www and a port", () => {
+  expect(siteLabel("https://www.example.com/a/b?q=1#x")).toBe("www.example.com");
+  expect(siteLabel("https://example.com/")).toBe("example.com");
+  expect(siteLabel("https://www.com/")).toBe("www.com");
   expect(siteLabel("http://127.0.0.1:8765/page")).toBe("127.0.0.1:8765");
   expect(siteLabel("https://[::1]:3000/")).toBe("[::1]:3000");
 });

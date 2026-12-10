@@ -341,6 +341,18 @@ export function afterLayoutChange(report: () => void): void {
 }
 
 /**
+ * Runs `report` once each mode change is in the DOM. The tab strip's mode
+ * badge can change width and move a field beside it without resizing it.
+ * Call it from an action.
+ */
+export function afterModeChange(report: () => void): void {
+  const mode = $derived(app.model.main.mode);
+  const reportFor = (_mode: typeof mode): void => untrack(report);
+
+  $effect(() => reportFor(mode));
+}
+
+/**
  * Keeps main told where page content goes: the content box, not the border
  * box, because the tab's native layer would cover a border. The page's
  * corners follow the frame's inner curve, which is the radius less the
