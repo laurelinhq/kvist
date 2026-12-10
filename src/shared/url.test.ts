@@ -55,6 +55,7 @@ test("siteLabel names local pages and files without their path", () => {
   expect(siteLabel("kvist://newtab")).toBe("kvist://newtab");
   expect(siteLabel("kvist://settings/#layout")).toBe("kvist://settings");
   expect(siteLabel("file:///home/me/My%20Notes.html")).toBe("My Notes.html");
+  expect(siteLabel("file:///tmp/100%25.txt")).toBe("100%.txt");
   expect(siteLabel("file:///")).toBe("file://");
 });
 
@@ -66,6 +67,9 @@ test("siteLabel keeps direction controls encoded without hiding right-to-left te
 test("siteLabel distinguishes direction controls from their literal percent spelling", () => {
   expect(siteLabel("file:///home/me/Notes%E2%80%AE.html")).toBe("Notes%E2%80%AE.html");
   expect(siteLabel("file:///home/me/Notes%25E2%2580%25AE.html")).toBe("Notes%25E2%2580%25AE.html");
+  expect(siteLabel("file:///home/me/Notes%2525E2%252580%2525AE.html")).toBe(
+    "Notes%2525E2%252580%2525AE.html",
+  );
 });
 
 test("siteLabel is empty for no URL and keeps what it cannot shorten", () => {
