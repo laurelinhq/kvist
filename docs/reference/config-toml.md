@@ -101,7 +101,8 @@ Not every element accepts every region. `completion` accepts only `overlay`.
 `omnibox` accepts `top`, `bottom`, `floating`, and `integrated`. The others
 accept any edge. `integrated` puts the URL field inside the tab strip, which
 keeps its own `region` and `order`. There, the omnibox's `size` is the field's
-width in a row. In a side column, the tabs' `size` sets the width.
+width in a row, capped at 40% of the strip. In a side column, the tabs' `size`
+sets the width.
 A region or `autohide` that the element does not support is rejected, and the
 recipe's value or the default applies. A file that fails to parse keeps the
 previous values.

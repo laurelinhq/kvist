@@ -110,8 +110,9 @@ region = "top" # or "bottom"
 
 In a row, the field comes first and the tabs follow it. Its width stays the
 same when you click it or when tabs crowd the row. Set it with `size`, or with
-the `--kv-omnibox-integrated-width` token, which defaults to `32ch`. A narrow
-window can still shrink it.
+the `--kv-omnibox-integrated-width` token, which defaults to `32ch`. It never
+takes more than 40% of the strip, so a narrow window or a wide `size` still
+leaves room for tabs.
 
 For a sidebar, move the tabs to a side. The field sits at the head of the
 column and is as wide as the column. Set the column's width on the tabs:
@@ -124,6 +125,9 @@ region = "integrated"
 region = "left"
 size = "30ch"
 ```
+
+Press Escape to leave the field. While a completion list is open, the first
+Escape closes the list and keeps you in the field. The second leaves it.
 
 The field keeps the address, bookmark star, and zoom level. In vim mode, the
 strip shows the current mode before the field. In a sidebar, the badge shares
