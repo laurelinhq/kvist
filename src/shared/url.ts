@@ -93,7 +93,8 @@ export function siteLabel(url: string): string {
 
 function fileLabel(part: string): string {
   try {
-    return decodeURIComponent(part).replace(/\p{Bidi_Control}/gu, encodeURIComponent);
+    // Escape literal percent signs so they cannot look like quoted direction controls.
+    return decodeURIComponent(part).replace(/%|\p{Bidi_Control}/gu, encodeURIComponent);
   } catch {
     return part;
   }

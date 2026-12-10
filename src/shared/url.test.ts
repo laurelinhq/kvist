@@ -63,6 +63,11 @@ test("siteLabel keeps direction controls encoded without hiding right-to-left te
   expect(siteLabel("file:///home/me/%D7%A9%D7%9C%D7%95%D7%9D.txt")).toBe("שלום.txt");
 });
 
+test("siteLabel distinguishes direction controls from their literal percent spelling", () => {
+  expect(siteLabel("file:///home/me/Notes%E2%80%AE.html")).toBe("Notes%E2%80%AE.html");
+  expect(siteLabel("file:///home/me/Notes%25E2%2580%25AE.html")).toBe("Notes%25E2%2580%25AE.html");
+});
+
 test("siteLabel is empty for no URL and keeps what it cannot shorten", () => {
   expect(siteLabel("")).toBe("");
   expect(siteLabel("   ")).toBe("");
