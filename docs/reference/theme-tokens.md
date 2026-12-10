@@ -97,6 +97,15 @@ Part tokens follow the element they style. Each group is declared together in
 | New tab          | `--kv-newtab-*`                   | Both new tab styles.                                                   |
 | Icons            | `--kv-icon-<role>`                | One picture per role, as a CSS image.                                  |
 
+`--kv-omnibox-integrated-width` is the URL field's width in a tab-strip row,
+`32ch` by default. `[layout.omnibox] size` overrides it. See
+[Configure the layout](../how-to/configure-layout.md#put-the-url-field-in-the-tab-strip).
+
+`--kv-tabstrip-address-*` style the site button that `[layout.omnibox]
+address-in-tabs` adds to the tab strip. `--kv-tabstrip-address-width` caps
+its width in a row, `24ch` by default. In a column it is as wide as the strip.
+See [Configure the layout](../how-to/configure-layout.md#show-the-address-in-the-tab-strip).
+
 The `--kv-icon-<role>` tokens are generated from the icons Kvist ships. See
 [Theme the chrome](../how-to/theme-the-chrome.md#swap-the-icons).
 

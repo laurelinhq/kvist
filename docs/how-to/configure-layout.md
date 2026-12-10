@@ -41,19 +41,20 @@ default order when it moves.
 
 ## What each element supports
 
-| Element      | Default region | Accepted regions      | Default order | `visible = false` means                                    |
-| ------------ | -------------- | --------------------- | ------------- | ---------------------------------------------------------- |
-| `tabs`       | `top`          | any edge              | 0             | no tab strip                                               |
-| `omnibox`    | `top`          | top, bottom, floating | 1             | shown only while you use it (`Mod+L`)                      |
-| `bookmarks`  | `bottom`       | any edge              | 2             | nothing: the panel shows only while open (`Mod+Shift+O`)   |
-| `downloads`  | `bottom`       | any edge              | 3             | no popup while downloading; `:downloads` shows it          |
-| `status`     | `bottom`       | any edge              | 4             | command line, prompts and errors only                      |
-| `find`       | `bottom`       | any edge              | 5             | shown while you type; `Mod+G` and `Mod+Shift+G` still work |
-| `completion` | `overlay`      | overlay only          | 6             | no completion lists                                        |
+| Element      | Default region | Accepted regions                  | Default order | `visible = false` means                                    |
+| ------------ | -------------- | --------------------------------- | ------------- | ---------------------------------------------------------- |
+| `tabs`       | `top`          | any edge                          | 0             | no tab strip                                               |
+| `omnibox`    | `top`          | top, bottom, floating, integrated | 1             | shown only while you use it (`Mod+L`)                      |
+| `bookmarks`  | `bottom`       | any edge                          | 2             | nothing: the panel shows only while open (`Mod+Shift+O`)   |
+| `downloads`  | `bottom`       | any edge                          | 3             | no popup while downloading; `:downloads` shows it          |
+| `status`     | `bottom`       | any edge                          | 4             | command line, prompts and errors only                      |
+| `find`       | `bottom`       | any edge                          | 5             | shown while you type; `Mod+G` and `Mod+Shift+G` still work |
+| `completion` | `overlay`      | overlay only                      | 6             | no completion lists                                        |
 
 A region the element does not accept is rejected with a message, and the
 recipe's region or the default applies. For example, the URL bar cannot go left
-or right.
+or right on its own. To put it in a side column, put it
+[in the tab strip](#put-the-url-field-in-the-tab-strip) and move the tabs.
 
 Left and right run the full height of the window. Top and bottom sit above and
 below the page, between them. The page takes the space that is left.
@@ -65,7 +66,8 @@ match the panels. See [Theme tokens](../reference/theme-tokens.md).
 
 Some elements hide themselves but still open when needed:
 
-- The **omnibox** appears when you press `Mod+L`.
+- The **omnibox** appears when you press `Mod+L`. In the tab strip, it
+  appears there, before the tabs.
 - The **status** row still shows prompts and errors while hidden. It drops
   ordinary messages.
 - The **find** line appears when `Mod+F` opens it. Match highlighting stays off
@@ -92,6 +94,58 @@ autohide = true
 Moving the tab strip mounts it in the new region, and the window buttons follow
 it.
 
+## Put the URL field in the tab strip
+
+`region = "integrated"` puts the URL field inside the tab strip, before the
+first tab. It saves a row, and the field stays where it is when you switch
+tabs. The tab strip's own `region` decides where both go:
+
+```toml
+[layout.omnibox]
+region = "integrated"
+
+[layout.tabs]
+region = "top" # or "bottom"
+```
+
+In a row, the field comes first and the tabs follow it. Its width stays the
+same when you click it or when tabs crowd the row. Set it with `size`, or with
+the `--kv-omnibox-integrated-width` token, which defaults to `32ch`. A narrow
+window can still shrink it.
+
+For a sidebar, move the tabs to a side. The field sits at the head of the
+column and is as wide as the column. Set the column's width on the tabs:
+
+```toml
+[layout.omnibox]
+region = "integrated"
+
+[layout.tabs]
+region = "left"
+size = "30ch"
+```
+
+The field keeps the address, bookmark star, and zoom level. In vim mode, the
+strip shows the current mode before the field. In a sidebar, the badge shares
+a row with the macOS window buttons when there’s room, leaving the full width
+for the address. For back, forward, reload, downloads, bookmarks, and DevTools,
+use their keys instead; see
+[Keybindings](../reference/keybindings.md). The omnibox's `order` has no
+effect here. The tab strip's `order` places the strip.
+
+`Mod+L` (or `o` in vim mode) focuses the field:
+
+- If the strip is tucked away with `autohide`, the strip comes out with the
+  field focused. It stays out while you type, even when the pointer leaves.
+  Escape, Enter, or a click on the page lets it tuck away again.
+- Hovering over a tucked strip does not move focus into the field.
+- With `[layout.omnibox] visible = false`, the field shows in the strip only
+  while you use it.
+- With `[layout.tabs] visible = false`, the field has nowhere to show, so
+  `Mod+L` opens the [command palette](#use-the-command-palette) at its normal
+  width. `Mod+Shift+P` (or `:`) still opens the command line in the status
+  row.
+
 ## Use the command palette
 
 A floating omnibox is a command palette, in the style of Arc:
@@ -110,12 +164,52 @@ Press `Mod+Shift+P` to open the same box with a colon. A leading colon turns it
 into the command line, with command completion. Escape, or a click outside the
 box, closes it.
 
-While the palette is closed, a visible status row shows the mode and the URL.
-The palette has its own view above the page, so `[layout.completion] visible =
+While the palette is closed, a visible status row shows the mode and the URL,
+unless [the tab strip shows it](#show-the-address-in-the-tab-strip). The palette has its own view above the page, so `[layout.completion] visible =
 false` does not hide its rows.
 
 Style the palette with the `--kv-palette-*` tokens. The palette keeps its
 draft while it is closed, so reopening it does not lose a half-typed URL.
+
+### Show the address in the tab strip
+
+The palette hides the URL until you summon it. To keep the current site in
+view, as Arc does, turn on `address-in-tabs`:
+
+```toml
+[layout.omnibox]
+region = "floating"
+address-in-tabs = true
+```
+
+Or tick **Show address in tab strip** under Layout in `kvist://settings`.
+
+A small button now sits in the tab strip, before the tabs and after the macOS
+window buttons. It shows the site of the active tab: the host for a web page,
+`kvist://newtab` for a local page, and the file name for a `file:` page. A
+blank tab shows a placeholder. Hover over it for the full URL. Click it, or
+focus it and press Enter or Space, to open the palette with the full URL
+selected, as `Mod+L` does. `Mod+L`, `o`, and `:` work as before.
+
+In a row the button is only as wide as the site name, up to the
+`--kv-tabstrip-address-width` token (`24ch`). In a sidebar it is as wide as
+the column. A site name too long for the button is cut short. The palette's
+`size` does not change it.
+
+While the strip shows the address, an idle status row shows nothing, so the
+page keeps the full height. Prompts, messages, and errors still show there.
+In vim mode, the strip shows the mode badge instead, unless
+`[layout.status] visible = false`. In a row the badge sits just before the
+button. In a sidebar, it sits above the address, beside the macOS window
+buttons when there’s room. The address keeps its full width. In standard mode there is no badge.
+
+The status row shows the mode and URL as before when the strip cannot hold
+the address: with `[layout.tabs] visible = false`, or with `autohide`, since
+a tucked strip shows nothing. The strip then shows no badge, even while it
+peeks out.
+
+The option is off by default. It does nothing unless the omnibox floats, so
+a docked or integrated URL bar is unchanged.
 
 ## Where a completion list opens
 
@@ -126,6 +220,9 @@ A completion list opens away from the window edge its input sits on:
   nearest the bar. The arrow keys follow the rows, so Up moves away from the
   bar.
 - An omnibox at the left or right opens towards the larger half of the window.
+- A URL field in the tab strip opens away from the strip's edge. Its list is
+  exactly as wide as the field, even in a narrow sidebar. Long rows are cut
+  short rather than widening the list.
 
 The list is drawn in an overlay view, sized from the input's measured
 position. It never covers the input, so the input keeps its clicks.

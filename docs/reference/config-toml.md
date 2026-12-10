@@ -85,16 +85,23 @@ notation and [Keybindings](keybindings.md) for the defaults.
 One table per element: `tabs`, `omnibox`, `bookmarks`, `downloads`, `status`,
 `find`, and `completion`.
 
-| Key        | Type    | Default            | Notes                                                       |
-| ---------- | ------- | ------------------ | ----------------------------------------------------------- |
-| `region`   | string  | depends on element | `top`, `bottom`, `left`, `right`, `floating`, or `overlay`. |
-| `order`    | integer | depends on element | Sorts elements inside one region.                           |
-| `size`     | length  | the theme's        | `px`, `ch`, `em`, `rem`, `%`, `vw`, or `vh`.                |
-| `visible`  | boolean | `true`             | What `false` does depends on the element.                   |
-| `autohide` | boolean | `false`            | Tabs only.                                                  |
+| Key        | Type    | Default            | Notes                                                                     |
+| ---------- | ------- | ------------------ | ------------------------------------------------------------------------- |
+| `region`   | string  | depends on element | `top`, `bottom`, `left`, `right`, `floating`, `integrated`, or `overlay`. |
+| `order`    | integer | depends on element | Sorts elements inside one region.                                         |
+| `size`     | length  | the theme's        | `px`, `ch`, `em`, `rem`, `%`, `vw`, or `vh`.                              |
+| `visible`  | boolean | `true`             | What `false` does depends on the element.                                 |
+| `autohide` | boolean | `false`            | Tabs only.                                                                |
+
+`[layout.omnibox]` also takes `address-in-tabs`, a boolean, `false` by default.
+With `region = "floating"`, it shows the active site as a button in the tab
+strip that opens the palette. It has no effect with any other region.
 
 Not every element accepts every region. `completion` accepts only `overlay`.
-`omnibox` accepts `top`, `bottom`, and `floating`. The others accept any edge.
+`omnibox` accepts `top`, `bottom`, `floating`, and `integrated`. The others
+accept any edge. `integrated` puts the URL field inside the tab strip, which
+keeps its own `region` and `order`. There, the omnibox's `size` is the field's
+width in a row. In a side column, the tabs' `size` sets the width.
 A region or `autohide` that the element does not support is rejected, and the
 recipe's value or the default applies. A file that fails to parse keeps the
 previous values.
@@ -107,6 +114,7 @@ size = "30ch"
 [layout.omnibox]
 region = "floating"
 size = "80ch"
+address-in-tabs = true
 ```
 
 See [Configure the layout](../how-to/configure-layout.md) for defaults and
