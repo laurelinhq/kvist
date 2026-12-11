@@ -112,8 +112,9 @@ and Kvist's own pages, such as `kvist://settings`. Websites keep their own
 scrollbars. `--kv-scrollbar-thumb-border` with a transparent colour leaves a
 gap around the thumb. `--kv-scrollbar-track-margin` keeps the thumb clear of
 rounded corners. To use Chromium's standard scrollbar instead, set
-`scrollbar-color` or `scrollbar-width` in `config.css`. Either one turns the
-token styling off for that element.
+`scrollbar-color` or `scrollbar-width` in `config.css` to a value other than
+`auto`, such as `scrollbar-width: thin`. Either one turns the token styling
+off for that element.
 
 `--kv-completion-stacked-padding-block` is the space above and below a
 completion row that shows its hint on a second line. Rows do this when the

@@ -32,7 +32,7 @@
     cursor: pointer;
   }
 
-  /* Chromium ignores these on an element with scrollbar-color or scrollbar-width set. */
+  /* Chromium ignores these where scrollbar-color or scrollbar-width is not auto. */
   ::-webkit-scrollbar {
     width: var(--kv-scrollbar-size);
     height: var(--kv-scrollbar-size);
