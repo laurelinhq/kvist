@@ -1038,6 +1038,7 @@ describe("the registry", () => {
     "chords Mod+Alt+I app.devtools",
     "chords F12 app.devtools",
     "chords Mod+Q app.quit",
+    "chords Mod+, app.settings",
   ];
 
   /** What the builder makes of a preset, so a default it drops fails here too. */

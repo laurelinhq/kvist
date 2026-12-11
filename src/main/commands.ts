@@ -321,6 +321,7 @@ const COMMANDS = {
   "app.settings": {
     run: (a) => a.app.settings,
     description: "Open Kvist settings",
+    keys: { standard: ["Mod+,"] },
   },
   "app.quit": {
     run: (a) => a.app.quit,
