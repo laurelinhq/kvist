@@ -45,6 +45,7 @@ Cmd on macOS and Ctrl elsewhere.
 | `Mod+=`, `Mod++`   | `zoom.in`          | Zoom in                                     |
 | `Mod+-`            | `zoom.out`         | Zoom out                                    |
 | `Mod+0`            | `zoom.reset`       | Reset the zoom                              |
+| `Mod+,`            | `app.settings`     | Open Kvist settings                         |
 | `Mod+Alt+I`, `F12` | `app.devtools`     | DevTools                                    |
 | `Mod+Q`            | `app.quit`         | Quit Kvist                                  |
 
