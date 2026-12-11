@@ -1,6 +1,6 @@
 {
   "name": "kvist",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "A hackable, highly configurable browser built on Electron and Chromium",
   "homepage": "https://github.com/laurelinhq/kvist",
   "license": "MIT",
