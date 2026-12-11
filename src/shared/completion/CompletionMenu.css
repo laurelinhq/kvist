@@ -9,6 +9,9 @@
 
 @layer kvist.components {
   .kv-completion {
+    /* Holds the hidden kind labels inside the scroller. Left out, they sit
+       at their unscrolled rows and stretch the document under the list. */
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--kv-completion-row-gap);
@@ -16,7 +19,11 @@
     padding: var(--kv-space-sm) 0;
     list-style: none;
     max-height: var(--kv-completion-max-height);
-    overflow-y: auto;
+    /* Rows cut their text short, so nothing needs a sideways scroll. The
+       list's width is often fractional, and Chromium can show a horizontal
+       scrollbar for less than a pixel of overflow. */
+    overflow: hidden auto;
+    container: kv-completion / inline-size;
     background: var(--kv-completion-bg);
     border: var(--kv-completion-border);
     border-radius: var(--kv-completion-radius);
@@ -90,5 +97,26 @@
 
   .kv-completion__item.is-active .kv-completion__hint {
     color: var(--kv-completion-active-hint-fg);
+  }
+
+  /* Too narrow for the label and hint side by side, so the hint moves under the label. */
+  @container kv-completion (width < 48ch) {
+    .kv-completion__item {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-content: center;
+      column-gap: var(--kv-gap);
+      padding-block: var(--kv-completion-stacked-padding-block);
+    }
+
+    .kv-completion__badge {
+      grid-row: span 2;
+      align-self: center;
+    }
+
+    .kv-completion__hint {
+      grid-column: 2;
+      max-width: none;
+    }
   }
 }

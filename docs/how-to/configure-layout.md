@@ -228,6 +228,9 @@ A completion list opens away from the window edge its input sits on:
   exactly as wide as the field, even in a narrow sidebar. Long rows are cut
   short rather than widening the list.
 
+A list never scrolls sideways. When a list is narrower than about 48
+characters, each row puts its URL or hint on a second line, under the title.
+
 The list is drawn in an overlay view, sized from the input's measured
 position. It never covers the input, so the input keeps its clicks.
 

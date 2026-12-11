@@ -487,5 +487,7 @@
     --kv-completion-badge-weight: 700;
     --kv-completion-badge-radius: var(--kv-radius-control);
     --kv-completion-max-height: 12lh;
+    /* Space above and below a row whose hint sits under its label, in a narrow list. */
+    --kv-completion-stacked-padding-block: var(--kv-space-sm);
   }
 }

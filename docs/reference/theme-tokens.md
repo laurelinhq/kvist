@@ -106,6 +106,10 @@ address-in-tabs` adds to the tab strip. `--kv-tabstrip-address-width` caps
 its width in a row, `24ch` by default. In a column it is as wide as the strip.
 See [Configure the layout](../how-to/configure-layout.md#show-the-address-in-the-tab-strip).
 
+`--kv-completion-stacked-padding-block` is the space above and below a
+completion row that shows its hint on a second line. Rows do this when the
+list is narrower than `48ch`.
+
 The `--kv-icon-<role>` tokens are generated from the icons Kvist ships. See
 [Theme the chrome](../how-to/theme-the-chrome.md#swap-the-icons).
 
