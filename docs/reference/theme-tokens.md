@@ -79,6 +79,7 @@ Part tokens follow the element they style. Each group is declared together in
 | Group            | Prefix                            | Covers                                                                 |
 | ---------------- | --------------------------------- | ---------------------------------------------------------------------- |
 | Chrome and frame | `--kv-chrome-*`, `--kv-content-*` | The window background and the page's frame.                            |
+| Scrollbars       | `--kv-scrollbar-*`                | Size, track, and thumb of scrollbars in Kvist's own views and pages.   |
 | Panels           | `--kv-panel-*`                    | The framed box every region is built from, including its border label. |
 | Tab strip        | `--kv-tabstrip-*`                 | The strip box, its padding, gap, and edge.                             |
 | Tabs             | `--kv-tab-*`                      | Tab states, close button, loading animation.                           |
@@ -105,6 +106,14 @@ Part tokens follow the element they style. Each group is declared together in
 address-in-tabs` adds to the tab strip. `--kv-tabstrip-address-width` caps
 its width in a row, `24ch` by default. In a column it is as wide as the strip.
 See [Configure the layout](../how-to/configure-layout.md#show-the-address-in-the-tab-strip).
+
+The `--kv-scrollbar-*` tokens style scrollbars in the chrome, its overlays,
+and Kvist's own pages, such as `kvist://settings`. Websites keep their own
+scrollbars. `--kv-scrollbar-thumb-border` with a transparent colour leaves a
+gap around the thumb. `--kv-scrollbar-track-margin` keeps the thumb clear of
+rounded corners. To use Chromium's standard scrollbar instead, set
+`scrollbar-color` or `scrollbar-width` in `config.css`. Either one turns the
+token styling off for that element.
 
 `--kv-completion-stacked-padding-block` is the space above and below a
 completion row that shows its hint on a second line. Rows do this when the
