@@ -31,4 +31,30 @@
     font: inherit;
     cursor: pointer;
   }
+
+  /* Chromium ignores these where scrollbar-color or scrollbar-width is not auto. */
+  ::-webkit-scrollbar {
+    width: var(--kv-scrollbar-size);
+    height: var(--kv-scrollbar-size);
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: var(--kv-scrollbar-track-bg);
+  }
+
+  ::-webkit-scrollbar-track {
+    margin: var(--kv-scrollbar-track-margin);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--kv-scrollbar-thumb-bg);
+    background-clip: padding-box;
+    border: var(--kv-scrollbar-thumb-border);
+    border-radius: var(--kv-scrollbar-thumb-radius);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--kv-scrollbar-thumb-hover-bg);
+  }
 }

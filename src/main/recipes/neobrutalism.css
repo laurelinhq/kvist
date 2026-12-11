@@ -50,6 +50,13 @@
   --kv-control-button-hover-shadow: 5px 5px 0 var(--kv-color-shadow);
   --kv-control-button-active-shadow: var(--kv-shadow-pressed);
 
+  --kv-scrollbar-size: 14px;
+  --kv-scrollbar-track-margin: 4px;
+  --kv-scrollbar-thumb-bg: var(--kv-color-accent);
+  --kv-scrollbar-thumb-hover-bg: var(--kv-color-accent-alt);
+  --kv-scrollbar-thumb-border: 2px solid var(--kv-color-border);
+  --kv-scrollbar-thumb-radius: var(--kv-radius-control);
+
   /* Room between the panels for their shadows. */
   --kv-chrome-inset: 12px;
   --kv-tabstrip-height: var(--kv-control-height);

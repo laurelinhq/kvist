@@ -46,6 +46,13 @@
   --kv-omnibox-height: var(--kv-control-height);
   --kv-tab-width: 220px;
 
+  --kv-scrollbar-size: 12px;
+  --kv-scrollbar-track-margin: 6px;
+  --kv-scrollbar-thumb-bg: color-mix(in srgb, var(--kv-color-fg) 22%, transparent);
+  --kv-scrollbar-thumb-hover-bg: color-mix(in srgb, var(--kv-color-fg) 38%, transparent);
+  --kv-scrollbar-thumb-border: 3px solid transparent;
+  --kv-scrollbar-thumb-radius: 999px;
+
   /* Cards, not frames: no labels in the border. */
   --kv-panel-bg: var(--kv-color-bg-raised);
   --kv-panel-shadow: var(--kv-shadow-raised);

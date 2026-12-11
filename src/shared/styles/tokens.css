@@ -104,6 +104,17 @@
     /* ---- parts --------------------------------------------------------- */
     --kv-chrome-bg: var(--kv-color-bg);
 
+    /* Scrollbars in Kvist's own views and pages. Websites keep their own. */
+    --kv-scrollbar-size: 8px;
+    --kv-scrollbar-track-bg: transparent;
+    /* Space at each end of the track, so the thumb clears rounded corners. */
+    --kv-scrollbar-track-margin: 0;
+    --kv-scrollbar-thumb-bg: var(--kv-color-bg-track);
+    --kv-scrollbar-thumb-hover-bg: var(--kv-color-fg-faint);
+    /* A transparent border insets the thumb from the track's edges. */
+    --kv-scrollbar-thumb-border: none;
+    --kv-scrollbar-thumb-radius: var(--kv-radius-control);
+
     /* the page's frame: the tab is drawn inside it, with the same corners */
     --kv-content-bg: var(--kv-panel-bg);
     --kv-content-border: var(--kv-panel-border);
@@ -487,5 +498,7 @@
     --kv-completion-badge-weight: 700;
     --kv-completion-badge-radius: var(--kv-radius-control);
     --kv-completion-max-height: 12lh;
+    /* Space above and below a row whose hint sits under its label, in a narrow list. */
+    --kv-completion-stacked-padding-block: var(--kv-space-sm);
   }
 }
