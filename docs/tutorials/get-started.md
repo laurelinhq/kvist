@@ -4,41 +4,80 @@ description: "Install Kvist, finish the setup wizard, and use the first keys."
 order: 1
 ---
 
-This page takes you from a fresh checkout to a browser you can use. It is a
-single path. Each step builds on the one before it.
+Download Kvist, set it up, and learn the keys you'll use first.
 
-## Before you start
+## Step 1: Download and install Kvist
 
-You need:
+Open [GitHub Releases](https://github.com/laurelinhq/kvist/releases) and choose
+an asset for your operating system and processor. The examples below use
+version `0.0.1`. You don't need Node or a package manager to use the Mac or
+Windows installer or the Linux AppImage.
 
-- Node 24.11.0 or later.
-- pnpm.
-- A desktop session. Kvist opens a real window.
+### macOS (Apple silicon or Intel)
 
-There are no published releases yet, so you build Kvist from source.
+Kvist requires macOS 13 Ventura or later. To check your processor, choose
+Apple menu → About This Mac. If it says **Chip**, choose Apple silicon; if it
+shows an Intel **Processor**, choose Intel.
 
-## Step 1: Install the dependencies
+- **Apple silicon:** `Kvist-0.0.1-mac-arm64.dmg`
+- **Intel:** `Kvist-0.0.1-mac-x64.dmg`
 
-Clone the repository and install the packages:
+Open the DMG and drag Kvist into Applications. Then open Kvist from
+Applications. The app is ad hoc signed, not Developer ID signed or notarized,
+so macOS may block it on first launch. If macOS blocks it, leave your security
+settings in place.
+
+### Windows (x64)
+
+Kvist requires Windows 10 or later on an x64 processor. Download
+`Kvist-0.0.1-win-x64.exe`, open the installer, follow its prompts, and open
+Kvist from the Start menu. The installer is unsigned, so Windows may warn or
+block it. If Windows blocks it, leave your security settings in place.
+
+### Linux (x86-64 AppImage)
+
+Download `Kvist-0.0.1-linux-x86_64.AppImage` to an x86-64 desktop. It requires
+FUSE 2 support; if your system is missing it, see your distribution's
+instructions for installing FUSE 2, or use one of the packages below.
+
+In a terminal, from the directory containing the download, make the file
+executable and run it:
 
 ```sh
-git clone https://github.com/laurelinhq/kvist.git
-cd kvist
-pnpm install
+chmod +x Kvist-0.0.1-linux-x86_64.AppImage
+./Kvist-0.0.1-linux-x86_64.AppImage
 ```
 
-## Step 2: Run Kvist
+## Package managers
+
+On x86-64 Linux, you can install a downloaded package instead of using the
+AppImage. Download the file for your distribution from
+[GitHub Releases](https://github.com/laurelinhq/kvist/releases), then run the
+matching command from the directory containing the file. If you downloaded
+another version, use its filename instead.
+
+**Debian or Ubuntu (amd64):** download `Kvist-0.0.1-linux-amd64.deb` and run:
 
 ```sh
-pnpm dev
+sudo apt install ./Kvist-0.0.1-linux-amd64.deb
 ```
 
-This starts the Vite dev server and Electron. Changes to the source reload the
-window. There is no build step between saving a file and seeing the result.
+**Fedora (x86_64):** download `Kvist-0.0.1-linux-x86_64.rpm` and run:
 
-Kvist opens a window, then shows the setup wizard over the first page.
+```sh
+sudo dnf install ./Kvist-0.0.1-linux-x86_64.rpm
+```
 
-## Step 3: Answer the setup wizard
+These commands install local files. They don't add a package repository or
+set up automatic updates. To update Kvist, download the newer package and
+install it the same way. After installing, open Kvist from your app launcher.
+
+To build from source instead, see
+[Development in the Kvist README](https://github.com/laurelinhq/kvist#development).
+
+## Step 2: Answer the setup wizard
+
+On first launch, Kvist shows the setup wizard over the first page.
 
 The wizard asks six questions, then shows a Ready step:
 
@@ -59,7 +98,7 @@ you go back. The chrome around the wizard shows each choice as you make it.
 Finish writes `config.toml`. Skip writes `modern` alone, so you get the keys
 of a usual browser. Neither replaces a file that already exists.
 
-## Step 4: Move around
+## Step 3: Move around
 
 These are the standard keys. `Mod` is Cmd on macOS and Ctrl elsewhere.
 
@@ -85,10 +124,10 @@ Type a URL or a search in the URL bar and press Enter. To run a command, press
 Press `Mod+D` to bookmark a page. Press `Mod+Shift+O` to open the bookmarks
 panel, then type to filter it.
 
-Vim mode adds link hints and single-key scrolling. If you picked Vim in Step 3,
+Vim mode adds link hints and single-key scrolling. If you picked Vim in the setup wizard,
 see [Keybindings](../reference/keybindings.md#vim-mode) for its keys.
 
-## Step 5: Change the look live
+## Step 4: Change the look live
 
 Commands change the look without a restart. Open the command line with
 `Mod+Shift+P`, then run:
@@ -113,7 +152,7 @@ Change the layout, the theme tokens, or a setup choice. The chrome previews
 each change before you save. Press Save to write the files, or Revert to throw
 the changes away.
 
-## Step 6: Find your files
+## Step 5: Find your files
 
 Kvist reads this directory:
 
@@ -132,15 +171,6 @@ config that parsed, so you can fix the mistake without losing your setup.
 
 See [File locations](../reference/file-locations.md) for every path, including
 the data directory.
-
-## Step 7: Build a package
-
-When you want an app outside the dev server:
-
-```sh
-pnpm package       # unpacked app under release/
-pnpm package:dist  # installers for this platform under release/
-```
 
 ## Next steps
 
