@@ -29,7 +29,9 @@ question. Choose the part that matches what you need now.
 | [Explanation](explanation/what-kvist-is.md) | You want to understand why Kvist works this way.   |
 
 Start with [Get started](tutorials/get-started.md) if this is your first
-install. Otherwise, go to the page that matches your task.
+install, or jump to [Install with a package manager](tutorials/get-started.md#package-managers)
+for Linux `.deb` and `.rpm` packages. Otherwise, go to the page that matches
+your task.
 
 ## Tutorials
 

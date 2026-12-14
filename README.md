@@ -29,14 +29,29 @@ guides, reference, and explanation. Start with
 
 ## Install & run
 
-There are no published releases yet. Build from source with Node 24.11.0 or
-later and pnpm:
+Download Kvist for macOS, Windows, or Linux from
+[GitHub Releases](https://github.com/laurelinhq/kvist/releases). See
+[Get started](docs/tutorials/get-started.md) for platform requirements,
+installation, and first run.
+
+## Development
+
+Build from source with Node 24.11.0 or later and pnpm:
 
 ```sh
+git clone https://github.com/laurelinhq/kvist.git
+cd kvist
 pnpm install
 pnpm dev     # vite dev server + electron, with hot restart/reload
 pnpm check   # format + lint + typecheck
 pnpm test
+```
+
+To build a local app or installer outside the dev server:
+
+```sh
+pnpm package       # unpacked app under release/
+pnpm package:dist  # installers for this platform under release/
 ```
 
 See [Scripts](internal/scripts.md) for every script, and
