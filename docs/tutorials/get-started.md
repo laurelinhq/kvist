@@ -23,16 +23,24 @@ shows an Intel **Processor**, choose Intel.
 - **Intel:** `Kvist-0.0.1-mac-x64.dmg`
 
 Open the DMG and drag Kvist into Applications. Then open Kvist from
-Applications. The app is ad hoc signed, not Developer ID signed or notarized,
-so macOS may block it on first launch. If macOS blocks it, leave your security
-settings in place.
+Applications. The app is ad hoc signed, not Developer ID signed or notarized.
+
+If macOS says it can't verify the developer, confirm that you downloaded Kvist
+from the official GitHub release and trust the download. Then open **System
+Settings → Privacy & Security** and, if offered, choose **Open Anyway** for
+Kvist. Leave Gatekeeper enabled.
 
 ### Windows (x64)
 
 Kvist requires Windows 10 or later on an x64 processor. Download
 `Kvist-0.0.1-win-x64.exe`, open the installer, follow its prompts, and open
-Kvist from the Start menu. The installer is unsigned, so Windows may warn or
-block it. If Windows blocks it, leave your security settings in place.
+Kvist from the Start menu. The installer is unsigned, so Microsoft Defender
+SmartScreen may show a warning.
+
+If SmartScreen says it prevented an unrecognized app from starting, confirm
+that you downloaded Kvist from the official GitHub release and trust the
+download. Select **More info**, then **Run anyway** if offered. Leave
+SmartScreen enabled.
 
 ### Linux (x86-64 AppImage)
 
