@@ -56,9 +56,9 @@ when you compare. `--no-adblock` turns blocking off. Delete the cache file to
 fetch new lists.
 
 A locked screen stops Chromium from compositing, which skews paint times and
-GPU memory. On macOS the runner waits while the screen is locked, and plays a
-run again if the screen locked during it. Keep the display awake for a full
-run, or it locks partway through and the run takes longer.
+GPU memory. On macOS the runner checks the lock state every five seconds.
+It waits while locked and repeats a run if it sees a lock. A lock and unlock
+between checks can go unnoticed, so keep the display awake for a full run.
 
 Memory is read after the scenario: settle, collect garbage in every process,
 wait 3 s, then take the median of three samples 1 s apart.
@@ -125,9 +125,11 @@ prints a megabyte as 1024 × 1024 bytes, and so does this page.
 ## Traces
 
 `pnpm perf run --trace` saves a Chromium trace of each scenario's first run
-to `.perf/traces/<scenario>-<launch>.pftrace`, in Perfetto's protobuf
+to `.perf/traces/run-*/<scenario>-<launch>.pftrace`, in Perfetto's protobuf
 format. A scenario that relaunches Kvist writes one file per launch. Open
-them in [Perfetto](https://ui.perfetto.dev).
+them in [Perfetto](https://ui.perfetto.dev). If a trace cannot be saved, the
+results keep the measurements, report the trace error, and the command exits
+with status 1.
 
 ## Baselines
 

@@ -1,7 +1,7 @@
 // Plays scenarios against fresh Kvist profiles and collects their metrics.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { root, sleep } from "../drive/session.ts";
 import { Kvist } from "./kvist.ts";
@@ -26,6 +26,7 @@ export interface RunOptions {
   readonly adblock: boolean;
   readonly trace: boolean;
   readonly quick: boolean;
+  readonly signal: AbortSignal;
 }
 
 const say = (line: string) => process.stderr.write(`perf: ${line}\n`);
@@ -34,16 +35,18 @@ const sha256 = (path: string): string =>
   createHash("sha256").update(readFileSync(path)).digest("hex");
 
 /** The cached ad-block engine; one launch with blocking on fetches it the first time. */
-async function ensureEngine(site: Site): Promise<string> {
+async function ensureEngine(site: Site, signal: AbortSignal): Promise<string> {
   if (existsSync(ENGINE_CACHE)) return ENGINE_CACHE;
   say("fetching ad-block filter lists once, into .perf/cache");
-  const kvist = await Kvist.launch(site, { config: "" });
+  const kvist = await Kvist.launch(site, { config: "", signal });
 
   try {
     await kvist.settle(60_000);
     const engine = engineOf(kvist.dir);
 
-    for (let waited = 0; !existsSync(engine) && waited < 30_000; waited += 250) await sleep(250);
+    for (let waited = 0; !existsSync(engine) && waited < 30_000; waited += 250) {
+      await sleep(250, undefined, { signal });
+    }
 
     if (!existsSync(engine)) {
       throw new Error("could not fetch the filter lists; run with --no-adblock, or try online");
@@ -64,7 +67,12 @@ interface ScenarioLaunch {
   readonly launched: () => Kvist | undefined;
 }
 
-function context(site: Site, options: RunOptions, trace: string | undefined): ScenarioLaunch {
+interface TraceOutput {
+  readonly path: string | undefined;
+  readonly failed: (message: string) => void;
+}
+
+function context(site: Site, options: RunOptions, trace: TraceOutput): ScenarioLaunch {
   let current: Kvist | undefined;
   const base = options.adblock ? "" : "adblock = false\n";
 
@@ -78,7 +86,9 @@ function context(site: Site, options: RunOptions, trace: string | undefined): Sc
             if (options.adblock) copyEngine(ENGINE_CACHE, dir);
             request.seed?.(dir);
           },
-          trace,
+          trace: trace.path,
+          traceFailed: trace.failed,
+          signal: options.signal,
         });
 
         return current;
@@ -93,7 +103,7 @@ async function runOnce(
   site: Site,
   scenario: Scenario,
   options: RunOptions,
-  trace: string | undefined,
+  trace: TraceOutput,
 ): Promise<Metrics> {
   const { context: ctx, launched } = context(site, options, trace);
 
@@ -124,11 +134,13 @@ export function screenLocked(): boolean {
   return /"CGSSessionScreenIsLocked"=Yes/.test(out);
 }
 
-async function waitForUnlock(): Promise<void> {
+async function waitForUnlock(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+
   if (!screenLocked()) return;
   say("the screen is locked; waiting for it to unlock");
 
-  while (screenLocked()) await sleep(5_000);
+  while (screenLocked()) await sleep(LOCK_POLL, undefined, { signal });
 }
 
 /** Most times one run is played again because the screen locked during it. */
@@ -136,20 +148,27 @@ const LOCK_RETRIES = 3;
 
 const LOCK_POLL = 5_000;
 
-/** Plays `run` with the screen unlocked from start to end, again if it locked meanwhile. */
-async function lockFree(run: () => Promise<Metrics>): Promise<Metrics> {
+/** Discards a run if a screen lock was observed. Polling can miss brief locks. */
+async function lockFree(run: () => Promise<Metrics>, signal: AbortSignal): Promise<Metrics> {
   for (let attempt = 0; ; attempt++) {
-    await waitForUnlock();
+    await waitForUnlock(signal);
     let locked = false;
 
-    // Polled, so a lock and unlock in the middle of a run is seen too.
     const watch = setInterval(() => {
       locked ||= screenLocked();
     }, LOCK_POLL);
 
-    const metrics = await run().finally(() => clearInterval(watch));
+    const sawLock = () => locked || screenLocked();
 
-    if (!locked && !screenLocked()) return metrics;
+    try {
+      const metrics = await run();
+
+      if (!sawLock()) return metrics;
+    } catch (error) {
+      if (signal.aborted || !sawLock()) throw error;
+    } finally {
+      clearInterval(watch);
+    }
 
     if (attempt >= LOCK_RETRIES) throw new Error("the screen locked during every attempt");
     say("the screen locked during the run; playing it again");
@@ -157,9 +176,9 @@ async function lockFree(run: () => Promise<Metrics>): Promise<Metrics> {
 }
 
 /** One launch that is not measured, so the first measured run does not pay for a cold disk cache. */
-async function warmUp(site: Site): Promise<void> {
+async function warmUp(site: Site, signal: AbortSignal): Promise<void> {
   say("warming up");
-  const kvist = await Kvist.launch(site, { config: "adblock = false\n" });
+  const kvist = await Kvist.launch(site, { config: "adblock = false\n", signal });
 
   try {
     await kvist.settle();
@@ -168,37 +187,61 @@ async function warmUp(site: Site): Promise<void> {
   }
 }
 
+function makeTraceDir(): string {
+  const traces = join(PERF_DIR, "traces");
+
+  mkdirSync(traces, { recursive: true });
+
+  return mkdtempSync(join(traces, "run-"));
+}
+
 export async function run(options: RunOptions): Promise<Results> {
   const site = await serveSite();
   const startedAt = new Date();
 
   try {
-    const engine = options.adblock ? await ensureEngine(site) : null;
+    const { signal } = options;
 
-    await warmUp(site);
+    await waitForUnlock(signal);
+    const engine = options.adblock ? await ensureEngine(site, signal) : null;
+
+    await warmUp(site, signal);
+    const traceDir = options.trace ? makeTraceDir() : undefined;
     const scenarios: Record<string, Results["scenarios"][string]> = {};
 
     for (const scenario of options.scenarios) {
       const runs: Metrics[] = [];
       const errors: string[] = [];
+      const traceErrors: string[] = [];
 
       for (let i = 0; i < options.repeat; i++) {
         say(`${scenario.name} ${i + 1}/${options.repeat}: ${scenario.summary}`);
         const started = performance.now();
 
         const trace =
-          options.trace && i === 0
-            ? join(PERF_DIR, "traces", `${scenario.name}.pftrace`)
+          traceDir !== undefined && i === 0
+            ? join(traceDir, `${scenario.name}.pftrace`)
             : undefined;
 
-        if (trace !== undefined) mkdirSync(dirname(trace), { recursive: true });
-
         try {
-          runs.push(await lockFree(() => runOnce(site, scenario, options, trace)));
+          runs.push(
+            await lockFree(
+              () =>
+                runOnce(site, scenario, options, {
+                  path: trace,
+                  failed: (message) => {
+                    say(`trace not saved: ${message}`);
+                    traceErrors.push(message);
+                  },
+                }),
+              signal,
+            ),
+          );
           say(
             `${scenario.name} ${i + 1}/${options.repeat}: ${((performance.now() - started) / 1000).toFixed(1)} s`,
           );
         } catch (error) {
+          signal.throwIfAborted();
           const message = error instanceof Error ? error.message : String(error);
 
           errors.push(message);
@@ -206,12 +249,12 @@ export async function run(options: RunOptions): Promise<Results> {
         }
       }
 
-      scenarios[scenario.name] =
-        errors.length > 0
-          ? { runs, summary: summarizeRuns(runs), errors }
-          : { runs, summary: summarizeRuns(runs) };
+      const result = { runs, summary: summarizeRuns(runs), errors, traceErrors };
+
+      scenarios[scenario.name] = result;
     }
 
+    signal.throwIfAborted();
     const env: Environment = environment(root, versions);
 
     return {

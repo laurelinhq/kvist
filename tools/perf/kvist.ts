@@ -1,4 +1,5 @@
 // One isolated Kvist in perf mode, with the calls scenarios make on it.
+import { statSync } from "node:fs";
 import { Request } from "../../src/main/agent/protocol.ts";
 import type { Summary } from "../../src/shared/perf/stats.ts";
 import { launch, type Session, sendTo, shutdown, sleep } from "../drive/session.ts";
@@ -51,19 +52,22 @@ export interface KvistOptions {
   /** Writes into a new profile before Electron starts. */
   readonly seed?: (dir: string) => void;
   /** Where to save a Chromium trace of each launch; none when undefined. */
-  readonly trace?: string;
+  readonly trace?: string | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly traceFailed?: (message: string) => void;
 }
 
 export class Kvist {
   readonly site: Site;
   #session: Session;
-  #trace: string | undefined;
+  readonly #options: KvistOptions;
+  #tracing = false;
   #launches = 1;
 
-  private constructor(site: Site, session: Session, trace: string | undefined) {
+  private constructor(site: Site, session: Session, options: KvistOptions) {
     this.site = site;
     this.#session = session;
-    this.#trace = trace;
+    this.#options = options;
   }
 
   static async launch(site: Site, options: KvistOptions): Promise<Kvist> {
@@ -72,11 +76,21 @@ export class Kvist {
       args: ELECTRON_ARGS,
       env: { KVIST_PERF: "1" },
       seed: options.seed,
+      signal: options.signal,
     });
 
-    const kvist = new Kvist(site, session, options.trace);
+    const kvist = new Kvist(site, session, options);
 
-    await kvist.#startTrace();
+    try {
+      await kvist.#startTrace();
+    } catch (error) {
+      await kvist
+        .stop()
+        .catch((cleanup: Error) =>
+          process.stderr.write(`perf: could not stop Kvist: ${cleanup.message}\n`),
+        );
+      throw error;
+    }
 
     return kvist;
   }
@@ -86,7 +100,7 @@ export class Kvist {
   }
 
   send(body: Request, timeout?: number): Promise<unknown> {
-    return sendTo(this.#session, body, timeout);
+    return sendTo(this.#session, body, timeout, this.#options.signal);
   }
 
   url(path: string): string {
@@ -148,41 +162,88 @@ export class Kvist {
 
   /** Polls `check` until it answers true, every `every` ms, for up to `timeout` ms. */
   async until(check: () => Promise<boolean>, timeout = 10_000, every = 50): Promise<void> {
-    for (let waited = 0; !(await check()); waited += every) {
-      if (waited > timeout) throw new Error(`gave up waiting after ${timeout} ms`);
-      await sleep(every);
-    }
+    return pollUntil(check, timeout, every, this.#options.signal);
   }
 
   /** Quits, then starts again in the same profile, after `seed` writes into it. */
   async relaunch(seed?: (dir: string) => void): Promise<void> {
     await this.#stopTrace();
-    const dir = this.dir;
-
-    await shutdown(true);
-    seed?.(dir);
     this.#session = await launch({
-      profile: dir,
+      reuse: this.#session,
       args: ELECTRON_ARGS,
       env: { KVIST_PERF: "1" },
+      seed,
+      signal: this.#options.signal,
     });
     this.#launches++;
     await this.#startTrace();
   }
 
   async stop(): Promise<void> {
-    await this.#stopTrace().catch(() => undefined);
-    await shutdown();
+    try {
+      await this.#stopTrace();
+    } finally {
+      await shutdown(this.#session);
+    }
   }
 
   async #startTrace(): Promise<void> {
-    if (this.#trace !== undefined) await this.send(R.Trace.make({ action: "start" }));
+    if (this.#options.trace === undefined) return;
+    await this.send(R.Trace.make({ action: "start" }));
+    this.#tracing = true;
   }
 
   async #stopTrace(): Promise<void> {
-    if (this.#trace === undefined) return;
-    const path = this.#trace.replace(/\.pftrace$/, `-${this.#launches}.pftrace`);
+    const trace = this.#options.trace;
 
-    await this.send(R.Trace.make({ action: "stop", path }), 120_000);
+    if (!this.#tracing || trace === undefined) return;
+    this.#tracing = false;
+    const path = trace.replace(/\.pftrace$/, `-${this.#launches}.pftrace`);
+
+    try {
+      await this.send(R.Trace.make({ action: "stop", path }), 120_000);
+      const file = statSync(path, { throwIfNoEntry: false });
+
+      // Electron can resolve stopRecording even when it could not write the file.
+      if (file?.isFile() !== true || file.size === 0) throw new Error("no trace file written");
+    } catch (error) {
+      this.#options.traceFailed?.(`${path}: ${String(error)}`);
+    }
+  }
+}
+
+export async function pollUntil(
+  check: () => Promise<boolean>,
+  timeout: number,
+  every: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  const deadline = performance.now() + timeout;
+  const timer = new AbortController();
+  const stopped = signal === undefined ? timer.signal : AbortSignal.any([signal, timer.signal]);
+  const expired = () => new Error(`gave up waiting after ${timeout} ms`);
+
+  const limit = sleep(timeout, undefined, { signal: stopped }).then(() => {
+    throw expired();
+  });
+
+  void limit.catch(() => undefined);
+
+  try {
+    for (;;) {
+      stopped.throwIfAborted();
+
+      if (performance.now() >= deadline) throw expired();
+      const ready = await Promise.race([check(), limit]);
+      const remaining = deadline - performance.now();
+
+      if (remaining <= 0) throw expired();
+
+      if (ready) return;
+      await sleep(Math.min(every, remaining), undefined, { signal: stopped });
+    }
+  } finally {
+    timer.abort();
+    await limit.catch(() => undefined);
   }
 }

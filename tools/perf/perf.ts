@@ -1,7 +1,7 @@
 // Measures Kvist's memory and responsiveness. Run `pnpm perf help` for the commands.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { DriveError, readSession, shutdown } from "../drive/session.ts";
+import { DriveError } from "../drive/session.ts";
 import { compareTable, formatValue, type Results } from "./results.ts";
 import { PERF_DIR, run } from "./runner.ts";
 import { SCENARIOS } from "./scenarios/index.ts";
@@ -76,21 +76,35 @@ async function runCommand(args: ReadonlyArray<string>): Promise<void> {
 
   if (!Number.isInteger(repeat) || repeat < 1) usage("--repeat needs a whole number above 0");
 
-  // An interrupted run must not leave Kvist running in the background.
-  process.once("SIGINT", () => {
-    process.stderr.write("perf: interrupted; stopping Kvist\n");
-    const stop = readSession() === undefined ? Promise.resolve() : shutdown().then(() => undefined);
+  const interruption = new AbortController();
 
-    void stop.finally(() => process.exit(130));
-  });
+  const interrupt = (): void => {
+    if (interruption.signal.aborted) return;
+    process.stderr.write("perf: interrupted; cleaning up this run\n");
+    interruption.abort();
+  };
+
+  const scenarios = pickScenarios(named);
+
+  process.on("SIGINT", interrupt);
 
   const results = await run({
-    scenarios: pickScenarios(named),
+    scenarios,
     repeat,
     adblock: !named.has("no-adblock"),
     trace: named.has("trace"),
     quick,
-  });
+    signal: interruption.signal,
+  })
+    .catch((error: Error) => {
+      if (!interruption.signal.aborted) throw error;
+      process.exitCode = 130;
+
+      return undefined;
+    })
+    .finally(() => process.off("SIGINT", interrupt));
+
+  if (results === undefined) return;
 
   const stamp = results.createdAt.replace(/[:.]/g, "-");
 
@@ -102,7 +116,16 @@ async function runCommand(args: ReadonlyArray<string>): Promise<void> {
   writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`);
   process.stdout.write(`${out}\n`);
 
-  const failed = Object.entries(results.scenarios).filter(([, result]) => result.errors);
+  const failed = Object.values(results.scenarios).filter((result) => result.errors?.length);
+
+  const traceErrors = Object.values(results.scenarios).flatMap(
+    (result) => result.traceErrors ?? [],
+  );
+
+  if (traceErrors.length > 0) {
+    process.stderr.write(`perf: ${traceErrors.length} trace(s) could not be saved\n`);
+    process.exitCode = 1;
+  }
 
   if (failed.length > 0) {
     process.stderr.write(`perf: ${failed.length} scenario(s) had failed runs\n`);
@@ -124,6 +147,8 @@ function show([path = usage("show needs a results file")]: ReadonlyArray<string>
     }
 
     for (const error of scenario.errors ?? []) lines.push("", `failed run: ${error}`);
+
+    for (const error of scenario.traceErrors ?? []) lines.push("", `trace not saved: ${error}`);
   }
 
   process.stdout.write(`${lines.join("\n")}\n`);

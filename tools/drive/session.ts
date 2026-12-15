@@ -2,6 +2,7 @@
 // and `pnpm perf` share it, and with it one lock and one session record.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,12 +12,17 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { once } from "node:events";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Writable } from "node:stream";
+import { setTimeout as sleep } from "node:timers/promises";
+
+export { sleep };
+
 import { AGENT_PROFILE_MARKER, type Reply, Request } from "../../src/main/agent/protocol.ts";
 
 const R = Request.cases;
@@ -65,45 +71,66 @@ export function readSession(): Session | undefined {
   return record?.pid === undefined ? undefined : record;
 }
 
-export function request(socket: string, body: Request, timeout = 60_000): Promise<Reply> {
+export function request(
+  socket: string,
+  body: Request,
+  timeout = 60_000,
+  signal?: AbortSignal,
+): Promise<Reply> {
   return new Promise((done, failed) => {
+    signal?.throwIfAborted();
     const connection = connect(socket);
     let buffered = "";
 
-    const timer = setTimeout(() => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
       connection.destroy();
-      failed(new Error("the bridge did not answer"));
-    }, timeout);
+    };
 
+    const reject = (error: Error): void => {
+      finish();
+      failed(error);
+    };
+
+    const abort = () => reject(new DriveError("interrupted"));
+    const timer = setTimeout(() => reject(new Error("the bridge did not answer")), timeout);
+
+    signal?.addEventListener("abort", abort, { once: true });
     connection.setEncoding("utf8");
     connection.on("connect", () => connection.write(`${JSON.stringify(body)}\n`));
-    connection.on("error", (error) => {
-      clearTimeout(timer);
-      failed(error);
-    });
+    connection.on("error", reject);
+    connection.on("close", () => reject(new Error("the bridge closed without a complete reply")));
     connection.on("data", (chunk: string) => {
       buffered += chunk;
       const end = buffered.indexOf("\n");
 
       if (end === -1) return;
-      clearTimeout(timer);
-      connection.end();
-      // SAFETY: the bridge writes every line with `replyLine`, from a `Reply`.
-      done(JSON.parse(buffered.slice(0, end)) as Reply);
+      finish();
+
+      try {
+        // SAFETY: the bridge writes every line with `replyLine`, from a `Reply`.
+        done(JSON.parse(buffered.slice(0, end)) as Reply);
+      } catch (error) {
+        failed(error);
+      }
     });
   });
 }
 
 /** Sends one request and returns its value, or throws a `DriveError`. */
-export async function sendTo(session: Session, body: Request, timeout?: number): Promise<unknown> {
-  const reply = await request(session.socket, body, timeout).catch((error: Error) =>
+export async function sendTo(
+  session: Session,
+  body: Request,
+  timeout?: number,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const reply = await request(session.socket, body, timeout, signal).catch((error: Error) =>
     fail(`${error.message} (log: ${session.log})`),
   );
 
   return reply.ok ? reply.value : fail(reply.error);
 }
-
-export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export const alive = (pid: number): boolean => {
   try {
@@ -167,12 +194,13 @@ function saveRecord(record: SessionRecord): void {
 /** Deletes the profile before its record, so an interrupted cleanup can resume. */
 function cleanUp(record: SessionRecord): void {
   rmSync(record.dir, { recursive: true, force: true });
-  forget(record);
+  rmSync(sessionFile, { force: true });
 }
 
-/** Removes the record but keeps the profile, for a relaunch into it. */
-function forget(record: SessionRecord): void {
-  if (readRecord()?.dir === record.dir) rmSync(sessionFile, { force: true });
+function sameSession(record: SessionRecord | undefined, session: Session): boolean {
+  return (
+    record?.dir === session.dir && record.pid === session.pid && record.started === session.started
+  );
 }
 
 const SQLITE_BUSY = 5;
@@ -212,10 +240,19 @@ export function lock(): void {
 const LAUNCH_GATE = 'IFS= read -r line && [ "$line" = ready ] && exec "$@" </dev/null; exit 1';
 
 /** Closes the gate unopened, so the shell exits without starting Electron. */
-function abandonLaunch(child: ChildProcess, profile: StagedProfile, message: string): never {
+function abandonLaunch(child: ChildProcess, message: string): never {
   child.stdin?.destroy();
-  cleanUp(profile);
   fail(`${message}; Electron was not started`);
+}
+
+function cleanFailedStage(profile: StagedProfile): void {
+  try {
+    cleanUp(profile);
+  } catch (error) {
+    process.stderr.write(
+      `drive: profile cleanup failed: ${String(error)}; run \`pnpm drive stop\` to retry\n`,
+    );
+  }
 }
 
 function openGate(stdin: Writable): Promise<void> {
@@ -231,14 +268,17 @@ function openGate(stdin: Writable): Promise<void> {
 }
 
 /** Shows the log, then removes the session only once its process is known to be gone. */
-async function abandonSession(session: Session, reason: string): Promise<never> {
+async function abandonSession(session: Session, reason: string, retain: boolean): Promise<never> {
   process.stderr.write(readFileSync(session.log, "utf8").split("\n").slice(-30).join("\n"));
 
   if (!(await terminate(session)))
     fail(
       `${reason}, and pid ${session.pid} may still run; the session is kept. Run \`pnpm drive stop\` to retry cleanup.`,
     );
-  cleanUp(session);
+  const stage = { dir: session.dir };
+
+  if (retain) saveRecord(stage);
+  else cleanFailedStage(stage);
   fail(`${reason}; its log is above`);
 }
 
@@ -256,12 +296,13 @@ function makeProfile(dir: string, config: string | Buffer): void {
 }
 
 export interface LaunchOptions {
-  /** The new profile's `config.toml`. Ignored when `profile` is reused. */
+  /** The new profile's `config.toml`. Ignored on relaunch. */
   readonly config?: string | Buffer;
   /** Builds first even when `dist/` exists. */
   readonly build?: boolean;
-  /** Reuses a profile kept by `shutdown({ keepProfile: true })`. */
-  readonly profile?: string;
+  /** Stops this exact session, then starts again in its profile. */
+  readonly reuse?: Session;
+  readonly signal?: AbortSignal | undefined;
   /** Extra Electron switches, such as `--js-flags=--expose-gc`. */
   readonly args?: ReadonlyArray<string>;
   /** Extra environment for Electron. */
@@ -272,10 +313,16 @@ export interface LaunchOptions {
 
 /** Starts an isolated Kvist in the background and waits until it settles. */
 export async function launch(options: LaunchOptions = {}): Promise<Session> {
+  const { reuse, signal } = options;
+
+  signal?.throwIfAborted();
   lock();
   const previous = readRecord();
 
-  if (previous !== undefined) {
+  if (reuse !== undefined) {
+    if (!sameSession(previous, reuse)) fail("the session to relaunch is no longer recorded");
+    await quit(reuse);
+  } else if (previous !== undefined) {
     if (previous.pid !== undefined && alive(previous.pid))
       fail(`already running (pid ${previous.pid}); run \`pnpm drive stop\` first`);
     cleanUp(previous);
@@ -291,104 +338,140 @@ export async function launch(options: LaunchOptions = {}): Promise<Session> {
   }
 
   // Short, for the Unix socket path limit (104 bytes on macOS).
-  const dir = options.profile ?? mkdtempSync(join(tmpdir(), "kvist-agent-"));
+  const dir = reuse?.dir ?? mkdtempSync(join(tmpdir(), "kvist-agent-"));
   const profile: StagedProfile = { dir };
 
   // Publish the directory before copying any private config into it.
   try {
     saveRecord(profile);
   } catch (error) {
-    if (options.profile === undefined) rmSync(dir, { recursive: true, force: true });
+    if (reuse === undefined) rmSync(dir, { recursive: true, force: true });
     fail(`could not record the staged profile: ${String(error)}`);
   }
 
-  if (options.profile === undefined) makeProfile(dir, options.config ?? "");
-  options.seed?.(dir);
+  let gate: LaunchGate;
 
+  try {
+    signal?.throwIfAborted();
+
+    if (reuse === undefined) makeProfile(dir, options.config ?? "");
+    options.seed?.(dir);
+    gate = await spawnGate(dir, options);
+  } catch (error) {
+    if (reuse === undefined) cleanFailedStage(profile);
+    throw error;
+  }
+
+  const { stdin, session } = gate;
+  const { socket } = session;
+  const abandon = (reason: string) => abandonSession(session, reason, reuse !== undefined);
+
+  await openGate(stdin).catch((error: Error) =>
+    abandon(`could not open the launch gate: ${error.message}`),
+  );
+
+  for (let waited = 0; !existsSync(socket); waited += 100) {
+    if (signal?.aborted === true) await abandon("interrupted");
+
+    if (!alive(session.pid) || waited > 30_000) await abandon("Kvist did not start");
+    await sleep(100);
+  }
+
+  const settled = await request(socket, R.Settle.make({ timeout: 15_000 }), 20_000, signal).catch(
+    (error: Error) => abandon(`readiness check failed: ${error.message}`),
+  );
+
+  if (!settled.ok) return abandon(`readiness check failed: ${settled.error}`);
+
+  return session;
+}
+
+interface LaunchGate {
+  readonly stdin: Writable;
+  readonly session: Session;
+}
+
+async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGate> {
   const socket = join(dir, "bridge.sock");
 
   // A bridge that was killed leaves its socket, which would read as ready.
   rmSync(socket, { force: true });
   const log = join(dir, "kvist.log");
-  const output = openSync(log, "a");
   // SAFETY: outside Electron, the electron package exports its binary's path.
   const electron = createRequire(import.meta.url)("electron") as string;
 
-  const child = spawn(
-    "/bin/sh",
-    ["-c", LAUNCH_GATE, "kvist-drive-gate", electron, ...(options.args ?? []), "."],
-    {
-      cwd: root,
-      detached: true,
-      stdio: ["pipe", output, output],
-      env: {
-        ...process.env,
-        ...options.env,
-        KVIST_AGENT: "1",
-        KVIST_AGENT_SOCKET: socket,
-        XDG_CONFIG_HOME: join(dir, "config"),
-        XDG_DATA_HOME: join(dir, "data"),
-        XDG_CACHE_HOME: join(dir, "cache"),
-        // A test download lands in the temp dir, not the user's Downloads. A seeded `[downloads] dir` still wins.
-        XDG_DOWNLOAD_DIR: join(dir, "downloads"),
-        ELECTRON_ENABLE_LOGGING: "1",
+  const output = openSync(log, "a");
+  let child: ChildProcess;
+
+  try {
+    child = spawn(
+      "/bin/sh",
+      ["-c", LAUNCH_GATE, "kvist-drive-gate", electron, ...(options.args ?? []), "."],
+      {
+        cwd: root,
+        detached: true,
+        stdio: ["pipe", output, output],
+        env: {
+          ...process.env,
+          ...options.env,
+          KVIST_AGENT: "1",
+          KVIST_AGENT_SOCKET: socket,
+          XDG_CONFIG_HOME: join(dir, "config"),
+          XDG_DATA_HOME: join(dir, "data"),
+          XDG_CACHE_HOME: join(dir, "cache"),
+          // A test download lands in the temp dir, not the user's Downloads. A seeded `[downloads] dir` still wins.
+          XDG_DOWNLOAD_DIR: join(dir, "downloads"),
+          ELECTRON_ENABLE_LOGGING: "1",
+        },
       },
-    },
+    );
+  } finally {
+    closeSync(output);
+  }
+
+  await once(child, "spawn").catch((error: Error) =>
+    abandonLaunch(child, `could not run /bin/sh: ${error.message}`),
   );
-
-  const launchFailed = (error: Error) =>
-    abandonLaunch(child, profile, `could not run /bin/sh: ${error.message}`);
-
-  child.once("error", launchFailed);
-  await new Promise((done) => child.once("spawn", done));
-  child.off("error", launchFailed);
   child.unref();
 
-  const stdin = child.stdin ?? abandonLaunch(child, profile, "the launch shell has no stdin");
-  const pid = child.pid ?? abandonLaunch(child, profile, "the launch shell has no pid");
+  const stdin = child.stdin ?? abandonLaunch(child, "the launch shell has no stdin");
+  const pid = child.pid ?? abandonLaunch(child, "the launch shell has no pid");
 
-  const started =
-    psField(pid, "lstart") ?? abandonLaunch(child, profile, `ps could not read pid ${pid}`);
+  const started = psField(pid, "lstart") ?? abandonLaunch(child, `ps could not read pid ${pid}`);
 
   const session: Session = { dir, socket, pid, started, log };
 
   // The record lands before the gate opens, so `stop` can always find the Electron that follows.
   try {
+    options.signal?.throwIfAborted();
     saveRecord(session);
   } catch (error) {
-    abandonLaunch(child, profile, `could not save the session: ${String(error)}`);
+    abandonLaunch(child, `could not publish the session: ${String(error)}`);
   }
 
-  await openGate(stdin).catch((error: Error) =>
-    abandonSession(session, `could not open the launch gate: ${error.message}`),
-  );
-
-  for (let waited = 0; !existsSync(socket); waited += 100) {
-    if (!alive(session.pid) || waited > 30_000)
-      await abandonSession(session, "Kvist did not start");
-
-    await sleep(100);
-  }
-
-  // This child's own socket, not whatever the record says now.
-  const settled = await request(socket, R.Settle.make({ timeout: 15_000 }), 20_000).catch(
-    (error: Error) => abandonSession(session, `readiness check failed: ${error.message}`),
-  );
-
-  if (!settled.ok) return abandonSession(session, `readiness check failed: ${settled.error}`);
-
-  return session;
+  return { stdin, session };
 }
 
 export type Stopped = { readonly stopped: number } | { readonly removed: string };
 
-/**
- * Quits Kvist, then deletes its profile unless `keepProfile`. A kept profile
- * is no longer recorded: pass it to `launch` to start in it again.
- */
-export async function shutdown(keepProfile = false): Promise<Stopped> {
+async function quit(session: Session): Promise<void> {
+  if (!alive(session.pid)) return;
+  await request(session.socket, R.Quit.make({}), 5_000).catch(() => undefined);
+
+  for (let waited = 0; alive(session.pid) && waited < 10_000; waited += 100) await sleep(100);
+
+  if (!(await terminate(session)))
+    fail(`pid ${session.pid} may still run, or ps could not check it; the session is kept`);
+}
+
+/** Without an expected session, this is an explicit `drive stop`. */
+export async function shutdown(expected?: Session): Promise<Stopped | undefined> {
   lock();
-  const session = readRecord() ?? fail("not running");
+  const session = readRecord();
+
+  if (expected !== undefined && !sameSession(session, expected)) return undefined;
+
+  if (session === undefined) return fail("not running");
 
   if (session.pid === undefined) {
     cleanUp(session);
@@ -396,17 +479,9 @@ export async function shutdown(keepProfile = false): Promise<Stopped> {
     return { removed: session.dir };
   }
 
-  if (alive(session.pid)) {
-    await request(session.socket, R.Quit.make({}), 5_000).catch(() => undefined);
+  await quit(session);
 
-    for (let waited = 0; alive(session.pid) && waited < 10_000; waited += 100) await sleep(100);
-
-    if (!(await terminate(session)))
-      fail(`pid ${session.pid} may still run, or ps could not check it; the session is kept`);
-  }
-
-  if (keepProfile) forget(session);
-  else cleanUp(session);
+  if (sameSession(readRecord(), session)) cleanUp(session);
 
   return { stopped: session.pid };
 }
