@@ -61,12 +61,16 @@ function pickScenarios(named: ReadonlyMap<string, string>) {
 
   if (asked === undefined) return SCENARIOS;
 
-  return asked
-    .split(",")
-    .map(
-      (name) =>
-        SCENARIOS.find((scenario) => scenario.name === name) ?? usage(`no scenario called ${name}`),
+  const seen = new Set<string>();
+
+  return asked.split(",").map((name) => {
+    if (seen.has(name)) usage(`scenario ${name} was selected more than once; use --repeat`);
+    seen.add(name);
+
+    return (
+      SCENARIOS.find((scenario) => scenario.name === name) ?? usage(`no scenario called ${name}`)
     );
+  });
 }
 
 async function runCommand(args: ReadonlyArray<string>): Promise<void> {

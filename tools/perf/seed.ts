@@ -1,4 +1,6 @@
-// Writes test data into an agent profile before Kvist starts.
+// Prepares and checks test data in an agent profile before Kvist starts.
+import { Result, Schema } from "effect";
+import type { BrowserState } from "../../src/shared/schema/browser.ts";
 import { copyFileSync, existsSync, mkdirSync, utimesSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -25,6 +27,37 @@ export function copyEngine(cache: string, profile: string): void {
   const now = new Date();
 
   utimesSync(target, now, now);
+}
+
+const SavedTabs = Schema.Struct({
+  tabs_json: Schema.fromJsonString(Schema.Array(Schema.NonEmptyString)),
+  active_index: Schema.Int,
+});
+
+/** Checks the close-time snapshot after Kvist exits and before the replacement starts. */
+export function verifySavedTabs(profile: string, browser: BrowserState): void {
+  const database = new DatabaseSync(databaseOf(profile), { readOnly: true });
+
+  try {
+    const row = database.prepare("SELECT tabs_json, active_index FROM session WHERE id = 1").get();
+    const saved = Schema.decodeUnknownResult(SavedTabs)(row);
+
+    if (Result.isFailure(saved)) throw new Error("Kvist did not save a valid tab list on quit");
+    const { tabs_json: urls, active_index: selected } = saved.success;
+
+    const active =
+      browser.activeId === null ? 0 : browser.tabs.findIndex((tab) => tab.id === browser.activeId);
+
+    if (
+      urls.length !== browser.tabs.length ||
+      selected !== active ||
+      browser.tabs.some((tab, index) => tab.url !== urls[index])
+    ) {
+      throw new Error("Kvist's saved session does not match the tabs open before quit");
+    }
+  } finally {
+    database.close();
+  }
 }
 
 const HOSTS = [

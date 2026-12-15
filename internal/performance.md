@@ -40,7 +40,9 @@ To compare two commits, run both on the same machine, plugged in, with
 nothing heavy running. Build each commit before you run it. Numbers from
 different machines do not compare.
 
-If a run is interrupted, `pnpm drive stop` cleans up what it left.
+While a run owns the Drive session, `pnpm drive` rejects `keys`, `dispatch`,
+`eval` and `raise`. Read-only inspection still works. If a run is interrupted,
+`pnpm drive stop` cleans up what it left.
 
 ## What a run does
 
@@ -99,6 +101,10 @@ other loops still contribute to the sample.
 | `history-100k` | Seed 100k history rows, then type two words in the omnibox.     |
 | `keys`         | 200 × `j` on a long page in one burst, then 30 × `i` / `<Esc>`. |
 | `churn-500`    | Open and close 500 tabs, 10 at a time.                          |
+
+Before measuring `restore-50`, the runner checks that Kvist saved the tab order
+and selection on quit. A missing or mismatched snapshot fails the scenario
+before relaunch.
 
 ## Metrics
 

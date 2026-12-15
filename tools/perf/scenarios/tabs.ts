@@ -1,7 +1,10 @@
 // Many tabs: opening them, restoring them, and opening and closing them for a long time.
+import { Schema } from "effect";
+import { BrowserState } from "../../../src/shared/schema/browser.ts";
 import type { Kvist } from "../kvist.ts";
 import { probeMetrics, sampleMemory } from "../metrics.ts";
 import type { Metrics } from "../results.ts";
+import { verifySavedTabs } from "../seed.ts";
 import type { Scenario } from "./scenario.ts";
 
 /** Opens `count` light pages, each in the background but the last, and returns their ids. */
@@ -83,7 +86,12 @@ export const restore50: Scenario = {
     await kvist.settle();
     await openPages(kvist, RESTORED);
     await kvist.settle(120_000);
-    await kvist.relaunch();
+
+    const expected = Schema.decodeUnknownSync(BrowserState)(
+      await kvist.state("chrome", "main.browser"),
+    );
+
+    await kvist.relaunch((profile) => verifySavedTabs(profile, expected));
 
     let prompt: number | undefined;
 
