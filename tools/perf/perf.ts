@@ -149,6 +149,8 @@ function show([path = usage("show needs a results file")]: ReadonlyArray<string>
     for (const error of scenario.errors ?? []) lines.push("", `failed run: ${error}`);
 
     for (const error of scenario.traceErrors ?? []) lines.push("", `trace not saved: ${error}`);
+
+    for (const file of scenario.traceFiles ?? []) lines.push("", `trace: ${file}`);
   }
 
   process.stdout.write(`${lines.join("\n")}\n`);

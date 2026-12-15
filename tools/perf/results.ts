@@ -21,6 +21,8 @@ export interface ScenarioResult {
   /** Why runs are missing, one entry per failed run. */
   readonly errors?: ReadonlyArray<string>;
   readonly traceErrors?: ReadonlyArray<string>;
+  /** Traces of the first repetition's accepted attempt, relative to the checkout. */
+  readonly traceFiles?: ReadonlyArray<string>;
 }
 
 export interface Environment {

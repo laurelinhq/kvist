@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { root, sleep } from "../drive/session.ts";
 import { Kvist } from "./kvist.ts";
 import {
@@ -70,6 +70,7 @@ interface ScenarioLaunch {
 interface TraceOutput {
   readonly path: string | undefined;
   readonly failed: (message: string) => void;
+  readonly saved: (path: string) => void;
 }
 
 function context(site: Site, options: RunOptions, trace: TraceOutput): ScenarioLaunch {
@@ -88,6 +89,7 @@ function context(site: Site, options: RunOptions, trace: TraceOutput): ScenarioL
           },
           trace: trace.path,
           traceFailed: trace.failed,
+          traceSaved: trace.saved,
           signal: options.signal,
         });
 
@@ -149,7 +151,10 @@ const LOCK_RETRIES = 3;
 const LOCK_POLL = 5_000;
 
 /** Discards a run if a screen lock was observed. Polling can miss brief locks. */
-async function lockFree(run: () => Promise<Metrics>, signal: AbortSignal): Promise<Metrics> {
+async function lockFree(
+  run: (attempt: number) => Promise<Metrics>,
+  signal: AbortSignal,
+): Promise<Metrics> {
   for (let attempt = 0; ; attempt++) {
     await waitForUnlock(signal);
     let locked = false;
@@ -161,7 +166,7 @@ async function lockFree(run: () => Promise<Metrics>, signal: AbortSignal): Promi
     const sawLock = () => locked || screenLocked();
 
     try {
-      const metrics = await run();
+      const metrics = await run(attempt + 1);
 
       if (!sawLock()) return metrics;
     } catch (error) {
@@ -213,30 +218,37 @@ export async function run(options: RunOptions): Promise<Results> {
       const runs: Metrics[] = [];
       const errors: string[] = [];
       const traceErrors: string[] = [];
+      const traceFiles: string[] = [];
 
       for (let i = 0; i < options.repeat; i++) {
         say(`${scenario.name} ${i + 1}/${options.repeat}: ${scenario.summary}`);
         const started = performance.now();
 
-        const trace =
-          traceDir !== undefined && i === 0
-            ? join(traceDir, `${scenario.name}.pftrace`)
-            : undefined;
+        const attemptFiles: string[] = [];
+        const attemptErrors: string[] = [];
 
         try {
-          runs.push(
-            await lockFree(
-              () =>
-                runOnce(site, scenario, options, {
-                  path: trace,
-                  failed: (message) => {
-                    say(`trace not saved: ${message}`);
-                    traceErrors.push(message);
-                  },
-                }),
-              signal,
-            ),
-          );
+          const metrics = await lockFree((attempt) => {
+            attemptFiles.length = 0;
+            attemptErrors.length = 0;
+
+            const path =
+              traceDir !== undefined && i === 0
+                ? join(traceDir, `${scenario.name}-attempt-${attempt}.pftrace`)
+                : undefined;
+
+            return runOnce(site, scenario, options, {
+              path,
+              saved: (file) => attemptFiles.push(relative(root, file)),
+              failed: (message) => {
+                say(`trace not saved: ${message}`);
+                attemptErrors.push(message);
+              },
+            });
+          }, signal);
+
+          runs.push(metrics);
+          traceFiles.push(...attemptFiles);
           say(
             `${scenario.name} ${i + 1}/${options.repeat}: ${((performance.now() - started) / 1000).toFixed(1)} s`,
           );
@@ -246,10 +258,12 @@ export async function run(options: RunOptions): Promise<Results> {
 
           errors.push(message);
           say(`${scenario.name} ${i + 1}/${options.repeat} failed: ${message}`);
+        } finally {
+          traceErrors.push(...attemptErrors);
         }
       }
 
-      const result = { runs, summary: summarizeRuns(runs), errors, traceErrors };
+      const result = { runs, summary: summarizeRuns(runs), errors, traceErrors, traceFiles };
 
       scenarios[scenario.name] = result;
     }

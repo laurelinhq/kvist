@@ -125,13 +125,15 @@ prints a megabyte as 1024 × 1024 bytes, and so does this page.
 
 ## Traces
 
-`pnpm perf run --trace` saves a Chromium trace of each scenario's first run
-to `.perf/traces/run-*/<scenario>-<launch>.pftrace`, in Perfetto's protobuf
-format. Kvist writes inside its private profile, then the runner copies the
-file to the results directory. A scenario that relaunches Kvist writes one
-file per launch. Open them in [Perfetto](https://ui.perfetto.dev). If a trace cannot be saved, the
-results keep the measurements, report the trace error, and the command exits
-with status 1.
+`pnpm perf run --trace` saves Chromium traces for the first repetition of each
+scenario. Open them in [Perfetto](https://ui.perfetto.dev). Kvist writes the trace
+inside its private profile. The runner copies it to
+`.perf/traces/run-*/<scenario>-attempt-<attempt>-<launch>.pftrace`.
+
+Each retry gets its own attempt number, and a relaunch gets a separate file.
+The results list only the trace files for the attempt whose measurements were
+kept. If a trace for that attempt cannot be saved, the results keep the
+measurements, report the error, and the command exits with status 1.
 
 ## Baselines
 

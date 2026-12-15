@@ -57,6 +57,7 @@ export interface KvistOptions {
   readonly trace?: string | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly traceFailed?: (message: string) => void;
+  readonly traceSaved?: (path: string) => void;
 }
 
 export class Kvist {
@@ -210,6 +211,7 @@ export class Kvist {
       // Electron can resolve stopRecording even when it could not write the file.
       if (file?.isFile() !== true || file.size === 0) throw new Error("no trace file written");
       copyFileSync(source, path);
+      this.#options.traceSaved?.(path);
     } catch (error) {
       this.#options.traceFailed?.(`${path}: ${String(error)}`);
     }
