@@ -102,7 +102,8 @@ runner.
 ## Metrics
 
 The unit follows the name: `*.count` and `*.messages` are counts, `memory.*`,
-`heap.*` and `*.bytes` are bytes, everything else is milliseconds.
+`heap.*` and `*.bytes` are bytes, everything else is milliseconds. `pnpm perf`
+prints a megabyte as 1024 × 1024 bytes, and so does this page.
 
 | Metric                                             | Meaning                                                                                                                                                                      |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -130,4 +131,93 @@ them in [Perfetto](https://ui.perfetto.dev).
 
 ## Baselines
 
-<!-- Filled in from the first full runs; see the section below. -->
+The first baselines came from two full runs (`pnpm perf run`, 3 runs per
+scenario) on commit `69911e8`. The values below are medians of all six runs.
+They were taken on an Apple M1 Max with 64 GB of RAM, macOS 27.2, on AC
+power, with Electron 45.6.1 (Chromium 156) and ad blocking on. They hold for
+that machine only. Run your own baseline before you compare.
+
+| Scenario       | Metric                          |                                 Baseline |
+| -------------- | ------------------------------- | ---------------------------------------: |
+| `startup`      | `startup.chrome-first-frame`    |                                  1180 ms |
+| `startup`      | `startup.first-tab-loaded`      |                                  1354 ms |
+| `idle`         | `memory.total`                  |                                   292 MB |
+| `idle`         | `memory.main`                   |                                   121 MB |
+| `idle`         | `memory.gpu`                    |                                   102 MB |
+| `idle`         | `memory.chrome`                 |                                    34 MB |
+| `idle`         | `memory.tab` (the new-tab page) |                                    30 MB |
+| `idle`         | `memory.network`                |                                   7.2 MB |
+| `idle`         | `eld.p99`                       |                                  1.36 ms |
+| `heavy`        | `heavy.load`                    |                                  2085 ms |
+| `heavy`        | `memory.tab`                    |                                   199 MB |
+| `heavy`        | `adblock.beforeRequest.p99`     |                                  0.26 ms |
+| `heavy`        | `adblock.beforeRequest.total`   |                  8.1 ms for 309 requests |
+| `tabs-10`      | `memory.total`                  |                                   532 MB |
+| `tabs-10`      | `memory.tab.mean`               |                                    23 MB |
+| `tabs-10`      | `hidden.*`                      | `hidden`, 0 frames, 3 timer ticks in 2 s |
+| `tabs-50`      | `memory.total`                  |                                  1490 MB |
+| `tabs-50`      | `memory.tab.mean`               |                                    22 MB |
+| `tabs-50`      | `memory.main`                   |                                   214 MB |
+| `tabs-50`      | `ipc.chrome.snapshot.bytes`     |                                   1.4 MB |
+| `tabs-50`      | `eld.p99`                       |                                  3.82 ms |
+| `restore-50`   | `restore.load`                  |                                  3323 ms |
+| `restore-50`   | `eld.max`                       |                                   114 ms |
+| `history-100k` | `completion.omnibox.p50`        |                                  20.2 ms |
+| `history-100k` | `completion.omnibox.p99`        |                                  51.4 ms |
+| `history-100k` | `eld.p99`                       |                                  18.6 ms |
+| `keys`         | `keys.update.p99`               |                                  0.03 ms |
+| `keys`         | `keys.screen.p50`               |                                  1.60 ms |
+| `keys`         | `keys.screen.p99`               |                                  21.1 ms |
+| `churn-500`    | `memory.delta.main`             |                                   +17 MB |
+| `churn-500`    | `memory.delta.chrome`           |                                  +9.6 MB |
+| `churn-500`    | `heap.delta.main.used`          |                                  +4.3 MB |
+| `churn-500`    | `webContents.delta.count`       |                                        0 |
+
+What the first numbers show:
+
+- **Hidden tabs are throttled.** A tab hidden with `setVisible(false)`
+  reports `hidden`, paints nothing, and runs a 10 ms timer about once a
+  second.
+- **Restore blocks main for about 110 ms.** One Cmd,
+  `SessionRestoreDecided`, creates all 50 tab views in one go. KVI-88 (lazy
+  restore) targets this.
+- **Completion blocks main.** With 100k history rows, a query takes 20 ms at
+  the median and 51 ms at worst. All of it is `history.search`: SQLite runs on
+  main's thread, so typing raises the event-loop p99 to 18.6 ms. KVI-94 moves it off main.
+- **The chrome gets full snapshots.** Opening 50 tabs pushes 1.4 MB to the
+  chrome, about 13 KB a message at 50 tabs. KVI-96 targets this.
+- **Main is the largest fixed cost.** At idle, main uses 121 MB, more than
+  the GPU process. Most of it is Node, the app code and the ad-block engine.
+  This has not been broken down yet.
+- **Churn leaves some growth.** After opening and closing 500 tabs, every
+  webContents and process is gone, but main grows by about 17 MB and the
+  chrome by about 10 MB. Main's JS heap grows by 4.3 MB. This is worth a
+  longer run to tell a slow leak from caches that settle.
+- **Key-to-screen p99 is above one frame.** The median is 1.6 ms. The slowest
+  key of 60 takes about 20 ms.
+
+## Proposed budgets
+
+Starting points for KVI-97, from the baselines above. Memory budgets are for
+this machine; a CI machine needs its own.
+
+| Budget                                                         | Proposed  | Baseline | Today                                     |
+| -------------------------------------------------------------- | --------- | -------- | ----------------------------------------- |
+| Main event-loop p99, every scenario                            | < 10 ms   | 18.6 ms  | broken in `history-100k`                  |
+| Main event-loop max, every scenario                            | < 50 ms   | 114 ms   | broken in `restore-50` and `history-100k` |
+| `keys.update.p99`                                              | < 1 ms    | 0.03 ms  | met                                       |
+| `keys.screen.p50` (one frame at 120 Hz)                        | < 8 ms    | 1.6 ms   | met                                       |
+| `keys.screen.p99` (one frame at 60 Hz)                         | < 16.7 ms | 21.1 ms  | broken                                    |
+| `completion.omnibox.p50` at 100k rows                          | < 30 ms   | 20.2 ms  | met                                       |
+| `completion.omnibox.p99` at 100k rows                          | < 30 ms   | 51.4 ms  | broken                                    |
+| `adblock.beforeRequest.p99`                                    | < 0.5 ms  | 0.26 ms  | met                                       |
+| `startup.first-tab-loaded`                                     | < 1.5 s   | 1.35 s   | met                                       |
+| `idle` `memory.total`                                          | < 310 MB  | 292 MB   | met                                       |
+| `tabs-50` `memory.tab.mean`                                    | < 25 MB   | 22 MB    | met                                       |
+| `hidden.visible.count`, `hidden.raf.count`                     | 0         | 0        | met                                       |
+| `churn-500` `webContents.delta.count`, `processes.delta.count` | 0         | 0        | met                                       |
+| `churn-500` `memory.delta.main`                                | < 25 MB   | 17 MB    | met                                       |
+
+The deterministic counts (hidden-tab checks, churn counts, blocked requests,
+request counts) are good first gates. The timing budgets suit a trend, or a
+gate with a margin, on a fixed machine.
