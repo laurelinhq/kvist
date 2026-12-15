@@ -124,8 +124,9 @@ The unit follows the name: `*.count` and `*.messages` are counts, `memory.*`,
 ## Traces
 
 `pnpm perf run --trace` saves a Chromium trace of each scenario's first run
-to `.perf/traces/`. A scenario that relaunches Kvist writes one file per
-launch. Open them in [Perfetto](https://ui.perfetto.dev).
+to `.perf/traces/<scenario>-<launch>.pftrace`, in Perfetto's protobuf
+format. A scenario that relaunches Kvist writes one file per launch. Open
+them in [Perfetto](https://ui.perfetto.dev).
 
 ## Baselines
 

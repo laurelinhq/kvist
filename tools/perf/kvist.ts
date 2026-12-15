@@ -181,7 +181,7 @@ export class Kvist {
 
   async #stopTrace(): Promise<void> {
     if (this.#trace === undefined) return;
-    const path = this.#trace.replace(/\.json$/, `-${this.#launches}.json`);
+    const path = this.#trace.replace(/\.pftrace$/, `-${this.#launches}.pftrace`);
 
     await this.send(R.Trace.make({ action: "stop", path }), 120_000);
   }

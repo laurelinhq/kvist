@@ -187,7 +187,9 @@ export async function run(options: RunOptions): Promise<Results> {
         const started = performance.now();
 
         const trace =
-          options.trace && i === 0 ? join(PERF_DIR, "traces", `${scenario.name}.json`) : undefined;
+          options.trace && i === 0
+            ? join(PERF_DIR, "traces", `${scenario.name}.pftrace`)
+            : undefined;
 
         if (trace !== undefined) mkdirSync(dirname(trace), { recursive: true });
 
