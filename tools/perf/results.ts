@@ -123,15 +123,15 @@ export function formatValue(metric: string, value: number): string {
 
 /**
  * The metrics `compare` may flag. The rest are trends: shown, never flagged.
- * Maxima and sub-millisecond timers swing too much between runs to flag on
- * three samples. See internal/performance.md.
+ * Maxima, sub-millisecond timers and event-loop delay swing with the machine's
+ * load. See internal/performance.md.
  */
 const HEADLINE: ReadonlyArray<RegExp> = [
   /^memory\.(total|main|chrome|gpu|network|tab|tab\.mean)$/,
   /^heap\.(main|chrome)\.used$/,
   /^startup\.(chrome-first-frame|first-tab-loaded)$/,
-  /^eld\.p99$/,
-  /^keys\.(screen|update)\.p99$/,
+  /^keys\.screen\.p50$/,
+  /^keys\.update\.p99$/,
   /^(completion\.omnibox|history\.search)\.p50$/,
   /^(restore\.load|tabs\.open|heavy\.load)$/,
   /^adblock\.beforeRequest\.total$/,

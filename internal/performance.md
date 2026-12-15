@@ -27,10 +27,14 @@ overlap, and the medians differ by more than the threshold and by more than
 either file's spread. It never fails a build. Failing on a budget is KVI-97.
 
 Headline metrics are listed in `HEADLINE` in `tools/perf/results.ts`:
-memory, heaps, startup paints, event-loop p99, key and completion times, load
-times, snapshot bytes, and the leak counts. Every other metric is a trend,
-marked `~`. Maxima and sub-millisecond timers swing so much between runs that
-three samples on each side would flag some of them on almost every compare.
+memory, heaps, startup paints, key and completion times, load times, snapshot
+bytes, and the leak counts. Every other metric is a trend, marked `~`. Maxima
+and sub-millisecond timers swing so much between runs that three samples on
+each side would flag some of them on almost every compare.
+
+Event-loop delay is a trend too. Below a few milliseconds it follows the rest
+of the machine's load: two sessions on one commit gave an idle p99 of 2.8 ms
+and 1.3 ms. Check it against its budget instead.
 
 To compare two commits, run both on the same machine, plugged in, with
 nothing heavy running. Build each commit before you run it. Numbers from
