@@ -340,7 +340,7 @@ export async function launch(options: LaunchOptions = {}): Promise<Session> {
 
   signal?.throwIfAborted();
 
-  if (reuse !== undefined) await quit(reuse);
+  if (reuse !== undefined) await quit(reuse, "relaunch");
 
   // Short, for the Unix socket path limit (104 bytes on macOS).
   const dir = reuse?.dir ?? mkdtempSync(join(tmpdir(), "kvist-agent-"));
@@ -457,11 +457,25 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
 
 export type Stopped = { readonly stopped: number } | { readonly removed: string };
 
-async function quit(session: Session): Promise<void> {
-  if (!alive(session.pid)) return;
-  await request(session.socket, R.Quit.make({}), 5_000).catch(() => undefined);
+async function quit(session: Session, goal: "stop" | "relaunch"): Promise<void> {
+  if (!alive(session.pid)) {
+    if (goal === "relaunch") fail("Kvist exited before it could save the session for relaunch");
+
+    return;
+  }
+
+  const reply = await request(session.socket, R.Quit.make({}), 5_000).catch(() => undefined);
+
+  if (goal === "relaunch" && reply?.ok !== true) {
+    fail("Kvist did not acknowledge quit; cannot rely on its saved session for relaunch");
+  }
 
   for (let waited = 0; alive(session.pid) && waited < 10_000; waited += 100) await sleep(100);
+
+  if (!alive(session.pid)) return;
+
+  if (goal === "relaunch")
+    fail("Kvist did not quit on its own; cannot relaunch with a saved session");
 
   if (!(await terminate(session)))
     fail(`pid ${session.pid} may still run, or ps could not check it; the session is kept`);
@@ -482,7 +496,7 @@ export async function shutdown(expected?: Session): Promise<Stopped | undefined>
     return { removed: session.dir };
   }
 
-  await quit(session);
+  await quit(session, "stop");
 
   if (sameSession(readRecord(), session)) cleanUp(session);
 
