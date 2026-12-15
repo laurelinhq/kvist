@@ -1,58 +1,71 @@
-/**
- * When a chrome-side document paints, for `pnpm perf`. Times are wall-clock
- * milliseconds, so the runner can pair them with key arrivals in main.
- */
+import { Effect } from "effect";
+import type { Mode } from "../schema/browser";
+
+export interface ModePaint {
+  readonly mode: Mode;
+  /** When the frame began, and when its post-paint task ran, on the same clock. */
+  readonly beforePaint: number;
+  readonly at: number;
+}
+
 export interface Frames {
-  /** The document's model changed; note the first paint that shows it. */
-  readonly changed: () => void;
-  /** The first paint, and the paints after changes, since the last reset. */
+  readonly changed: (mode: Mode) => void;
   readonly take: (reset?: boolean) => {
     readonly firstFrame: number | null;
-    readonly frames: ReadonlyArray<number>;
+    readonly frames: ReadonlyArray<ModePaint>;
   };
 }
 
-/** Most paints kept between two reads. */
 const LIMIT = 4096;
-
 const epochNow = (): number => performance.timeOrigin + performance.now();
 
-/**
- * Calls `done` once the next frame has been painted. A rAF callback runs
- * before paint, so a message posted from it lands after.
- */
-function afterNextPaint(done: (at: number) => void): void {
-  requestAnimationFrame(() => {
-    const channel = new MessageChannel();
-
-    channel.port1.onmessage = () => {
-      channel.port1.close();
-      done(epochNow());
-    };
-
-    channel.port2.postMessage(null);
-  });
-}
-
-/** Starts watching paints, and exposes them on `globalThis.__kvist.perf` for the bridge. */
-export function watchFrames(): Frames {
+function start(initial: Mode) {
   let firstFrame: number | null = null;
-  let frames: number[] = [];
-  let waiting = false;
+  let frames: ModePaint[] = [];
+  let mode = initial;
+  let pending: Mode | undefined;
+  let raf: number | undefined;
+  let channel: MessageChannel | undefined;
 
-  afterNextPaint((at) => {
-    firstFrame = at;
-  });
+  const closeChannel = (): void => {
+    channel?.port1.close();
+    channel?.port2.close();
+    channel = undefined;
+  };
 
-  const frameProbe: Frames = {
-    changed: () => {
-      if (waiting) return;
-      waiting = true;
-      afterNextPaint((at) => {
-        waiting = false;
+  const schedule = (): void => {
+    if (raf !== undefined || channel !== undefined) return;
+    raf = requestAnimationFrame(() => {
+      raf = undefined;
+      const paintedMode = pending;
+      const beforePaint = epochNow();
 
-        if (frames.length < LIMIT) frames.push(at);
-      });
+      pending = undefined;
+      // A rAF callback runs before paint. This task runs after that frame's render work.
+      channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        closeChannel();
+        const at = epochNow();
+
+        firstFrame ??= at;
+
+        if (paintedMode !== undefined && frames.length < LIMIT) {
+          frames.push({ mode: paintedMode, beforePaint, at });
+        }
+
+        if (pending !== undefined) schedule();
+      };
+
+      channel.port2.postMessage(null);
+    });
+  };
+
+  const probe: Frames = {
+    changed: (next) => {
+      if (next === mode) return;
+      mode = next;
+      pending = next;
+      schedule();
     },
     take: (reset = false) => {
       const taken = { firstFrame, frames };
@@ -63,11 +76,27 @@ export function watchFrames(): Frames {
     },
   };
 
-  // SAFETY: `__kvist` is shared with `tea/inspect.ts`, which owns `loops`; this file owns `perf`.
+  // SAFETY: `tea/inspect.ts` owns `loops`; only the frame probe writes `perf`.
   const global = globalThis as { __kvist?: { perf?: Frames } };
 
   global.__kvist ??= {};
-  global.__kvist.perf = frameProbe;
+  global.__kvist.perf = probe;
+  schedule();
 
-  return frameProbe;
+  return {
+    probe,
+    close: () => {
+      if (raf !== undefined) cancelAnimationFrame(raf);
+      closeChannel();
+
+      if (global.__kvist?.perf === probe) delete global.__kvist.perf;
+    },
+  };
 }
+
+/** Publishes the paint probe for as long as the chrome document scope is open. */
+export const watchFrames = (initial: Mode) =>
+  Effect.acquireRelease(
+    Effect.sync(() => start(initial)),
+    ({ close }) => Effect.sync(close),
+  ).pipe(Effect.map(({ probe }) => probe));

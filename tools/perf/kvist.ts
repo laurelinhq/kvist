@@ -1,6 +1,8 @@
 // One isolated Kvist in perf mode, with the calls scenarios make on it.
 import { statSync } from "node:fs";
+import type { KeyArrival } from "../../src/main/agent/perf.ts";
 import { Request } from "../../src/main/agent/protocol.ts";
+import type { ModePaint } from "../../src/shared/perf/frames.ts";
 import type { Summary } from "../../src/shared/perf/stats.ts";
 import { launch, type Session, sendTo, shutdown, sleep } from "../drive/session.ts";
 import type { Site } from "./server.ts";
@@ -31,7 +33,7 @@ export interface PerfReply {
     readonly eventLoopDelay: { readonly p50: number; readonly p99: number; readonly max: number };
     readonly timers: Readonly<Record<string, Summary>>;
     readonly counters: Readonly<Record<string, number>>;
-    readonly keys: ReadonlyArray<number>;
+    readonly keys: ReadonlyArray<KeyArrival>;
     readonly ipc: Readonly<Record<string, Record<"in" | "out", Record<string, Traffic>>>>;
     readonly heap: { readonly heapUsed: number; readonly rss: number };
     readonly versions: Readonly<Record<string, string>>;
@@ -40,7 +42,7 @@ export interface PerfReply {
   readonly frames: {
     readonly paints: {
       readonly firstFrame: number | null;
-      readonly frames: ReadonlyArray<number>;
+      readonly frames: ReadonlyArray<ModePaint>;
     } | null;
     /** How far the chrome's clock runs ahead of main's. */
     readonly clock: { readonly roundTrip: number; readonly offset: number };

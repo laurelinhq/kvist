@@ -129,13 +129,16 @@ export default defineConfig({
           "tools/perf/**",
         ],
         rules: {
-          // Msgs leave as JSON over the socket; the bridge decodes them with the loop's schema.
-          "anti-slop-effect/no-manual-tagged-construction": "off",
           "anti-slop/no-unknown-parameters": "off",
           "anti-slop/no-unknown-returns": "off",
           "anti-slop/no-unsafe-dictionary-type": "off",
           "anti-slop/no-runtime-typeof": "off",
         },
+      },
+      {
+        // The bridge decodes these JSON Msgs with the receiving loop's schema.
+        files: ["tools/perf/kvist.ts", "tools/perf/scenarios/tabs.ts"],
+        rules: { "anti-slop-effect/no-manual-tagged-construction": "off" },
       },
       {
         // A program decides; it never does. No runtime, no platform, no

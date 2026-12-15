@@ -80,6 +80,9 @@ if (!gotTheLock) {
     }
   });
 
+  // Close the runtime on quit, which cannot be cancelled like will-quit.
+  app.once("quit", () => disposeNow(runtime));
+
   void app.whenReady().then(async () => {
     mark("app-ready");
 
@@ -205,13 +208,6 @@ if (!gotTheLock) {
     // landed: a Ctrl-wheel nudge inside the debounce window is otherwise lost.
     app.on("will-quit", () => configFiber.interruptUnsafe());
     app.on("will-quit", () => styleFiber.interruptUnsafe());
-    // `quit` rather than `will-quit`: `will-quit` is cancellable, and an app
-    // that keeps running with a closed database throws out of every later
-    // query — `activate` calling `Session.load` is the one that surfaced.
-    // `quit` only fires once the app is definitely going.
-    app.on("quit", () => {
-      disposeNow(runtime);
-    });
     runtime.runFork(Effect.logInfo("kvist started"));
 
     app.on("activate", () => {

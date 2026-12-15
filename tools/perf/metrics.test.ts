@@ -12,8 +12,21 @@ const summary = (count: number, total: number, max: number) => ({
   p99: 0,
 });
 
-test("keyToScreen pairs each key with the first frame after it", () => {
-  const { latencies, missed } = keyToScreen([100, 200, 300], [90, 116, 230, 900], 500);
+test("keyToScreen uses the first frame showing the key's mode, within its own interval", () => {
+  const { latencies, missed } = keyToScreen(
+    [
+      { key: "i", at: 100 },
+      { key: "Escape", at: 200 },
+      { key: "i", at: 300 },
+    ],
+    [
+      { mode: "insert", beforePaint: 90, at: 102 },
+      { mode: "normal", beforePaint: 105, at: 106 },
+      { mode: "insert", beforePaint: 115, at: 116 },
+      { mode: "normal", beforePaint: 220, at: 230 },
+      { mode: "insert", beforePaint: 890, at: 900 },
+    ],
+  );
 
   expect(latencies).toEqual([16, 30]);
   expect(missed).toBe(1);

@@ -14,6 +14,7 @@ import { loopNamed, type Loop } from "../../shared/tea/inspect";
 import { type Bitmap, composite, placeAt } from "./composite";
 import { keyEvents } from "./keys";
 import { processes, startTrace, stopTrace } from "./measure";
+import { perfMode } from "./mode";
 import { epochNow, readProbe } from "./perf";
 import { parseRequest, type Reply, Request, replyLine } from "./protocol";
 import {
@@ -497,10 +498,13 @@ function handle(surfaces: Surfaces, request: Request): Effect.Effect<unknown, Br
     Settle: ({ timeout }) => settle(surfaces, timeout ?? 5000),
     Log: ({ loop, since }) => log(surfaces, loop, since),
     Raise: () => raise(surfaces),
-    Perf: ({ reset }) => perf(surfaces, reset === true),
-    Processes: () => Effect.sync(() => processes(surfaces)),
-    Gc: () => collectGarbage(surfaces),
-    Trace: ({ action, categories, path }) => trace(action, categories, path),
+    Perf: ({ reset }) =>
+      perfMode ? perf(surfaces, reset === true) : fail("Perf requires perf mode"),
+    Processes: () =>
+      perfMode ? Effect.sync(() => processes(surfaces)) : fail("Processes requires perf mode"),
+    Gc: () => (perfMode ? collectGarbage(surfaces) : fail("Gc requires perf mode")),
+    Trace: ({ action, categories, path }) =>
+      perfMode ? trace(action, categories, path) : fail("Trace requires perf mode"),
     // Forked, so the reply leaves before the app does.
     // `converse` quits once this reply is written.
     Quit: () => Effect.succeed({ quitting: true }),

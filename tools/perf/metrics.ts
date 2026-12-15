@@ -1,4 +1,7 @@
 // Turns what Kvist and the OS report into flat metrics for the results file.
+import type { KeyArrival } from "../../src/main/agent/perf.ts";
+import type { Mode } from "../../src/shared/schema/browser.ts";
+import type { ModePaint } from "../../src/shared/perf/frames.ts";
 import { median, summarize, type Summary } from "../../src/shared/perf/stats.ts";
 import { sleep } from "../drive/session.ts";
 import type { Kvist, PerfReply, ProcessInfo } from "./kvist.ts";
@@ -178,28 +181,40 @@ export function probeMetrics(perf: PerfReply): Metrics {
 }
 
 /**
- * Milliseconds from each key to the first frame painted after it. A key with
- * no frame within `limit` ms is left out and counted as missed.
+ * Time from each toggle key to a frame that shows its mode. Do not use a
+ * frame that began before the key, or one for a later key.
  */
 export interface KeyLatencies {
   readonly latencies: ReadonlyArray<number>;
   readonly missed: number;
 }
 
+const toggleModes = new Map<string, Mode>([
+  ["i", "insert"],
+  ["Escape", "normal"],
+]);
+
 export function keyToScreen(
-  keys: ReadonlyArray<number>,
-  frames: ReadonlyArray<number>,
+  keys: ReadonlyArray<KeyArrival>,
+  frames: ReadonlyArray<ModePaint>,
   limit = 500,
 ): KeyLatencies {
-  const sorted = [...frames].sort((a, b) => a - b);
+  const sorted = [...frames].sort((a, b) => a.at - b.at);
   const latencies: number[] = [];
   let missed = 0;
 
-  for (const key of keys) {
-    const frame = sorted.find((at) => at >= key);
+  for (const [index, { key, at }] of keys.entries()) {
+    const mode = toggleModes.get(key);
 
-    if (frame === undefined || frame - key > limit) missed++;
-    else latencies.push(frame - key);
+    if (mode === undefined) continue;
+    const next = keys[index + 1]?.at ?? Infinity;
+
+    const frame = sorted.find(
+      (paint) => paint.mode === mode && paint.beforePaint >= at && paint.beforePaint < next,
+    );
+
+    if (frame === undefined || frame.at - at > limit) missed++;
+    else latencies.push(frame.at - at);
   }
 
   return { latencies, missed };
@@ -207,7 +222,7 @@ export function keyToScreen(
 
 export interface ChromePaints {
   readonly firstFrame: number | null;
-  readonly frames: ReadonlyArray<number>;
+  readonly frames: ReadonlyArray<ModePaint>;
 }
 
 /** The chrome's paints, moved onto main's clock so they compare with main's marks and keys. */
@@ -219,7 +234,11 @@ export function chromePaints(perf: PerfReply): ChromePaints {
 
   return {
     firstFrame: paints.firstFrame === null ? null : paints.firstFrame - offset,
-    frames: paints.frames.map((at) => at - offset),
+    frames: paints.frames.map(({ mode, beforePaint, at }) => ({
+      mode,
+      beforePaint: beforePaint - offset,
+      at: at - offset,
+    })),
   };
 }
 

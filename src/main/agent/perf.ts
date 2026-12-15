@@ -83,16 +83,37 @@ export function count(name: string): void {
 /** Most key arrivals kept between two reads. */
 const KEY_LIMIT = 4096;
 
-let keys: number[] = [];
-
-/** A key reached `before-input-event`. Paired with the chrome's frames for key-to-screen time. */
-export function keyArrived(): void {
-  if (perfMode && keys.length < KEY_LIMIT) keys.push(epochNow());
+export interface KeyArrival {
+  readonly at: number;
+  readonly key: string;
 }
 
-const delay = perfMode ? monitorEventLoopDelay({ resolution: 1 }) : undefined;
+let keys: KeyArrival[] = [];
 
-delay?.enable();
+/** A key reached `before-input-event`. Paired with the chrome's frames for key-to-screen time. */
+export function keyArrived(key: string): void {
+  if (perfMode && keys.length < KEY_LIMIT) keys.push({ key, at: epochNow() });
+}
+
+let delay: ReturnType<typeof monitorEventLoopDelay> | undefined;
+
+export const monitorMainDelay = perfMode
+  ? Effect.acquireRelease(
+      Effect.sync(() => {
+        const monitor = monitorEventLoopDelay({ resolution: 1 });
+
+        monitor.enable();
+        delay = monitor;
+
+        return monitor;
+      }),
+      (monitor) =>
+        Effect.sync(() => {
+          monitor.disable();
+          delay = undefined;
+        }),
+    )
+  : Effect.void;
 
 const NS_PER_MS = 1e6;
 
@@ -137,7 +158,7 @@ export interface Probe {
   readonly eventLoopDelay: { readonly p50: number; readonly p99: number; readonly max: number };
   readonly timers: Readonly<Record<string, Summary>>;
   readonly counters: Readonly<Record<string, number>>;
-  readonly keys: ReadonlyArray<number>;
+  readonly keys: ReadonlyArray<KeyArrival>;
   readonly ipc: Readonly<Record<string, Record<"in" | "out", Record<string, Traffic>>>>;
   readonly heap: NodeJS.MemoryUsage;
   readonly versions: Readonly<Record<string, string>>;

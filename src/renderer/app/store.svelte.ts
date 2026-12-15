@@ -1,4 +1,4 @@
-import { Effect, Scope, Stream } from "effect";
+import { Effect, Exit, Scope, Stream } from "effect";
 import { ChromeRpcs } from "../../shared/rpc/chrome";
 import { openClient, receivePort } from "../../shared/rpc/client";
 import { injectUserCss } from "../../shared/inject-css";
@@ -78,19 +78,27 @@ const interpret = interpretAll<Msg, Cmd, never, never>([
 let model = $state.raw<Model>(program.init.model);
 
 /** Lives as long as the document; nothing in the chrome outlives it. */
+const documentScope = Effect.runSync(Scope.make());
+
 const store: Store<Model, Msg> = Effect.runSync(
   inspectable("chrome", Msg, documentInspection(), program, interpret).pipe(
-    Scope.provide(Effect.runSync(Scope.make())),
+    Scope.provide(documentScope),
   ),
 );
 
-const frames = perfDocument() ? watchFrames() : undefined;
+const frames = perfDocument()
+  ? Effect.runSync(watchFrames(program.init.model.main.mode).pipe(Scope.provide(documentScope)))
+  : undefined;
+
+window.addEventListener("unload", () => Effect.runSync(Scope.close(documentScope, Exit.void)), {
+  once: true,
+});
 
 Effect.runFork(
   Stream.runForEach(store.changes, (next) =>
     Effect.sync(() => {
       model = next;
-      frames?.changed();
+      frames?.changed(next.main.mode);
     }),
   ),
 );
