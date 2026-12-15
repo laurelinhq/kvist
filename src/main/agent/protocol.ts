@@ -16,6 +16,18 @@ export const Request = Schema.TaggedUnion({
   Log: { loop: Schema.optionalKey(Schema.String), since: Schema.optionalKey(Schema.Number) },
   Raise: {},
   Quit: {},
+  /** What every probe measured since the last reset; `pnpm perf` only. */
+  Perf: { reset: Schema.optionalKey(Schema.Boolean) },
+  /** Every process, with the surfaces it renders. */
+  Processes: {},
+  /** A full garbage collection in main and every renderer that allows it. */
+  Gc: {},
+  /** Starts a Chromium trace, or stops it and writes it to `path`. */
+  Trace: {
+    action: Schema.Literals(["start", "stop"]),
+    categories: Schema.optionalKey(Schema.String),
+    path: Schema.optionalKey(Schema.String),
+  },
 });
 
 export type Request = typeof Request.Type;

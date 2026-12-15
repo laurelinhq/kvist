@@ -75,6 +75,7 @@ import { Msg as SettingsMsg } from "../features/settings/settings.program";
 import { activeSetupChoices } from "../setup-files";
 
 import { agentMode } from "../agent/mode";
+import { mark, timedEffect } from "../agent/perf";
 import { loadDocument } from "./documents";
 import { mainStore, runtime, useSync } from "./runtime";
 import { nextTurn } from "../../shared/tea/store";
@@ -155,6 +156,8 @@ export function createWindow(saved: SessionState | null): void {
     webPreferences: { preload },
   });
 
+  mark("window-created");
+
   if (agentMode) win.showInactive();
 
   const { events: chromeEvents, send: chrome } = chromeLink();
@@ -167,6 +170,7 @@ export function createWindow(saved: SessionState | null): void {
     const page = pageLink();
 
     serve(
+      "page",
       runtime,
       contents,
       RpcServer.make(PageRpcs).pipe(
@@ -617,13 +621,18 @@ export function createWindow(saved: SessionState | null): void {
     const link = paletteLink();
 
     serve(
+      "palette",
       runtime,
       contents,
       RpcServer.make(PaletteRpcs).pipe(
         Effect.provide(
           PaletteRpcs.toLayer({
             Subscribe: () => link.events.stream,
-            Suggestions: ({ query }) => omniboxSuggestions(query, strip(mainStore().get().tabs)),
+            Suggestions: ({ query }) =>
+              timedEffect(
+                "completion.palette",
+                omniboxSuggestions(query, strip(mainStore().get().tabs)),
+              ),
             CommandCompletions: ({ line }) => Effect.sync(() => completeCommand(line)),
             Dispatch: (message) =>
               Effect.sync(() =>
@@ -738,6 +747,7 @@ export function createWindow(saved: SessionState | null): void {
   let configFiber: Fiber.Fiber<void, unknown> | undefined;
 
   win.webContents.once("did-finish-load", () => {
+    mark("chrome-loaded");
     configFiber = runtime.runFork(
       project(
         (model) => model.config.current,
@@ -810,6 +820,7 @@ export function createWindow(saved: SessionState | null): void {
     const overlay = overlayLink();
 
     serve(
+      "overlay",
       runtime,
       contents,
       RpcServer.make(OverlayRpcs).pipe(
@@ -843,6 +854,7 @@ export function createWindow(saved: SessionState | null): void {
   }
 
   const releaseChrome = serve(
+    "chrome",
     runtime,
     win.webContents,
     RpcServer.make(ChromeRpcs).pipe(
@@ -850,7 +862,10 @@ export function createWindow(saved: SessionState | null): void {
         ChromeRpcs.toLayer({
           Subscribe: () => chromeEvents.stream,
           OmniboxSuggestions: ({ query }) =>
-            omniboxSuggestions(query, strip(mainStore().get().tabs)),
+            timedEffect(
+              "completion.omnibox",
+              omniboxSuggestions(query, strip(mainStore().get().tabs)),
+            ),
           CommandCompletions: ({ line }) => Effect.sync(() => completeCommand(line)),
           BookmarkRows: ({ query }) => bookmarkRows(query),
           Dispatch: (message) =>

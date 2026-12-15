@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import type { BrowserState } from "../shared/schema/browser";
 import type { OmniboxSuggestion } from "../shared/schema/completion";
+import { timedEffect } from "./agent/perf";
 import { BookmarksRepo } from "./services/bookmarks-repo";
 import { HistoryRepo } from "./services/history-repo";
 
@@ -66,15 +67,15 @@ export const omniboxSuggestions = (
     const tabRows = tabSuggestions(browser, trimmed);
     const open = new Set(tabRows.map((row) => row.value));
 
-    const bookmarkRows = dedupeByUrl(yield* bookmarks.search(trimmed, SOURCE_LIMIT)).filter(
-      (row) => !open.has(row.url),
-    );
+    const bookmarkRows = dedupeByUrl(
+      yield* timedEffect("bookmarks.search", bookmarks.search(trimmed, SOURCE_LIMIT)),
+    ).filter((row) => !open.has(row.url));
 
     const shown = new Set([...open, ...bookmarkRows.map((row) => row.url)]);
 
-    const historyRows = dedupeByUrl(yield* history.search(trimmed, SOURCE_LIMIT)).filter(
-      (row) => !shown.has(row.url),
-    );
+    const historyRows = dedupeByUrl(
+      yield* timedEffect("history.search", history.search(trimmed, SOURCE_LIMIT)),
+    ).filter((row) => !shown.has(row.url));
 
     return [
       ...tabRows,

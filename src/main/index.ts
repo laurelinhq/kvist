@@ -13,6 +13,7 @@ import { MainStore } from "./app/store";
 import { applyXdgPaths, configDir, dataDir } from "./paths";
 import { agentMode, agentRequested, applyAgentMode } from "./agent/mode";
 import { serveBridge } from "./agent/bridge";
+import { mark } from "./agent/perf";
 import { probeFirstRun } from "./first-run";
 import { PromptsGate } from "./services/prompts-gate";
 import { Msg as ConfigMsg } from "./features/config/config.program";
@@ -80,6 +81,8 @@ if (!gotTheLock) {
   });
 
   void app.whenReady().then(async () => {
+    mark("app-ready");
+
     const firstRun = await Effect.runPromise(
       probeFirstRun(configDir, dataDir).pipe(Effect.provide(NodeServices.layer)),
     );
@@ -150,6 +153,7 @@ if (!gotTheLock) {
         ),
       ),
     );
+    mark("config-applied");
     registerKvistProtocol();
 
     // The single prompt queue: permission asks and the session-restore ask

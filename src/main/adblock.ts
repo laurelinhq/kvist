@@ -3,6 +3,8 @@ import { ElectronBlocker } from "@ghostery/adblocker-electron";
 import { app, session, type WebContents } from "electron";
 import { parse } from "tldts-experimental";
 import type { Settings } from "../shared/config";
+import { perfMode } from "./agent/mode";
+import { count, timedCall } from "./agent/perf";
 import { logError, modifiedAt, readBytes, writeBytes } from "./platform";
 import { ReplaceableStylesheet, type StylesheetTarget } from "./stylesheet";
 
@@ -165,9 +167,23 @@ async function engine(): Promise<ElectronBlocker> {
     });
   };
 
+  if (perfMode) timeRequests(instance);
   blocker = instance;
 
   return instance;
+}
+
+/** Times the per-request hooks, which `BlockingContext` reaches through the instance. */
+function timeRequests(instance: ElectronBlocker): void {
+  const beforeRequest = instance.onBeforeRequest;
+
+  instance.onBeforeRequest = timedCall("adblock.beforeRequest", (details, callback) =>
+    beforeRequest(details, (response) => {
+      if (response.cancel === true || response.redirectURL !== undefined) count("adblock.blocked");
+      callback(response);
+    }),
+  );
+  instance.onHeadersReceived = timedCall("adblock.headersReceived", instance.onHeadersReceived);
 }
 
 /**

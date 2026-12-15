@@ -3,18 +3,27 @@ import { Effect, type Fiber } from "effect";
 import type { ManagedRuntime } from "effect";
 import { type RpcMessage, RpcServer } from "effect/rpc";
 import { type Port, serverProtocol } from "../../shared/rpc/port";
+import { countMessage } from "../agent/perf";
 
 /** The ask a preload sends once it can receive a port, and the reply that carries it. */
 const CONNECT = "kvist:connect";
 const PORT = "kvist:port";
 
+/** Main's end of a surface's port. `label` names the surface in `pnpm perf` traffic counts. */
 function mainPort(
   port: MessagePortMain,
+  label: string,
 ): Port<RpcMessage.FromClientEncoded, RpcMessage.FromServerEncoded> {
   return {
-    post: (message) => port.postMessage(message),
+    post: (message) => {
+      countMessage(label, "out", message);
+      port.postMessage(message);
+    },
     listen: (onMessage, onClose) => {
-      const message = (event: Electron.MessageEvent) => onMessage(event.data);
+      const message = (event: Electron.MessageEvent) => {
+        countMessage(label, "in", event.data);
+        onMessage(event.data);
+      };
 
       port.on("message", message);
       port.on("close", onClose);
@@ -48,6 +57,7 @@ function listenForConnects(): void {
  * webContents' own destruction stops serving for good.
  */
 export function serve<R>(
+  label: string,
   runtime: ManagedRuntime.ManagedRuntime<R, unknown>,
   contents: ServedContents,
   server: Effect.Effect<never, never, RpcServer.Protocol | R>,
@@ -67,7 +77,7 @@ export function serve<R>(
 
     running = runtime.runFork(
       Effect.gen(function* () {
-        const protocol = yield* serverProtocol(mainPort(port1));
+        const protocol = yield* serverProtocol(mainPort(port1, label));
 
         return yield* Effect.provideService(server, RpcServer.Protocol, protocol);
       }).pipe(Effect.scoped),

@@ -1,11 +1,20 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, isAbsolute } from "node:path";
-import { app, nativeImage, screen, type NativeImage, type WebContents } from "electron";
+import {
+  app,
+  nativeImage,
+  screen,
+  type NativeImage,
+  type WebContents,
+  webContents,
+} from "electron";
 import { Clock, Effect, FiberSet, FileSystem, Option, Result, Schema } from "effect";
 import type { Scope } from "effect";
 import { loopNamed, type Loop } from "../../shared/tea/inspect";
 import { type Bitmap, composite, placeAt } from "./composite";
 import { keyEvents } from "./keys";
+import { processes, startTrace, stopTrace } from "./measure";
+import { epochNow, readProbe } from "./perf";
 import { parseRequest, type Reply, Request, replyLine } from "./protocol";
 import {
   childViews,
@@ -82,7 +91,7 @@ const evaluate = (target: Target, js: string): Effect.Effect<unknown, BridgeFail
       })
     : runtimeEvaluate(target.contents, js);
 
-type Method = "state" | "dispatch" | "busy" | "log";
+type Method = "state" | "dispatch" | "busy" | "log" | "timings";
 
 const LoopReply = Schema.Struct({
   value: Schema.optionalKey(Schema.Unknown),
@@ -120,6 +129,8 @@ function callLocal(
       return Effect.succeed(loop.busy());
     case "log":
       return Effect.succeed(loop.log(typeof first === "number" ? first : undefined));
+    case "timings":
+      return Effect.succeed(loop.timings(first === true));
   }
 }
 
@@ -352,6 +363,113 @@ function log(surfaces: Surfaces, name: string | undefined, since: number | undef
   });
 }
 
+/** Loops whose renderer can answer now: an isolated-world evaluate waits for a load to end. */
+function answeringLoops(surfaces: Surfaces): ReadonlyArray<string> {
+  const loading = new Set(
+    listTargets(surfaces).flatMap((target) => (target.loading ? [target.name] : [])),
+  );
+
+  return loopNames(surfaces).filter((name) => !loading.has(name.replace(/^page/, "tab")));
+}
+
+/** Rounds of the clock check; the fastest round wins. */
+const CLOCK_ROUNDS = 5;
+
+/**
+ * How far the target's wall clock runs ahead of main's, in milliseconds. Each
+ * process fixes its time origin at start, so clocks can differ by a frame.
+ * The error is at most half the fastest round trip.
+ */
+function clockOffset(target: Target) {
+  return Effect.gen(function* () {
+    let best = { roundTrip: Infinity, offset: 0 };
+
+    for (let i = 0; i < CLOCK_ROUNDS; i++) {
+      const sent = epochNow();
+      const remote = yield* evaluate(target, "performance.timeOrigin + performance.now()");
+      const received = epochNow();
+
+      if (typeof remote === "number" && received - sent < best.roundTrip) {
+        best = { roundTrip: received - sent, offset: remote - (sent + received) / 2 };
+      }
+    }
+
+    return best;
+  });
+}
+
+/** Main's probe, each loop's timings, and the chrome's paints. `reset` starts a new window everywhere. */
+function perf(surfaces: Surfaces, reset: boolean) {
+  return Effect.gen(function* () {
+    const loops: Record<string, unknown> = {};
+
+    for (const name of answeringLoops(surfaces)) {
+      loops[name] = yield* callLoop(surfaces, name, "timings", [reset]).pipe(
+        Effect.catch(() => Effect.succeed(null)),
+      );
+    }
+
+    const chrome = resolveTarget(surfaces, "chrome");
+
+    const frames =
+      typeof chrome === "string"
+        ? null
+        : yield* Effect.all({
+            paints: evaluate(chrome, `globalThis.__kvist?.perf?.take(${reset}) ?? null`),
+            clock: clockOffset(chrome),
+          }).pipe(Effect.catch(() => Effect.succeed(null)));
+
+    return {
+      at: epochNow(),
+      webContents: webContents.getAllWebContents().length,
+      main: readProbe(reset),
+      loops,
+      frames,
+    };
+  });
+}
+
+/** `gc()` exists only where Electron was launched with `--js-flags=--expose-gc`. */
+const GC_SCRIPT = "typeof globalThis.gc === 'function' ? (globalThis.gc(), true) : false";
+
+/** Collects garbage in main, every chrome-side document, and every tab that is not loading. */
+function collectGarbage(surfaces: Surfaces) {
+  return Effect.gen(function* () {
+    // SAFETY: `gc` is a V8 extra that Node types do not declare.
+    const gc = (globalThis as { gc?: () => void }).gc;
+
+    gc?.();
+    const collected = new Map<string, unknown>([["main", gc !== undefined]]);
+
+    for (const target of listTargets(surfaces)) {
+      if (target.loading) continue;
+      const resolved = resolveTarget(surfaces, target.name);
+
+      if (typeof resolved === "string") continue;
+      const contents = resolved.contents;
+
+      collected.set(
+        target.name,
+        yield* runtimeEvaluate(contents, GC_SCRIPT).pipe(
+          Effect.catch((error) => Effect.succeed(error.message)),
+        ),
+      );
+    }
+
+    return Object.fromEntries(collected);
+  });
+}
+
+function trace(action: "start" | "stop", categories: string | undefined, path: string | undefined) {
+  return Effect.tryPromise({
+    try: async () =>
+      action === "start"
+        ? { tracing: await startTrace(categories) }
+        : { path: await stopTrace(path) },
+    catch: failure,
+  });
+}
+
 function raise(surfaces: Surfaces) {
   return Effect.sync(() => {
     const window = surfaces.window();
@@ -379,6 +497,10 @@ function handle(surfaces: Surfaces, request: Request): Effect.Effect<unknown, Br
     Settle: ({ timeout }) => settle(surfaces, timeout ?? 5000),
     Log: ({ loop, since }) => log(surfaces, loop, since),
     Raise: () => raise(surfaces),
+    Perf: ({ reset }) => perf(surfaces, reset === true),
+    Processes: () => Effect.sync(() => processes(surfaces)),
+    Gc: () => collectGarbage(surfaces),
+    Trace: ({ action, categories, path }) => trace(action, categories, path),
     // Forked, so the reply leaves before the app does.
     // `converse` quits once this reply is written.
     Quit: () => Effect.succeed({ quitting: true }),

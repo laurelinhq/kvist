@@ -13,6 +13,7 @@ import { httpOrigin, originOf } from "../shared/url";
 import { buildContextMenuItems } from "./context-menu";
 import { ERR_ABORTED, errorPageTarget, formatErrorPageUrl } from "./error-page";
 import { externalProtocolTarget, looksLikeHostPort } from "./external";
+import { mark, stamp } from "./agent/perf";
 import { interceptKeys } from "./keys";
 import type { PageContents, PageHost } from "./page-host";
 import type { KeyInput, KeySource } from "./features/vim/vim.program";
@@ -661,6 +662,8 @@ export class Tab {
     // matching Chrome's Ctrl+0 behaviour. Idempotent: a no-op when the level
     // already matches.
     webContents.on("did-finish-load", () => {
+      mark("first-tab-loaded");
+      stamp("last-tab-loaded");
       this.#applyOriginZoom();
     });
 

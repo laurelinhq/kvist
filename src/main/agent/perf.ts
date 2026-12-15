@@ -1,0 +1,185 @@
+import { monitorEventLoopDelay, performance } from "node:perf_hooks";
+import { serialize } from "node:v8";
+import { Effect } from "effect";
+import { reservoir, type Reservoir, type Summary } from "../../shared/perf/stats";
+import { perfMode } from "./mode";
+
+/**
+ * Main's probes for `pnpm perf`. Each entry point returns at once outside
+ * perf mode, so call sites need no guard of their own.
+ */
+
+/** Wall-clock milliseconds, as precise as the monotonic clock, and comparable across processes. */
+export const epochNow = (): number => performance.timeOrigin + performance.now();
+
+const marks = new Map<string, number>();
+
+/** Notes when `name` first happened. Later calls keep the first time. */
+export function mark(name: string): void {
+  if (perfMode && !marks.has(name)) marks.set(name, epochNow());
+}
+
+/** Notes when `name` last happened. */
+export function stamp(name: string): void {
+  if (perfMode) marks.set(name, epochNow());
+}
+
+const timers = new Map<string, Reservoir>();
+
+/** Adds one duration, in milliseconds, to the timer `name`. */
+export function record(name: string, elapsed: number): void {
+  if (!perfMode) return;
+  let kept = timers.get(name);
+
+  if (kept === undefined) {
+    kept = reservoir();
+    timers.set(name, kept);
+  }
+
+  kept.add(elapsed);
+}
+
+/** Runs `effect`, recording its wall time under `name`. */
+export const timedEffect = <A, E, R>(
+  name: string,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> => {
+  if (!perfMode) return effect;
+
+  return Effect.suspend(() => {
+    const started = performance.now();
+
+    return effect.pipe(
+      Effect.ensuring(Effect.sync(() => record(name, performance.now() - started))),
+    );
+  });
+};
+
+/** Wraps a synchronous function, recording each call's time under `name`. */
+export function timedCall<Args extends ReadonlyArray<unknown>, A>(
+  name: string,
+  call: (...args: Args) => A,
+): (...args: Args) => A {
+  if (!perfMode) return call;
+
+  return (...args) => {
+    const started = performance.now();
+
+    try {
+      return call(...args);
+    } finally {
+      record(name, performance.now() - started);
+    }
+  };
+}
+
+const counters = new Map<string, number>();
+
+/** Adds one to the counter `name`. */
+export function count(name: string): void {
+  if (perfMode) counters.set(name, (counters.get(name) ?? 0) + 1);
+}
+
+/** Most key arrivals kept between two reads. */
+const KEY_LIMIT = 4096;
+
+let keys: number[] = [];
+
+/** A key reached `before-input-event`. Paired with the chrome's frames for key-to-screen time. */
+export function keyArrived(): void {
+  if (perfMode && keys.length < KEY_LIMIT) keys.push(epochNow());
+}
+
+const delay = perfMode ? monitorEventLoopDelay({ resolution: 1 }) : undefined;
+
+delay?.enable();
+
+const NS_PER_MS = 1e6;
+
+export interface Traffic {
+  messages: number;
+  bytes: number;
+}
+
+/** Counts per RPC message tag, by direction, for one kind of surface. */
+type Channel = Record<"in" | "out", Map<string, Traffic>>;
+
+const channels = new Map<string, Channel>();
+
+const tagOf = (message: unknown): string =>
+  typeof message === "object" &&
+  message !== null &&
+  "_tag" in message &&
+  typeof message._tag === "string"
+    ? message._tag
+    : "(untagged)";
+
+/** Counts one message on the port of surface `label`; its size is its structured-clone size. */
+export function countMessage(label: string, direction: "in" | "out", message: unknown): void {
+  if (!perfMode) return;
+  let channel = channels.get(label);
+
+  if (channel === undefined) {
+    channel = { in: new Map(), out: new Map() };
+    channels.set(label, channel);
+  }
+
+  const tag = tagOf(message);
+  const traffic = channel[direction].get(tag) ?? { messages: 0, bytes: 0 };
+
+  traffic.messages++;
+  traffic.bytes += serialize(message).length;
+  channel[direction].set(tag, traffic);
+}
+
+export interface Probe {
+  readonly marks: Readonly<Record<string, number>>;
+  readonly eventLoopDelay: { readonly p50: number; readonly p99: number; readonly max: number };
+  readonly timers: Readonly<Record<string, Summary>>;
+  readonly counters: Readonly<Record<string, number>>;
+  readonly keys: ReadonlyArray<number>;
+  readonly ipc: Readonly<Record<string, Record<"in" | "out", Record<string, Traffic>>>>;
+  readonly heap: NodeJS.MemoryUsage;
+  readonly versions: Readonly<Record<string, string>>;
+}
+
+/** What main has measured since the last reset. `reset` starts a new window; marks stay. */
+export function readProbe(reset: boolean): Probe {
+  const probe: Probe = {
+    marks: { process: performance.timeOrigin, ...Object.fromEntries(marks) },
+    eventLoopDelay:
+      delay === undefined || delay.count === 0
+        ? { p50: 0, p99: 0, max: 0 }
+        : {
+            p50: delay.percentile(50) / NS_PER_MS,
+            p99: delay.percentile(99) / NS_PER_MS,
+            max: delay.max / NS_PER_MS,
+          },
+    timers: Object.fromEntries([...timers].map(([name, kept]) => [name, kept.summary()] as const)),
+    counters: Object.fromEntries(counters),
+    keys,
+    ipc: Object.fromEntries(
+      [...channels].map(([label, channel]) => [
+        label,
+        { in: Object.fromEntries(channel.in), out: Object.fromEntries(channel.out) },
+      ]),
+    ),
+    heap: process.memoryUsage(),
+    versions: {
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      node: process.versions.node,
+      v8: process.versions.v8,
+    },
+  };
+
+  if (reset) {
+    delay?.reset();
+    timers.clear();
+    counters.clear();
+    keys = [];
+    channels.clear();
+  }
+
+  return probe;
+}

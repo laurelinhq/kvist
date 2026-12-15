@@ -17,6 +17,18 @@ describe("parseRequest", () => {
     expect(Result.isSuccess(parsed) && parsed.success).toMatchObject({ msg: { n: 1 } });
   });
 
+  it("reads the perf requests", () => {
+    const perf = parseRequest('{"_tag":"Perf","reset":true}');
+    const trace = parseRequest('{"_tag":"Trace","action":"stop","path":"/tmp/t.json"}');
+
+    expect(Result.isSuccess(perf) && perf.success).toEqual(
+      Request.cases.Perf.make({ reset: true }),
+    );
+    expect(Result.isSuccess(trace) && trace.success).toMatchObject({ action: "stop" });
+    expect(Result.isSuccess(parseRequest('{"_tag":"Processes"}'))).toBe(true);
+    expect(Result.isFailure(parseRequest('{"_tag":"Trace","action":"pause"}'))).toBe(true);
+  });
+
   it("rejects a line that is not JSON, or not a request", () => {
     expect(Result.isFailure(parseRequest("state main"))).toBe(true);
     expect(Result.isFailure(parseRequest('{"_tag":"Nope"}'))).toBe(true);

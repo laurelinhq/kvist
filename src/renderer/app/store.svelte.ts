@@ -9,7 +9,8 @@ import * as Downloads from "../features/downloads/downloads.program";
 import * as Layout from "../features/layout/layout.program";
 import * as Link from "../features/link/link.program";
 import { type Cmd, type Model, Msg, program } from "./program";
-import { agentDocument } from "../../shared/agent-document";
+import { documentInspection, perfDocument } from "../../shared/agent-document";
+import { watchFrames } from "../../shared/perf/frames";
 import { inspectable } from "../../shared/tea/inspect";
 
 const client = receivePort(() => window.kvist.connect()).then((port) =>
@@ -78,15 +79,18 @@ let model = $state.raw<Model>(program.init.model);
 
 /** Lives as long as the document; nothing in the chrome outlives it. */
 const store: Store<Model, Msg> = Effect.runSync(
-  inspectable("chrome", Msg, agentDocument(), program, interpret).pipe(
+  inspectable("chrome", Msg, documentInspection(), program, interpret).pipe(
     Scope.provide(Effect.runSync(Scope.make())),
   ),
 );
+
+const frames = perfDocument() ? watchFrames() : undefined;
 
 Effect.runFork(
   Stream.runForEach(store.changes, (next) =>
     Effect.sync(() => {
       model = next;
+      frames?.changed();
     }),
   ),
 );
