@@ -1,6 +1,7 @@
 // Launches, reaches and stops an isolated Kvist in agent mode. `pnpm drive`
 // and `pnpm perf` share it, and with it one lock and one session record.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -245,7 +246,7 @@ function abandonLaunch(child: ChildProcess, message: string): never {
   fail(`${message}; Electron was not started`);
 }
 
-function cleanFailedStage(profile: StagedProfile): void {
+function cleanFailedProfile(profile: SessionRecord): void {
   try {
     cleanUp(profile);
   } catch (error) {
@@ -268,18 +269,19 @@ function openGate(stdin: Writable): Promise<void> {
 }
 
 /** Shows the log, then removes the session only once its process is known to be gone. */
-async function abandonSession(session: Session, reason: string, retain: boolean): Promise<never> {
-  process.stderr.write(readFileSync(session.log, "utf8").split("\n").slice(-30).join("\n"));
+async function abandonSession(session: Session, reason: string): Promise<never> {
+  try {
+    process.stderr.write(readFileSync(session.log, "utf8").split("\n").slice(-30).join("\n"));
+  } catch (error) {
+    process.stderr.write(`drive: could not read Kvist's log: ${String(error)}\n`);
+  }
 
   if (!(await terminate(session)))
     fail(
       `${reason}, and pid ${session.pid} may still run; the session is kept. Run \`pnpm drive stop\` to retry cleanup.`,
     );
-  const stage = { dir: session.dir };
-
-  if (retain) saveRecord(stage);
-  else cleanFailedStage(stage);
-  fail(`${reason}; its log is above`);
+  cleanFailedProfile(session);
+  fail(reason);
 }
 
 /** The folders and markers of a new agent profile, with `config` as its `config.toml`. */
@@ -321,7 +323,6 @@ export async function launch(options: LaunchOptions = {}): Promise<Session> {
 
   if (reuse !== undefined) {
     if (!sameSession(previous, reuse)) fail("the session to relaunch is no longer recorded");
-    await quit(reuse);
   } else if (previous !== undefined) {
     if (previous.pid !== undefined && alive(previous.pid))
       fail(`already running (pid ${previous.pid}); run \`pnpm drive stop\` first`);
@@ -337,6 +338,10 @@ export async function launch(options: LaunchOptions = {}): Promise<Session> {
     if (built.status !== 0) fail("the build failed");
   }
 
+  signal?.throwIfAborted();
+
+  if (reuse !== undefined) await quit(reuse);
+
   // Short, for the Unix socket path limit (104 bytes on macOS).
   const dir = reuse?.dir ?? mkdtempSync(join(tmpdir(), "kvist-agent-"));
   const profile: StagedProfile = { dir };
@@ -345,7 +350,7 @@ export async function launch(options: LaunchOptions = {}): Promise<Session> {
   try {
     saveRecord(profile);
   } catch (error) {
-    if (reuse === undefined) rmSync(dir, { recursive: true, force: true });
+    cleanFailedProfile(profile);
     fail(`could not record the staged profile: ${String(error)}`);
   }
 
@@ -358,13 +363,13 @@ export async function launch(options: LaunchOptions = {}): Promise<Session> {
     options.seed?.(dir);
     gate = await spawnGate(dir, options);
   } catch (error) {
-    if (reuse === undefined) cleanFailedStage(profile);
+    cleanFailedProfile(profile);
     throw error;
   }
 
   const { stdin, session } = gate;
   const { socket } = session;
-  const abandon = (reason: string) => abandonSession(session, reason, reuse !== undefined);
+  const abandon = (reason: string) => abandonSession(session, reason);
 
   await openGate(stdin).catch((error: Error) =>
     abandon(`could not open the launch gate: ${error.message}`),
@@ -392,10 +397,8 @@ interface LaunchGate {
 }
 
 async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGate> {
-  const socket = join(dir, "bridge.sock");
-
-  // A bridge that was killed leaves its socket, which would read as ready.
-  rmSync(socket, { force: true });
+  // A command holding the previous socket must not reach a replacement in this profile.
+  const socket = join(dir, `s${randomBytes(6).toString("hex")}`);
   const log = join(dir, "kvist.log");
   // SAFETY: outside Electron, the electron package exports its binary's path.
   const electron = createRequire(import.meta.url)("electron") as string;
