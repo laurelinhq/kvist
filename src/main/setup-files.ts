@@ -46,7 +46,7 @@ export function recipeOption(id: string, recipe: ParsedRecipe): RecipeOption {
   };
 }
 
-/** Modern once it ships, today's look until then. */
+/** The recipe offered on first run, or the default if it is unavailable. */
 export const firstRunRecipe = (catalog: ReadonlyArray<string>): string =>
   catalog.includes(FIRST_RUN_RECIPE) ? FIRST_RUN_RECIPE : DEFAULT_RECIPE;
 

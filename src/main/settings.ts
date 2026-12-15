@@ -350,8 +350,8 @@ function parseKeys(
   };
 }
 
-/** DEFAULT_SETTINGS with the vim preset's keys, which only main can build. */
-export const BASE_SETTINGS: Settings = { ...DEFAULT_SETTINGS, keymap: builtInKeymap("vim") };
+/** DEFAULT_SETTINGS with the standard preset's keys, which only main can build. */
+export const BASE_SETTINGS: Settings = { ...DEFAULT_SETTINGS, keymap: builtInKeymap("standard") };
 
 export interface SettingsOptions {
   /** The user's presets, by name. */

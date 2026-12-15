@@ -5,7 +5,16 @@ import { Msg as MessagesMsg } from "../messages/messages.program";
 import { Msg as VimMsg } from "../vim/vim.program";
 import { Cmd, init, Msg, update } from "./config.program";
 
-const config = DEFAULT_CONFIG;
+const config = {
+  ...DEFAULT_CONFIG,
+  recipe: { name: "tui", css: "" },
+  settings: {
+    ...DEFAULT_CONFIG.settings,
+    recipe: "tui",
+    inputMode: "vim" as const,
+    keymap: { name: "vim", bindings: [] },
+  },
+};
 
 /** A chord binding, as buildKeymap would hand it over. */
 const binding = (notation: string, command: string): Binding => ({

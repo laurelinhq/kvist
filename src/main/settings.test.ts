@@ -42,7 +42,8 @@ test("every field is read", () => {
   `);
 
   expect(settings).toEqual({
-    recipe: "tui",
+    ...DEFAULT_SETTINGS,
+    recipe: "modern",
     homepage: "https://example.com",
     searchUrl: "https://search.example/?q={q}",
     adblock: false,
@@ -185,8 +186,8 @@ describe("colorscheme and appearance", () => {
 });
 
 describe("input mode", () => {
-  test("is vim when the file says nothing", () => {
-    expect(settingsOf("homepage = 'https://a.b'").inputMode).toBe("vim");
+  test("is standard when the file says nothing", () => {
+    expect(settingsOf("homepage = 'https://a.b'").inputMode).toBe("standard");
     expect(problemsOf("[input]")).toEqual([]);
   });
 
@@ -195,8 +196,8 @@ describe("input mode", () => {
     expect(settingsOf("[input]\nmode = 'vim'").inputMode).toBe("vim");
   });
 
-  test("an unknown mode falls back to vim and is reported", () => {
-    expect(settingsOf("[input]\nmode = 'emacs'").inputMode).toBe("vim");
+  test("an unknown mode falls back to standard and is reported", () => {
+    expect(settingsOf("[input]\nmode = 'emacs'").inputMode).toBe("standard");
     expect(problemsOf("[input]\nmode = 'emacs'")).toEqual(["input.mode"]);
     expect(parseSettings("[input]\nmode = 'emacs'").problems[0]?.reason).toBe(
       'no keymap named "emacs"; available: "standard", "vim"',
@@ -204,7 +205,7 @@ describe("input mode", () => {
   });
 
   test("a name that could leave the keymaps directory is refused", () => {
-    expect(settingsOf("[input]\nmode = '../x'").keymap.name).toBe("vim");
+    expect(settingsOf("[input]\nmode = '../x'").keymap.name).toBe("standard");
     expect(problemsOf("[input]\nmode = '../x'")).toEqual(["input.mode"]);
     expect(problemsOf("[input]\nmode = 3")).toEqual(["input.mode"]);
   });
@@ -227,7 +228,7 @@ describe("keys", () => {
     settings.keymap.bindings.find((binding) => binding.notation === notation)?.command;
 
   test("[keys] goes over the preset's keys", () => {
-    const settings = settingsOf('[keys.normal]\n"J" = "tab.next"\n"x" = ""');
+    const settings = settingsOf('[input]\nmode = "vim"\n[keys.normal]\n"J" = "tab.next"\n"x" = ""');
 
     expect(commandAt(settings, "J")).toBe("tab.next");
     expect(commandAt(settings, "x")).toBeUndefined();
@@ -464,8 +465,8 @@ describe("over a recipe's base", () => {
 describe("readRecipeName", () => {
   test("names the recipe, and an empty file is the default one", () => {
     expect(readRecipeName("recipe = 'modern'", "tui")).toEqual({ name: "modern", problems: [] });
-    expect(readRecipeName("", "modern")).toEqual({ name: "tui", problems: [] });
-    expect(readRecipeName("homepage = 'x'", "modern")).toEqual({ name: "tui", problems: [] });
+    expect(readRecipeName("", "tui")).toEqual({ name: "modern", problems: [] });
+    expect(readRecipeName("homepage = 'x'", "tui")).toEqual({ name: "modern", problems: [] });
   });
 
   test("a broken file keeps the recipe it had, and leaves the reporting to parseSettings", () => {
@@ -479,7 +480,7 @@ describe("readRecipeName", () => {
     for (const bad of ["'../etc'", "'Modern'", "'-x'", "3"]) {
       const { name, problems } = readRecipeName(`recipe = ${bad}`, "modern");
 
-      expect(name).toBe("tui");
+      expect(name).toBe("modern");
       expect(problems.map(({ field }) => field)).toEqual(["recipe"]);
     }
   });

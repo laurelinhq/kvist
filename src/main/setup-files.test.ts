@@ -2,7 +2,7 @@ import { Result } from "effect";
 import { describe, expect, test } from "vite-plus/test";
 import { DEFAULT_CONFIG, DEFAULT_SETTINGS } from "../shared/config";
 import { DENSITIES, SEARCH_ENGINES, type SetupChoices } from "../shared/setup";
-import { parseRecipe } from "./recipes";
+import { BUILT_IN, parseRecipe } from "./recipes";
 import { parseSettings, readRecipeName } from "./settings";
 import {
   activeSetupChoices,
@@ -28,7 +28,8 @@ region = "left"
 `;
 
 const recipes = {
-  tui: parseRecipe("tui", undefined),
+  tui: parseRecipe("tui", "format = 1\n[input]\nmode = 'vim'"),
+  modern: parseRecipe("modern", BUILT_IN.get("modern")?.toml),
   test: parseRecipe("test", TEST_RECIPE),
 };
 
@@ -80,8 +81,8 @@ describe("recipeOption", () => {
 });
 
 describe("firstRunRecipe", () => {
-  test("is modern once it exists, and tui until then", () => {
-    expect(firstRunRecipe(["tui"])).toBe("tui");
+  test("uses modern as the first-run and fallback recipe", () => {
+    expect(firstRunRecipe(["tui"])).toBe("modern");
     expect(firstRunRecipe(["modern", "tui"])).toBe("modern");
   });
 });

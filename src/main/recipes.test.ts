@@ -182,14 +182,14 @@ describe("parseRecipe", () => {
   test("a missing or unknown format skips the file, and says which file", () => {
     const missing = parseRecipe("x", "[input]\nmode = 'standard'");
 
-    expect(missing.base.inputMode).toBe("vim");
+    expect(missing.base.inputMode).toBe("standard");
     expect(missing.problems).toEqual([
       { file: "recipes/x.toml", field: "recipes/x.toml", reason: "no format; add format = 1" },
     ]);
 
     const future = parseRecipe("x", "format = 2\n[input]\nmode = 'standard'");
 
-    expect(future.base.inputMode).toBe("vim");
+    expect(future.base.inputMode).toBe("standard");
     expect(future.problems.map(({ field }) => field)).toEqual(["format"]);
   });
 
@@ -222,7 +222,7 @@ describe("parseRecipe", () => {
     const user = parseRecipe("x", "format = 1\n[input]\nmode = 'colemak'").base;
 
     expect(user.keymap.name).toBe("colemak");
-    expect(user.inputMode).toBe("vim");
+    expect(user.inputMode).toBe("standard");
   });
 
   test("a syntax error is the file's problem", () => {
@@ -263,9 +263,9 @@ describe("resolveRecipe", () => {
     expect(resolveRecipe("mine", ["mine"])).toEqual({ name: "mine", origin: "user", problems: [] });
   });
 
-  test("an unknown name falls back to tui, and lists what exists", () => {
+  test("an unknown name falls back to modern, and lists what exists", () => {
     expect(resolveRecipe("nope", ["mine"])).toEqual({
-      name: "tui",
+      name: "modern",
       origin: "builtin",
       problems: [
         {

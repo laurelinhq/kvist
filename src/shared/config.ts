@@ -11,8 +11,8 @@ export type {
 import { DEFAULT_LAYOUT } from "./layout";
 import type { Settings, UserConfig } from "./schema/config";
 
-/** The recipe a config that names none gets: today's look, so an upgrade changes nothing. */
-export const DEFAULT_RECIPE = "tui";
+/** The recipe a config that names none gets. */
+export const DEFAULT_RECIPE = "modern";
 
 /** The colorscheme an unknown name falls back to when the recipe names none that exists. */
 export const DEFAULT_COLORSCHEME = "rose-pine";
@@ -30,9 +30,9 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   layout: DEFAULT_LAYOUT,
   tabFocusPage: true,
-  inputMode: "vim",
+  inputMode: "standard",
   // Only main can read the command registry; it fills these in before anything is applied.
-  keymap: { name: "vim", bindings: [] },
+  keymap: { name: "standard", bindings: [] },
   adblock: true,
   downloadDir: undefined,
 };
