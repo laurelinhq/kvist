@@ -20,6 +20,7 @@ export interface ScenarioResult {
   readonly summary: Readonly<Record<string, MetricSummary>>;
   /** Why runs are missing, one entry per failed run. */
   readonly errors?: ReadonlyArray<string>;
+  readonly traceErrors?: ReadonlyArray<string>;
 }
 
 export interface Environment {
@@ -201,6 +202,15 @@ const share = (value: number): string => `${(value * 100).toFixed(1)} %`;
 const percent = (value: number): string =>
   Number.isFinite(value) ? `${value > 0 ? "+" : ""}${share(value)}` : value > 0 ? "+∞" : "−∞";
 
+function scenarioNotes(side: "A" | "B", scenario: ScenarioResult | undefined): string[] {
+  if (scenario === undefined) return [`- ${side}: scenario not run.`];
+
+  return [
+    ...(scenario.errors ?? []).map((error) => `- ${side}: failed run: ${error}`),
+    ...(scenario.traceErrors ?? []).map((error) => `- ${side}: trace not saved: ${error}`),
+  ];
+}
+
 /** A markdown table per scenario. `all` keeps metrics that were not flagged. */
 export function compareTable(a: Results, b: Results, threshold = 0.05, all = true): string {
   const rows = changes(a, b, threshold);
@@ -209,17 +219,32 @@ export function compareTable(a: Results, b: Results, threshold = 0.05, all = tru
   const lines = [
     `A: ${a.environment.commit}${a.environment.dirty ? " (dirty)" : ""}, ${a.createdAt}`,
     `B: ${b.environment.commit}${b.environment.dirty ? " (dirty)" : ""}, ${b.createdAt}`,
+    `Ad-block engine A: ${a.engine ?? "off"}`,
+    `Ad-block engine B: ${b.engine ?? "off"}`,
     "",
     `${rows.filter((row) => row.flagged).length} of ${headlines.length} headline metrics flagged: ranges apart, and the change over ${share(threshold)} and over both spreads. Trend metrics are marked ~ and never flagged.`,
   ];
 
-  for (const scenario of new Set(rows.map((row) => row.scenario))) {
-    const shown = rows.filter((row) => row.scenario === scenario && (all || row.flagged));
+  if (a.engine !== b.engine) {
+    lines.push("", "Ad-block engines differ. The two runs may have loaded different resources.");
+  }
+
+  for (const scenario of new Set([...Object.keys(a.scenarios), ...Object.keys(b.scenarios)])) {
+    const shared = rows.filter((row) => row.scenario === scenario);
+    const shown = all ? shared : shared.filter((row) => row.flagged);
+
+    const notes = [
+      ...scenarioNotes("A", a.scenarios[scenario]),
+      ...scenarioNotes("B", b.scenarios[scenario]),
+    ];
+
+    if (shared.length === 0) notes.push("No comparable measurements.");
+
+    if (shown.length === 0 && notes.length === 0) continue;
+    lines.push("", `### ${scenario}`, "", ...notes);
 
     if (shown.length === 0) continue;
     lines.push(
-      "",
-      `### ${scenario}`,
       "",
       "| metric | A | B | change | spread A | spread B | |",
       "| --- | ---: | ---: | ---: | ---: | ---: | --- |",

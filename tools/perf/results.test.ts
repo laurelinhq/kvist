@@ -72,6 +72,28 @@ test("compareTable prints one row per shared metric", () => {
   expect(table).toContain("1 of 1 headline metrics flagged");
 });
 
+test("compare shows engine changes and failed or missing scenarios even with --changed", () => {
+  const a = { ...results("a", []), engine: "old" };
+
+  const b: Results = {
+    ...results("b", []),
+    scenarios: {
+      history: { runs: [], summary: {}, errors: ["no input"] },
+      idle: { runs: [], summary: {}, traceErrors: ["write failed"] },
+    },
+  };
+
+  const table = compareTable(a, b, 0.05, false);
+
+  expect(table).toContain("Ad-block engine A: old");
+  expect(table).toContain("Ad-block engine B: off");
+  expect(table).toContain("Ad-block engines differ");
+  expect(table).toContain("B: failed run: no input");
+  expect(table).toContain("B: trace not saved: write failed");
+  expect(table).toContain("A: scenario not run");
+  expect(table).toContain("No comparable measurements.");
+});
+
 test("units follow the metric name", () => {
   expect(unitOf("memory.chrome")).toBe("bytes");
   expect(unitOf("ipc.chrome.out.bytes")).toBe("bytes");
