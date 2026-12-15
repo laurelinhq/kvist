@@ -1,4 +1,5 @@
 // Plays scenarios against fresh Kvist profiles and collects their metrics.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -112,12 +113,69 @@ async function runOnce(
   }
 }
 
+/**
+ * Whether the Mac's screen is locked. A locked screen stops Chromium from
+ * compositing, which skews paint times and GPU memory. Elsewhere always false.
+ */
+export function screenLocked(): boolean {
+  if (process.platform !== "darwin") return false;
+  const out = spawnSync("ioreg", ["-n", "Root", "-d1"], { encoding: "utf8" }).stdout ?? "";
+
+  return /"CGSSessionScreenIsLocked"=Yes/.test(out);
+}
+
+async function waitForUnlock(): Promise<void> {
+  if (!screenLocked()) return;
+  say("the screen is locked; waiting for it to unlock");
+
+  while (screenLocked()) await sleep(5_000);
+}
+
+/** Most times one run is played again because the screen locked during it. */
+const LOCK_RETRIES = 3;
+
+const LOCK_POLL = 5_000;
+
+/** Plays `run` with the screen unlocked from start to end, again if it locked meanwhile. */
+async function lockFree(run: () => Promise<Metrics>): Promise<Metrics> {
+  for (let attempt = 0; ; attempt++) {
+    await waitForUnlock();
+    let locked = false;
+
+    // Polled, so a lock and unlock in the middle of a run is seen too.
+    const watch = setInterval(() => {
+      locked ||= screenLocked();
+    }, LOCK_POLL);
+
+    const metrics = await run().finally(() => clearInterval(watch));
+
+    if (!locked && !screenLocked()) return metrics;
+
+    if (attempt >= LOCK_RETRIES) throw new Error("the screen locked during every attempt");
+    say("the screen locked during the run; playing it again");
+  }
+}
+
+/** One launch that is not measured, so the first measured run does not pay for a cold disk cache. */
+async function warmUp(site: Site): Promise<void> {
+  say("warming up");
+  const kvist = await Kvist.launch(site, { config: "adblock = false\n" });
+
+  try {
+    await kvist.settle();
+  } finally {
+    await kvist.stop();
+  }
+}
+
 export async function run(options: RunOptions): Promise<Results> {
   const site = await serveSite();
   const startedAt = new Date();
 
   try {
     const engine = options.adblock ? await ensureEngine(site) : null;
+
+    await warmUp(site);
     const scenarios: Record<string, Results["scenarios"][string]> = {};
 
     for (const scenario of options.scenarios) {
@@ -134,7 +192,7 @@ export async function run(options: RunOptions): Promise<Results> {
         if (trace !== undefined) mkdirSync(dirname(trace), { recursive: true });
 
         try {
-          runs.push(await runOnce(site, scenario, options, trace));
+          runs.push(await lockFree(() => runOnce(site, scenario, options, trace)));
           say(
             `${scenario.name} ${i + 1}/${options.repeat}: ${((performance.now() - started) / 1000).toFixed(1)} s`,
           );

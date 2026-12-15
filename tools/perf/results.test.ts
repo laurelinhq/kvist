@@ -35,16 +35,31 @@ test("summarizeRuns takes the median and spread of each metric", () => {
   expect(summary.b?.runs).toBe(2);
 });
 
-test("a change is flagged only when the ranges are apart and past the threshold", () => {
-  const before = results("a", [{ m: 100 }, { m: 102 }, { m: 101 }]);
-  const moved = results("b", [{ m: 120 }, { m: 121 }, { m: 119 }]);
-  const close = results("c", [{ m: 103 }, { m: 104 }, { m: 103 }]);
-  const noisy = results("d", [{ m: 90 }, { m: 130 }, { m: 125 }]);
+test("a headline change is flagged only when the ranges are apart and past the noise", () => {
+  const m = "memory.total";
+  const before = results("a", [{ [m]: 100 }, { [m]: 102 }, { [m]: 101 }]);
+  const moved = results("b", [{ [m]: 120 }, { [m]: 121 }, { [m]: 119 }]);
+  const close = results("c", [{ [m]: 103 }, { [m]: 104 }, { [m]: 103 }]);
+  const noisy = results("d", [{ [m]: 90 }, { [m]: 130 }, { [m]: 125 }]);
+  const wide = results("e", [{ [m]: 104 }, { [m]: 130 }, { [m]: 110 }]);
 
   expect(changes(before, moved)[0]).toMatchObject({ flagged: true });
   expect(changes(before, moved)[0]?.change).toBeCloseTo(19 / 101, 5);
   expect(changes(before, close)[0]?.flagged).toBe(false);
   expect(changes(before, noisy)[0]?.flagged).toBe(false);
+  expect(changes(before, wide)[0]?.flagged).toBe(false);
+});
+
+test("a trend metric is never flagged, and a count that leaves zero is", () => {
+  const trend = changes(results("a", [{ "eld.max": 1 }]), results("b", [{ "eld.max": 9 }]));
+
+  const leak = changes(
+    results("a", [{ "webContents.delta.count": 0 }]),
+    results("b", [{ "webContents.delta.count": 2 }]),
+  );
+
+  expect(trend[0]).toMatchObject({ headline: false, flagged: false });
+  expect(leak[0]).toMatchObject({ change: Infinity, flagged: true });
 });
 
 test("compareTable prints one row per shared metric", () => {
@@ -54,7 +69,7 @@ test("compareTable prints one row per shared metric", () => {
   );
 
   expect(table).toContain("| memory.total | 100.0 MB | 150.0 MB | +50.0 % |");
-  expect(table).toContain("1 of 1 metrics flagged");
+  expect(table).toContain("1 of 1 headline metrics flagged");
 });
 
 test("units follow the metric name", () => {

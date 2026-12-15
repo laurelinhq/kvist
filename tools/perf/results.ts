@@ -121,21 +121,49 @@ export function formatValue(metric: string, value: number): string {
   }
 }
 
+/**
+ * The metrics `compare` may flag. The rest are trends: shown, never flagged.
+ * Maxima and sub-millisecond timers swing too much between runs to flag on
+ * three samples. See internal/performance.md.
+ */
+const HEADLINE: ReadonlyArray<RegExp> = [
+  /^memory\.(total|main|chrome|gpu|network|tab|tab\.mean)$/,
+  /^heap\.(main|chrome)\.used$/,
+  /^startup\.(chrome-first-frame|first-tab-loaded)$/,
+  /^eld\.p99$/,
+  /^keys\.(screen|update)\.p99$/,
+  /^(completion\.omnibox|history\.search)\.p50$/,
+  /^(restore\.load|tabs\.open|heavy\.load)$/,
+  /^adblock\.beforeRequest\.total$/,
+  /^ipc\.chrome\.snapshot\.bytes$/,
+  /^(webContents|processes)\.delta\.count$/,
+  /^hidden\.(visible|raf)\.count$/,
+];
+
+export const isHeadline = (metric: string): boolean =>
+  HEADLINE.some((pattern) => pattern.test(metric));
+
 export interface Change {
   readonly scenario: string;
   readonly metric: string;
+  readonly headline: boolean;
   readonly before: MetricSummary;
   readonly after: MetricSummary;
-  /** (after − before) / before; 0 when before is 0. */
+  /** (after − before) / before. From 0, any change is infinite. */
   readonly change: number;
-  /** The two ranges do not overlap, and the change is past the threshold. */
   readonly flagged: boolean;
 }
 
+function relativeChange(before: number, after: number): number {
+  if (before !== 0) return (after - before) / Math.abs(before);
+
+  return after === 0 ? 0 : Math.sign(after) * Infinity;
+}
+
 /**
- * Every metric both results have. A change is flagged when the runs of one
- * side all lie beyond the runs of the other, and the medians differ by more
- * than `threshold`.
+ * Every metric both results have. A headline metric is flagged when the runs
+ * of one side all lie beyond the runs of the other, and the medians differ by
+ * more than `threshold` and more than either side's spread.
  */
 export function changes(a: Results, b: Results, threshold = 0.05): ReadonlyArray<Change> {
   const out: Change[] = [];
@@ -149,16 +177,18 @@ export function changes(a: Results, b: Results, threshold = 0.05): ReadonlyArray
       const y = after.summary[metric];
 
       if (y === undefined) continue;
-      const change = x.median === 0 ? 0 : (y.median - x.median) / Math.abs(x.median);
+      const change = relativeChange(x.median, y.median);
       const apart = y.min > x.max || y.max < x.min;
+      const headline = isHeadline(metric);
 
       out.push({
         scenario,
         metric,
+        headline,
         before: x,
         after: y,
         change,
-        flagged: apart && Math.abs(change) > threshold,
+        flagged: headline && apart && Math.abs(change) > Math.max(threshold, x.spread, y.spread),
       });
     }
   }
@@ -168,17 +198,19 @@ export function changes(a: Results, b: Results, threshold = 0.05): ReadonlyArray
 
 const share = (value: number): string => `${(value * 100).toFixed(1)} %`;
 
-const percent = (value: number): string => `${value > 0 ? "+" : ""}${share(value)}`;
+const percent = (value: number): string =>
+  Number.isFinite(value) ? `${value > 0 ? "+" : ""}${share(value)}` : value > 0 ? "+∞" : "−∞";
 
-/** A markdown table per scenario. `all` keeps metrics that did not move. */
+/** A markdown table per scenario. `all` keeps metrics that were not flagged. */
 export function compareTable(a: Results, b: Results, threshold = 0.05, all = true): string {
   const rows = changes(a, b, threshold);
+  const headlines = rows.filter((row) => row.headline);
 
   const lines = [
     `A: ${a.environment.commit}${a.environment.dirty ? " (dirty)" : ""}, ${a.createdAt}`,
     `B: ${b.environment.commit}${b.environment.dirty ? " (dirty)" : ""}, ${b.createdAt}`,
     "",
-    `${rows.filter((row) => row.flagged).length} of ${rows.length} metrics flagged (ranges apart and change over ${share(threshold)}).`,
+    `${rows.filter((row) => row.flagged).length} of ${headlines.length} headline metrics flagged: ranges apart, and the change over ${share(threshold)} and over both spreads. Trend metrics are marked ~ and never flagged.`,
   ];
 
   for (const scenario of new Set(rows.map((row) => row.scenario))) {
@@ -194,8 +226,10 @@ export function compareTable(a: Results, b: Results, threshold = 0.05, all = tru
     );
 
     for (const row of shown) {
+      const mark = row.flagged ? "⚑" : row.headline ? "" : "~";
+
       lines.push(
-        `| ${row.metric} | ${formatValue(row.metric, row.before.median)} | ${formatValue(row.metric, row.after.median)} | ${percent(row.change)} | ${share(row.before.spread)} | ${share(row.after.spread)} | ${row.flagged ? "⚑" : ""} |`,
+        `| ${row.metric} | ${formatValue(row.metric, row.before.median)} | ${formatValue(row.metric, row.after.median)} | ${percent(row.change)} | ${share(row.before.spread)} | ${share(row.after.spread)} | ${mark} |`,
       );
     }
   }

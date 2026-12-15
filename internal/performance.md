@@ -22,9 +22,15 @@ the environment (commit, dirty flag, OS, CPU, power source, and the Electron,
 Chromium and Node versions), every run, and a summary per metric: median,
 min, max and spread. Spread is `(max − min) / median`.
 
-`compare` flags a metric when the runs of the two files do not overlap and
-the medians differ by more than the threshold. It never fails a build. Failing
-on a budget is KVI-97.
+`compare` flags a headline metric when the runs of the two files do not
+overlap, and the medians differ by more than the threshold and by more than
+either file's spread. It never fails a build. Failing on a budget is KVI-97.
+
+Headline metrics are listed in `HEADLINE` in `tools/perf/results.ts`:
+memory, heaps, startup paints, event-loop p99, key and completion times, load
+times, snapshot bytes, and the leak counts. Every other metric is a trend,
+marked `~`. Maxima and sub-millisecond timers swing so much between runs that
+three samples on each side would flag some of them on almost every compare.
 
 To compare two commits, run both on the same machine, plugged in, with
 nothing heavy running. Build each commit before you run it. Numbers from
@@ -44,6 +50,11 @@ into `.perf/cache/adblocker-engine.bin` and copies the engine into each
 profile. The results record the engine's SHA-256, so a list change shows up
 when you compare. `--no-adblock` turns blocking off. Delete the cache file to
 fetch new lists.
+
+A locked screen stops Chromium from compositing, which skews paint times and
+GPU memory. On macOS the runner waits while the screen is locked, and plays a
+run again if the screen locked during it. Keep the display awake for a full
+run, or it locks partway through and the run takes longer.
 
 Memory is read after the scenario: settle, collect garbage in every process,
 wait 3 s, then take the median of three samples 1 s apart.
