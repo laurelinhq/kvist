@@ -9,7 +9,7 @@ and session record.
 
 ```sh
 pnpm build                                # pnpm perf measures dist/, like pnpm drive
-pnpm perf run                             # every scenario, 3 runs each, about 15–20 min
+pnpm perf run                             # every scenario, 3 runs each, about 25 min
 pnpm perf run --quick                     # startup, idle, tabs-10 and keys, once each
 pnpm perf run --scenario heavy,keys --repeat 5
 pnpm perf show .perf/results/<file>.json
