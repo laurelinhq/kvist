@@ -24,7 +24,9 @@ describe("parseRequest", () => {
     expect(Result.isSuccess(perf) && perf.success).toEqual(
       Request.cases.Perf.make({ reset: true }),
     );
-    expect(Result.isSuccess(trace) && trace.success).toMatchObject({ action: "stop" });
+    expect(Result.isSuccess(trace) && trace.success).toEqual(
+      Request.cases.Trace.make({ action: "stop" }),
+    );
     expect(Result.isSuccess(parseRequest('{"_tag":"Processes"}'))).toBe(true);
     expect(Result.isFailure(parseRequest('{"_tag":"Trace","action":"pause"}'))).toBe(true);
   });

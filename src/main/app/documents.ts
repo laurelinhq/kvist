@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { WebContents } from "electron";
-import { agentDocumentQuery } from "../agent/mode";
+import { agentDocumentQuery, emulatePerfDocumentFocus, perfMode } from "../agent/mode";
 
 /** The chrome-side documents Vite builds, by their HTML file's name. */
 export type DocumentName = "index" | "overlay" | "palette" | "setup";
@@ -29,6 +29,12 @@ export function isDocumentUrl(url: string, name: DocumentName): boolean {
  * development, from the build otherwise.
  */
 export function loadDocument(contents: WebContents, name: DocumentName): Promise<void> {
+  const loaded = load(contents, name);
+
+  return perfMode ? loaded.then(() => emulatePerfDocumentFocus(contents)) : loaded;
+}
+
+function load(contents: WebContents, name: DocumentName): Promise<void> {
   const devServer = process.env.VITE_DEV_SERVER_URL;
 
   if (devServer === undefined || devServer === "") {

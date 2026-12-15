@@ -94,13 +94,13 @@ window.addEventListener("unload", () => Effect.runSync(Scope.close(documentScope
   once: true,
 });
 
-Effect.runFork(
+Effect.runSync(
   Stream.runForEach(store.changes, (next) =>
     Effect.sync(() => {
       model = next;
       frames?.changed(next.main.mode);
     }),
-  ),
+  ).pipe(Effect.forkScoped, Scope.provide(documentScope)),
 );
 
 void client.then((rpc) =>

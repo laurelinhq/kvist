@@ -22,15 +22,17 @@ export const Request = Schema.TaggedUnion({
   Processes: {},
   /** A full garbage collection in main and every renderer that allows it. */
   Gc: {},
-  /** Starts a Chromium trace, or stops it and writes it to `path`. */
+  /** Starts a Chromium trace, or stops it and saves it in the agent profile. */
   Trace: {
     action: Schema.Literals(["start", "stop"]),
     categories: Schema.optionalKey(Schema.String),
-    path: Schema.optionalKey(Schema.String),
   },
 });
 
 export type Request = typeof Request.Type;
+
+/** A trace stays inside the same private profile as its bridge socket. */
+export const tracePathForSocket = (socket: string): string => `${socket}.pftrace`;
 
 /**
  * `pnpm drive` creates this file in the config and data directories it

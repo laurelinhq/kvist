@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app, type WebContents } from "electron";
 import { configDir, dataDir } from "../paths";
+import { logError } from "../platform";
 import type { Inspection } from "../../shared/tea/inspect";
 import { AGENT_PROFILE_MARKER } from "./protocol";
 
@@ -49,18 +50,17 @@ const RENDER_IN_BACKGROUND = [
   "disable-background-timer-throttling",
 ];
 
-/**
- * A chrome-side document loaded for `pnpm perf`. Only these get focus
- * emulation there, so the omnibox can take typing; tabs keep Chromium's
- * own throttling.
- */
-const isPerfDocument = (url: string): boolean =>
-  URL.canParse(url) && new URL(url).searchParams.has("kvist-perf");
-
 /** Attaches CDP, which `eval` reuses, and makes DOM focus events fire in the background. */
 async function emulateFocus(contents: WebContents): Promise<void> {
   if (!contents.debugger.isAttached()) contents.debugger.attach("1.3");
   await contents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+}
+
+/** Called only by the chrome document loader, never for a tab's navigation. */
+export function emulatePerfDocumentFocus(contents: WebContents): Promise<void> {
+  if (!perfMode || contents.isDestroyed()) return Promise.resolve();
+
+  return emulateFocus(contents).catch((error) => logError("perf: focus emulation failed", error));
 }
 
 /**
@@ -80,15 +80,8 @@ export function applyAgentMode(failed: (error: unknown) => void): void {
     void app.whenReady().then(() => app.setActivationPolicy("accessory"));
   }
 
+  if (perfMode) return;
   app.on("web-contents-created", (_event, contents) => {
-    if (perfMode) {
-      contents.once("dom-ready", () => {
-        if (isPerfDocument(contents.getURL())) emulateFocus(contents).catch(failed);
-      });
-
-      return;
-    }
-
     contents.setBackgroundThrottling(false);
     emulateFocus(contents).catch(failed);
   });

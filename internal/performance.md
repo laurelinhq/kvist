@@ -83,7 +83,8 @@ perf mode (`src/main/agent/mode.ts`). Plain `pnpm drive` is unchanged.
   `--enable-precise-memory-info`.
 
 The bridge answers `Perf`, `Processes`, `Gc` and `Trace` requests for the
-runner.
+runner. A loading or unresponsive loop is reported as unavailable; the
+other loops still contribute to the sample.
 
 ## Scenarios
 
@@ -126,8 +127,9 @@ prints a megabyte as 1024 × 1024 bytes, and so does this page.
 
 `pnpm perf run --trace` saves a Chromium trace of each scenario's first run
 to `.perf/traces/run-*/<scenario>-<launch>.pftrace`, in Perfetto's protobuf
-format. A scenario that relaunches Kvist writes one file per launch. Open
-them in [Perfetto](https://ui.perfetto.dev). If a trace cannot be saved, the
+format. Kvist writes inside its private profile, then the runner copies the
+file to the results directory. A scenario that relaunches Kvist writes one
+file per launch. Open them in [Perfetto](https://ui.perfetto.dev). If a trace cannot be saved, the
 results keep the measurements, report the trace error, and the command exits
 with status 1.
 

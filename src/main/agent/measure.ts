@@ -85,5 +85,4 @@ export const startTrace = (categories: string | undefined): Promise<void> =>
   });
 
 /** Stops the trace and writes it to `path`; resolves to where it landed. */
-export const stopTrace = (path: string | undefined): Promise<string> =>
-  contentTracing.stopRecording(path);
+export const stopTrace = (path: string): Promise<string> => contentTracing.stopRecording(path);

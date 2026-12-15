@@ -1,7 +1,7 @@
 // One isolated Kvist in perf mode, with the calls scenarios make on it.
-import { statSync } from "node:fs";
+import { copyFileSync, statSync } from "node:fs";
 import type { KeyArrival } from "../../src/main/agent/perf.ts";
-import { Request } from "../../src/main/agent/protocol.ts";
+import { Request, tracePathForSocket } from "../../src/main/agent/protocol.ts";
 import type { ModePaint } from "../../src/shared/perf/frames.ts";
 import type { Summary } from "../../src/shared/perf/stats.ts";
 import { launch, type Session, sendTo, shutdown, sleep } from "../drive/session.ts";
@@ -203,11 +203,13 @@ export class Kvist {
     const path = trace.replace(/\.pftrace$/, `-${this.#launches}.pftrace`);
 
     try {
-      await this.send(R.Trace.make({ action: "stop", path }), 120_000);
-      const file = statSync(path, { throwIfNoEntry: false });
+      await this.send(R.Trace.make({ action: "stop" }), 120_000);
+      const source = tracePathForSocket(this.#session.socket);
+      const file = statSync(source, { throwIfNoEntry: false });
 
       // Electron can resolve stopRecording even when it could not write the file.
       if (file?.isFile() !== true || file.size === 0) throw new Error("no trace file written");
+      copyFileSync(source, path);
     } catch (error) {
       this.#options.traceFailed?.(`${path}: ${String(error)}`);
     }

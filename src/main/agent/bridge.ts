@@ -16,7 +16,7 @@ import { keyEvents } from "./keys";
 import { processes, startTrace, stopTrace } from "./measure";
 import { perfMode } from "./mode";
 import { epochNow, readProbe } from "./perf";
-import { parseRequest, type Reply, Request, replyLine } from "./protocol";
+import { parseRequest, type Reply, Request, replyLine, tracePathForSocket } from "./protocol";
 import {
   childViews,
   DOCUMENT_NAMES,
@@ -364,13 +364,24 @@ function log(surfaces: Surfaces, name: string | undefined, since: number | undef
   });
 }
 
-/** Loops whose renderer can answer now: an isolated-world evaluate waits for a load to end. */
-function answeringLoops(surfaces: Surfaces): ReadonlyArray<string> {
-  const loading = new Set(
-    listTargets(surfaces).flatMap((target) => (target.loading ? [target.name] : [])),
+function perfReading<A>(read: Effect.Effect<A, BridgeFailed>): Effect.Effect<A | null> {
+  return read.pipe(
+    Effect.catch(() => Effect.succeed(null)),
+    Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(null) }),
   );
+}
 
-  return loopNames(surfaces).filter((name) => !loading.has(name.replace(/^page/, "tab")));
+function loopTiming(surfaces: Surfaces, name: string, reset: boolean) {
+  return Effect.suspend(() => {
+    if (name.startsWith("page:")) {
+      const target = resolveTarget(surfaces, name);
+
+      // Isolated-world evaluation waits for the page load. Check at the point of use.
+      if (typeof target === "string" || target.contents.isLoading()) return Effect.succeed(null);
+    }
+
+    return perfReading(callLoop(surfaces, name, "timings", [reset]));
+  });
 }
 
 /** Rounds of the clock check; the fastest round wins. */
@@ -402,29 +413,30 @@ function clockOffset(target: Target) {
 /** Main's probe, each loop's timings, and the chrome's paints. `reset` starts a new window everywhere. */
 function perf(surfaces: Surfaces, reset: boolean) {
   return Effect.gen(function* () {
-    const loops: Record<string, unknown> = {};
-
-    for (const name of answeringLoops(surfaces)) {
-      loops[name] = yield* callLoop(surfaces, name, "timings", [reset]).pipe(
-        Effect.catch(() => Effect.succeed(null)),
-      );
-    }
+    const timings = yield* Effect.forEach(
+      loopNames(surfaces),
+      (name) =>
+        loopTiming(surfaces, name, reset).pipe(Effect.map((value) => [name, value] as const)),
+      { concurrency: 8 },
+    );
 
     const chrome = resolveTarget(surfaces, "chrome");
 
     const frames =
       typeof chrome === "string"
         ? null
-        : yield* Effect.all({
-            paints: evaluate(chrome, `globalThis.__kvist?.perf?.take(${reset}) ?? null`),
-            clock: clockOffset(chrome),
-          }).pipe(Effect.catch(() => Effect.succeed(null)));
+        : yield* perfReading(
+            Effect.all({
+              paints: evaluate(chrome, `globalThis.__kvist?.perf?.take(${reset}) ?? null`),
+              clock: clockOffset(chrome),
+            }),
+          );
 
     return {
       at: epochNow(),
       webContents: webContents.getAllWebContents().length,
       main: readProbe(reset),
-      loops,
+      loops: Object.fromEntries(timings),
       frames,
     };
   });
@@ -461,12 +473,12 @@ function collectGarbage(surfaces: Surfaces) {
   });
 }
 
-function trace(action: "start" | "stop", categories: string | undefined, path: string | undefined) {
+function trace(action: "start" | "stop", categories: string | undefined, socket: string) {
   return Effect.tryPromise({
     try: async () =>
       action === "start"
         ? { tracing: await startTrace(categories) }
-        : { path: await stopTrace(path) },
+        : { path: await stopTrace(tracePathForSocket(socket)) },
     catch: failure,
   });
 }
@@ -483,7 +495,11 @@ function raise(surfaces: Surfaces) {
   });
 }
 
-function handle(surfaces: Surfaces, request: Request): Effect.Effect<unknown, BridgeFailed> {
+function handle(
+  surfaces: Surfaces,
+  socket: string,
+  request: Request,
+): Effect.Effect<unknown, BridgeFailed> {
   return Request.match(request, {
     Targets: () => Effect.sync(() => listTargets(surfaces)),
     State: ({ loop, path }) => callLoop(surfaces, loop, "state", path === undefined ? [] : [path]),
@@ -503,8 +519,8 @@ function handle(surfaces: Surfaces, request: Request): Effect.Effect<unknown, Br
     Processes: () =>
       perfMode ? Effect.sync(() => processes(surfaces)) : fail("Processes requires perf mode"),
     Gc: () => (perfMode ? collectGarbage(surfaces) : fail("Gc requires perf mode")),
-    Trace: ({ action, categories, path }) =>
-      perfMode ? trace(action, categories, path) : fail("Trace requires perf mode"),
+    Trace: ({ action, categories }) =>
+      perfMode ? trace(action, categories, socket) : fail("Trace requires perf mode"),
     // Forked, so the reply leaves before the app does.
     // `converse` quits once this reply is written.
     Quit: () => Effect.succeed({ quitting: true }),
@@ -517,7 +533,7 @@ interface Answer {
   readonly quit: boolean;
 }
 
-function answer(surfaces: Surfaces, line: string): Effect.Effect<Answer> {
+function answer(surfaces: Surfaces, socket: string, line: string): Effect.Effect<Answer> {
   const request = parseRequest(line);
 
   if (Result.isFailure(request)) {
@@ -527,7 +543,7 @@ function answer(surfaces: Surfaces, line: string): Effect.Effect<Answer> {
     });
   }
 
-  return handle(surfaces, request.success).pipe(
+  return handle(surfaces, socket, request.success).pipe(
     Effect.map((value): Reply => ({ ok: true, value: value ?? null })),
     Effect.catch((error) => Effect.succeed<Reply>({ ok: false, error: error.message })),
     Effect.catchDefect((defect) => Effect.succeed<Reply>({ ok: false, error: String(defect) })),
@@ -602,7 +618,7 @@ export const serveBridge = (
     yield* checkIsolation(path);
 
     const run = yield* FiberSet.makeRuntimePromise<never, Answer, never>();
-    const respond = (line: string) => run(answer(surfaces, line));
+    const respond = (line: string) => run(answer(surfaces, path, line));
 
     yield* Effect.acquireRelease(
       Effect.callback<Server, BridgeFailed>((resume) => {
