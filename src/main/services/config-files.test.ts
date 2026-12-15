@@ -5,6 +5,7 @@ import type { Scope } from "effect";
 import { DEFAULT_CONFIG } from "../../shared/config";
 import { describeProblem } from "../features/config/config.program";
 import { BUILT_IN_COLORSCHEMES } from "../colorschemes";
+import { builtInKeymap } from "../keymaps";
 import { BASE_SETTINGS } from "../settings";
 import { ConfigFiles, type LoadedConfig } from "./config-files";
 
@@ -58,11 +59,11 @@ describe("ConfigFiles", () => {
           config: {
             ...DEFAULT_CONFIG,
             colorscheme: {
-              name: "rose-pine",
-              appearance: "dark",
-              css: BUILT_IN_COLORSCHEMES.get("rose-pine"),
+              name: "violet",
+              appearance: "system",
+              css: BUILT_IN_COLORSCHEMES.get("violet"),
             },
-            settings: { ...BASE_SETTINGS, colorscheme: "rose-pine", appearance: "dark" },
+            settings: { ...BASE_SETTINGS, colorscheme: "violet", appearance: "system" },
           },
           problems: [],
           recipes: ["modern", "neobrutalism", "tui"],
@@ -72,6 +73,32 @@ describe("ConfigFiles", () => {
     ),
   );
 
+  for (const { name, toml, recipe, mode } of [
+    { name: "no recipe or mode", toml: "adblock = false", recipe: "modern", mode: "standard" },
+    { name: "explicit tui", toml: "recipe = 'tui'", recipe: "tui", mode: "vim" },
+    { name: "explicit vim", toml: "[input]\nmode = 'vim'", recipe: "modern", mode: "vim" },
+    {
+      name: "standard over tui",
+      toml: "recipe = 'tui'\n[input]\nmode = 'standard'",
+      recipe: "tui",
+      mode: "standard",
+    },
+    { name: "unknown recipe", toml: "recipe = 'nope'", recipe: "modern", mode: "standard" },
+  ] as const) {
+    it.live(`loads ${name} with the expected keys`, () =>
+      withDir(({ write }) =>
+        Effect.gen(function* () {
+          yield* write("config.toml", toml);
+          const { config } = yield* Queue.take(yield* subscribe);
+
+          expect(config.recipe.name).toBe(recipe);
+          expect(config.settings.inputMode).toBe(mode);
+          expect(config.settings.keymap).toEqual(builtInKeymap(mode));
+        }),
+      ),
+    );
+  }
+
   it.live("emits again after a save, and a syntax error keeps the last good settings", () =>
     withDir(({ write }) =>
       Effect.gen(function* () {
@@ -79,7 +106,7 @@ describe("ConfigFiles", () => {
 
         yield* Queue.take(loads);
         yield* Effect.sleep("20 millis");
-        yield* write("config.toml", 'homepage = "https://kept.example"');
+        yield* write("config.toml", 'homepage = "https://kept.example"\n[input]\nmode = "vim"');
 
         const saved = yield* Queue.take(loads);
 
@@ -89,6 +116,8 @@ describe("ConfigFiles", () => {
         const broken = yield* Queue.take(loads);
 
         expect(broken.config.settings.homepage).toBe("https://kept.example");
+        expect(broken.config.settings.inputMode).toBe("vim");
+        expect(broken.config.settings.keymap).toEqual(builtInKeymap("vim"));
         expect(broken.problems.map(describeProblem)[0]).toMatch(/^config\.toml: .*line 1, column/);
       }),
     ),
@@ -189,14 +218,14 @@ describe("ConfigFiles", () => {
     ),
   );
 
-  it.live("an unknown recipe falls back to tui and says so", () =>
+  it.live("an unknown recipe falls back to modern and says so", () =>
     withDir(({ write }) =>
       Effect.gen(function* () {
         yield* write("config.toml", "recipe = 'nope'");
 
         const { config, problems } = yield* Queue.take(yield* subscribe);
 
-        expect(config.recipe.name).toBe("tui");
+        expect(config.recipe.name).toBe("modern");
         expect(problems.map(describeProblem)).toEqual([
           'config.toml: recipe: no recipe named "nope"; available: "modern", "neobrutalism", "tui"',
         ]);
@@ -442,9 +471,10 @@ describe("ConfigFiles", () => {
 
         const broken = yield* Queue.take(loads);
 
-        expect(broken.config.recipe.name).toBe("tui");
-        expect(broken.config.settings.recipe).toBe("tui");
-        expect(broken.config.settings.inputMode).toBe("vim");
+        expect(broken.config.recipe.name).toBe("modern");
+        expect(broken.config.settings.recipe).toBe("modern");
+        expect(broken.config.settings.inputMode).toBe("standard");
+        expect(broken.config.settings.keymap).toEqual(builtInKeymap("standard"));
       }),
     ),
   );

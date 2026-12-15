@@ -107,8 +107,12 @@ test("settings write address-in-tabs to the omnibox table only when it changes",
 
   const base = {
     ...DEFAULT_CONFIG,
+    recipe: { name: "tui", css: "" },
     settings: {
       ...DEFAULT_SETTINGS,
+      recipe: "tui",
+      inputMode: "vim" as const,
+      keymap: { name: "vim", bindings: [] },
       layout: { ...DEFAULT_SETTINGS.layout, omnibox: floating },
     },
   };
