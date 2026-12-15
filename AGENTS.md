@@ -422,6 +422,19 @@ Outbound network is often blocked; serve a local test site instead of relying on
 public URLs. Beware `pkill -f` with a pattern matching the repo path — it
 matches its own shell command line.
 
+## Measuring performance
+
+`pnpm perf run` measures memory and responsiveness against an isolated
+Kvist, and `pnpm perf compare` diffs two results files. It runs `dist/`, so
+build first. Measure before a performance change and after it, on the same
+machine. Metrics, scenarios and baselines are in
+[`internal/performance.md`](internal/performance.md).
+
+Probes record only in perf mode (`KVIST_PERF=1` under agent mode). Each entry
+point in `src/main/agent/perf.ts` returns at once otherwise, so call sites
+need no guard. Perf mode keeps Chromium's throttling of hidden tabs, unlike
+plain agent mode.
+
 ## Extensions
 
 Extension support is planned, not implemented. Electron implements too little of
