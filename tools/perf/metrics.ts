@@ -1,0 +1,228 @@
+// Turns what Kvist and the OS report into flat metrics for the results file.
+import { median, summarize, type Summary } from "../../src/shared/perf/stats.ts";
+import { sleep } from "../drive/session.ts";
+import type { Kvist, PerfReply, ProcessInfo } from "./kvist.ts";
+import { readMemory } from "./memory.ts";
+import type { Metrics } from "./results.ts";
+
+/** Physical memory per process kind, as one sample. */
+export function memoryMetrics(
+  processes: ReadonlyArray<ProcessInfo>,
+  perProcess: ReadonlyMap<number, number>,
+  total: number,
+): Metrics {
+  const metrics: Metrics = { "memory.total": total, "processes.count": processes.length };
+  let unread = 0;
+  let tabs = 0;
+
+  for (const process of processes) {
+    const bytes = perProcess.get(process.pid);
+
+    if (bytes === undefined) {
+      unread++;
+      continue;
+    }
+
+    const key = `memory.${process.kind}`;
+
+    metrics[key] = (metrics[key] ?? 0) + bytes;
+
+    if (process.kind === "tab") tabs++;
+  }
+
+  if (tabs > 0) metrics["memory.tab.mean"] = (metrics["memory.tab"] ?? 0) / tabs;
+  metrics["memory.unread.count"] = unread;
+
+  return metrics;
+}
+
+/** The median of each metric across samples. */
+export function medianOf(samples: ReadonlyArray<Metrics>): Metrics {
+  const names = new Set(samples.flatMap((sample) => Object.keys(sample)));
+
+  return Object.fromEntries(
+    [...names].map((name) => [
+      name,
+      median(samples.flatMap((sample) => (name in sample ? [sample[name]!] : []))),
+    ]),
+  );
+}
+
+export interface SampleOptions {
+  /** Quiet time after the collection, before the first sample. */
+  readonly quiet?: number;
+  readonly samples?: number;
+  readonly gap?: number;
+}
+
+/**
+ * Settles, collects garbage, waits, and takes the median of a few memory
+ * samples. Also reads main's and the chrome's JS heaps.
+ */
+export async function sampleMemory(kvist: Kvist, options: SampleOptions = {}): Promise<Metrics> {
+  const { quiet = 3_000, samples = 3, gap = 1_000 } = options;
+
+  await kvist.settle(60_000);
+  await kvist.gc();
+  await sleep(quiet);
+  const taken: Metrics[] = [];
+
+  for (let i = 0; i < samples; i++) {
+    if (i > 0) await sleep(gap);
+    const processes = await kvist.processes();
+    const reading = readMemory(processes.map((process) => process.pid));
+
+    taken.push(memoryMetrics(processes, reading.perProcess, reading.total));
+  }
+
+  const probe = await kvist.perf();
+
+  const chromeHeap = await kvist
+    .evaluate("chrome", "performance.memory?.usedJSHeapSize ?? 0")
+    .catch(() => 0);
+
+  return {
+    ...medianOf(taken),
+    "heap.main.used": probe.main.heap.heapUsed,
+    "heap.chrome.used": Number(chromeHeap),
+    "webContents.count": probe.webContents,
+  };
+}
+
+/** `p50`, `p99`, `max` and `count` of a timer or loop timing, under `name`. */
+export function summaryMetrics(name: string, summary: Summary | undefined): Metrics {
+  if (summary === undefined || summary.count === 0) return {};
+
+  return {
+    [`${name}.p50`]: summary.p50,
+    [`${name}.p99`]: summary.p99,
+    [`${name}.max`]: summary.max,
+    [`${name}.count`]: summary.count,
+  };
+}
+
+const sumTraffic = (traffic: Readonly<Record<string, { messages: number; bytes: number }>>) =>
+  Object.values(traffic).reduce(
+    (sum, { messages, bytes }) => ({
+      messages: sum.messages + messages,
+      bytes: sum.bytes + bytes,
+    }),
+    { messages: 0, bytes: 0 },
+  );
+
+/** Every loop's updates and Cmds, totalled. Tab pages count as one loop, `page`. */
+export function loopMetrics(loops: PerfReply["loops"]): Metrics {
+  const totals = new Map<string, { count: number; total: number; max: number }>();
+
+  for (const [name, timings] of Object.entries(loops)) {
+    if (timings === null) continue;
+    const loop = name.startsWith("page") ? "page" : name;
+
+    for (const [key, summary] of Object.entries(timings)) {
+      const kind = key.startsWith("cmd:") ? "cmd" : "update";
+      const id = `loop.${loop}.${kind}`;
+      const sum = totals.get(id) ?? { count: 0, total: 0, max: 0 };
+
+      totals.set(id, {
+        count: sum.count + summary.count,
+        total: sum.total + summary.total,
+        max: Math.max(sum.max, summary.max),
+      });
+    }
+  }
+
+  const metrics: Metrics = {};
+
+  for (const [id, { count, total, max }] of totals) {
+    metrics[`${id}.total`] = total;
+    metrics[`${id}.max`] = max;
+    metrics[`${id}.count`] = count;
+  }
+
+  return metrics;
+}
+
+/** Main's event-loop delay, timers, counters, IPC traffic and every loop's totals. */
+export function probeMetrics(perf: PerfReply): Metrics {
+  const metrics: Metrics = {
+    "eld.p50": perf.main.eventLoopDelay.p50,
+    "eld.p99": perf.main.eventLoopDelay.p99,
+    "eld.max": perf.main.eventLoopDelay.max,
+    ...loopMetrics(perf.loops),
+  };
+
+  for (const [name, summary] of Object.entries(perf.main.timers)) {
+    Object.assign(metrics, summaryMetrics(name, summary));
+    metrics[`${name}.total`] = summary.total;
+  }
+
+  for (const [name, value] of Object.entries(perf.main.counters)) metrics[`${name}.count`] = value;
+
+  for (const [label, channel] of Object.entries(perf.main.ipc)) {
+    for (const direction of ["in", "out"] as const) {
+      const { messages, bytes } = sumTraffic(channel[direction]);
+
+      metrics[`ipc.${label}.${direction}.messages`] = messages;
+      metrics[`ipc.${label}.${direction}.bytes`] = bytes;
+    }
+
+    const chunks = channel.out.Chunk;
+
+    if (chunks !== undefined) {
+      metrics[`ipc.${label}.snapshot.messages`] = chunks.messages;
+      metrics[`ipc.${label}.snapshot.bytes`] = chunks.bytes;
+    }
+  }
+
+  return metrics;
+}
+
+/**
+ * Milliseconds from each key to the first frame painted after it. A key with
+ * no frame within `limit` ms is left out and counted as missed.
+ */
+export interface KeyLatencies {
+  readonly latencies: ReadonlyArray<number>;
+  readonly missed: number;
+}
+
+export function keyToScreen(
+  keys: ReadonlyArray<number>,
+  frames: ReadonlyArray<number>,
+  limit = 500,
+): KeyLatencies {
+  const sorted = [...frames].sort((a, b) => a - b);
+  const latencies: number[] = [];
+  let missed = 0;
+
+  for (const key of keys) {
+    const frame = sorted.find((at) => at >= key);
+
+    if (frame === undefined || frame - key > limit) missed++;
+    else latencies.push(frame - key);
+  }
+
+  return { latencies, missed };
+}
+
+export interface ChromePaints {
+  readonly firstFrame: number | null;
+  readonly frames: ReadonlyArray<number>;
+}
+
+/** The chrome's paints, moved onto main's clock so they compare with main's marks and keys. */
+export function chromePaints(perf: PerfReply): ChromePaints {
+  const paints = perf.frames?.paints;
+
+  if (paints === null || paints === undefined) return { firstFrame: null, frames: [] };
+  const offset = perf.frames?.clock.offset ?? 0;
+
+  return {
+    firstFrame: paints.firstFrame === null ? null : paints.firstFrame - offset,
+    frames: paints.frames.map((at) => at - offset),
+  };
+}
+
+/** The summary metrics of plain values under `name`. */
+export const valueMetrics = (name: string, values: ReadonlyArray<number>): Metrics =>
+  summaryMetrics(name, summarize(values));

@@ -1,0 +1,204 @@
+// The results file `pnpm perf run` writes, and the table `pnpm perf compare` prints.
+import { spawnSync } from "node:child_process";
+import { cpus, platform, release, totalmem } from "node:os";
+import { median, spread } from "../../src/shared/perf/stats.ts";
+
+/** One run's numbers, by flat name. Units follow the name: see `unitOf`. */
+export type Metrics = Record<string, number>;
+
+export interface MetricSummary {
+  readonly median: number;
+  readonly min: number;
+  readonly max: number;
+  /** (max − min) / median. */
+  readonly spread: number;
+  readonly runs: number;
+}
+
+export interface ScenarioResult {
+  readonly runs: ReadonlyArray<Metrics>;
+  readonly summary: Readonly<Record<string, MetricSummary>>;
+  /** Why runs are missing, one entry per failed run. */
+  readonly errors?: ReadonlyArray<string>;
+}
+
+export interface Environment {
+  readonly commit: string;
+  readonly dirty: boolean;
+  readonly platform: string;
+  readonly release: string;
+  readonly cpu: string;
+  readonly cores: number;
+  readonly memory: number;
+  readonly power: string;
+  readonly node: string;
+  /** Electron, Chromium and Node inside Kvist, as main reports them. */
+  readonly versions: Readonly<Record<string, string>>;
+}
+
+export interface Results {
+  readonly version: 1;
+  readonly createdAt: string;
+  readonly environment: Environment;
+  readonly options: Readonly<Record<string, string | number | boolean | ReadonlyArray<string>>>;
+  /** SHA-256 of the ad-block engine, or null with blocking off. */
+  readonly engine: string | null;
+  readonly scenarios: Readonly<Record<string, ScenarioResult>>;
+}
+
+export function summarizeRuns(
+  runs: ReadonlyArray<Metrics>,
+): Readonly<Record<string, MetricSummary>> {
+  const names = [...new Set(runs.flatMap((run) => Object.keys(run)))].sort();
+
+  return Object.fromEntries(
+    names.map((name) => {
+      const values = runs.flatMap((run) => (name in run ? [run[name]!] : []));
+
+      const summary: MetricSummary = {
+        median: median(values),
+        min: Math.min(...values),
+        max: Math.max(...values),
+        spread: spread(values),
+        runs: values.length,
+      };
+
+      return [name, summary] as const;
+    }),
+  );
+}
+
+const git = (root: string, args: ReadonlyArray<string>): string =>
+  spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout?.trim() ?? "";
+
+/** Whether the Mac runs on battery, which slows it down. Empty elsewhere. */
+function powerSource(): string {
+  if (platform() !== "darwin") return "";
+  const out = spawnSync("pmset", ["-g", "batt"], { encoding: "utf8" }).stdout ?? "";
+
+  return /'([^']+)'/.exec(out)?.[1] ?? "";
+}
+
+export function environment(root: string, versions: Readonly<Record<string, string>>): Environment {
+  return {
+    commit: git(root, ["rev-parse", "--short", "HEAD"]),
+    dirty: git(root, ["status", "--porcelain"]) !== "",
+    platform: platform(),
+    release: release(),
+    cpu: cpus()[0]?.model ?? "",
+    cores: cpus().length,
+    memory: totalmem(),
+    power: powerSource(),
+    node: process.version,
+    versions,
+  };
+}
+
+type Unit = "bytes" | "ms" | "count" | "fps";
+
+/** `*.count` and `*.messages` are counts, `memory.*`, `heap.*` and `*.bytes` are bytes, `*.fps` is a rate, anything else is milliseconds. */
+export function unitOf(metric: string): Unit {
+  if (metric.endsWith(".count") || metric.endsWith(".messages")) return "count";
+
+  if (metric.startsWith("memory.") || metric.startsWith("heap.") || metric.endsWith(".bytes"))
+    return "bytes";
+
+  return metric.endsWith(".fps") ? "fps" : "ms";
+}
+
+export function formatValue(metric: string, value: number): string {
+  switch (unitOf(metric)) {
+    case "bytes":
+      return Math.abs(value) >= 1024 * 1024
+        ? `${(value / 1024 / 1024).toFixed(1)} MB`
+        : `${(value / 1024).toFixed(1)} KB`;
+    case "count":
+      return String(Math.round(value));
+    case "fps":
+      return value.toFixed(0);
+    case "ms":
+      return Math.abs(value) >= 100 ? `${value.toFixed(0)} ms` : `${value.toFixed(2)} ms`;
+  }
+}
+
+export interface Change {
+  readonly scenario: string;
+  readonly metric: string;
+  readonly before: MetricSummary;
+  readonly after: MetricSummary;
+  /** (after − before) / before; 0 when before is 0. */
+  readonly change: number;
+  /** The two ranges do not overlap, and the change is past the threshold. */
+  readonly flagged: boolean;
+}
+
+/**
+ * Every metric both results have. A change is flagged when the runs of one
+ * side all lie beyond the runs of the other, and the medians differ by more
+ * than `threshold`.
+ */
+export function changes(a: Results, b: Results, threshold = 0.05): ReadonlyArray<Change> {
+  const out: Change[] = [];
+
+  for (const [scenario, before] of Object.entries(a.scenarios)) {
+    const after = b.scenarios[scenario];
+
+    if (after === undefined) continue;
+
+    for (const [metric, x] of Object.entries(before.summary)) {
+      const y = after.summary[metric];
+
+      if (y === undefined) continue;
+      const change = x.median === 0 ? 0 : (y.median - x.median) / Math.abs(x.median);
+      const apart = y.min > x.max || y.max < x.min;
+
+      out.push({
+        scenario,
+        metric,
+        before: x,
+        after: y,
+        change,
+        flagged: apart && Math.abs(change) > threshold,
+      });
+    }
+  }
+
+  return out;
+}
+
+const share = (value: number): string => `${(value * 100).toFixed(1)} %`;
+
+const percent = (value: number): string => `${value > 0 ? "+" : ""}${share(value)}`;
+
+/** A markdown table per scenario. `all` keeps metrics that did not move. */
+export function compareTable(a: Results, b: Results, threshold = 0.05, all = true): string {
+  const rows = changes(a, b, threshold);
+
+  const lines = [
+    `A: ${a.environment.commit}${a.environment.dirty ? " (dirty)" : ""}, ${a.createdAt}`,
+    `B: ${b.environment.commit}${b.environment.dirty ? " (dirty)" : ""}, ${b.createdAt}`,
+    "",
+    `${rows.filter((row) => row.flagged).length} of ${rows.length} metrics flagged (ranges apart and change over ${share(threshold)}).`,
+  ];
+
+  for (const scenario of new Set(rows.map((row) => row.scenario))) {
+    const shown = rows.filter((row) => row.scenario === scenario && (all || row.flagged));
+
+    if (shown.length === 0) continue;
+    lines.push(
+      "",
+      `### ${scenario}`,
+      "",
+      "| metric | A | B | change | spread A | spread B | |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    );
+
+    for (const row of shown) {
+      lines.push(
+        `| ${row.metric} | ${formatValue(row.metric, row.before.median)} | ${formatValue(row.metric, row.after.median)} | ${percent(row.change)} | ${share(row.before.spread)} | ${share(row.after.spread)} | ${row.flagged ? "⚑" : ""} |`,
+      );
+    }
+  }
+
+  return `${lines.join("\n")}\n`;
+}

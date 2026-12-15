@@ -5,6 +5,7 @@ release/
 .vite-plus/
 *.log
 .drive/
+.perf/
 
 # ai stuff
 .claude/
