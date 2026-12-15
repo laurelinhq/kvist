@@ -6,8 +6,9 @@ order: 2
 
 Kvist has two built-in input modes. `standard` uses the shortcuts of a usual
 browser. `vim` adds modal keys. Recipes pick one: `modern` and `neobrutalism`
-use `standard`, and `tui` uses `vim`. Set either with `[input] mode` in
-`config.toml`.
+use `standard`, and `tui` uses `vim`. The default recipe is `modern`, so a
+config with no recipe or mode uses `standard`. Set either mode with `[input]
+mode` in `config.toml`.
 
 To change a key, see [Rebind keys](../how-to/rebind-keys.md).
 
@@ -208,7 +209,8 @@ base = "vim"
 
 `base` defaults to `vim`. `[keys]` in `config.toml` still goes on top of the
 preset. A preset with the same name as a built-in one replaces it. A name Kvist
-does not know falls back to the recipe's preset, then to `vim`.
+does not know falls back to the recipe's preset, then to `vim` if that preset
+is also unknown.
 
 Preset names use lowercase letters, digits, and `-`.
 

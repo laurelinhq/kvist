@@ -9,7 +9,7 @@ colours, input, and layout. Pick one with `recipe = "<name>"` in `config.toml`,
 or switch live with `:recipe <name>`.
 
 Three recipes are built in: `modern`, `neobrutalism`, and `tui`. A
-`config.toml` with no `recipe` line gets `tui`, and so does an unknown name.
+`config.toml` with no `recipe` line gets `modern`, and so does an unknown name.
 
 ## Make your own
 

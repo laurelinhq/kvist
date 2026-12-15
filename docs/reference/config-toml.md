@@ -16,12 +16,15 @@ fix a mistake without losing your layout.
 
 | Key           | Type                            | Default                    | Notes                                                                    |
 | ------------- | ------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
-| `recipe`      | string                          | `"tui"`                    | A look and its defaults. An unknown name falls back to `tui`.            |
+| `recipe`      | string                          | `"modern"`                 | A look and its defaults. An unknown name falls back to `modern`.         |
 | `colorscheme` | string                          | the recipe's pick, or none | A palette. An unknown name falls back to the recipe's, then `rose-pine`. |
 | `appearance`  | `"dark"`, `"light"`, `"system"` | the recipe's pick          | Light or dark chrome. `system` follows the OS.                           |
 | `homepage`    | string                          | `"kvist://newtab"`         | What a new tab opens.                                                    |
 | `search`      | string with `{q}`               | DuckDuckGo                 | Where non-URL text in the URL bar goes.                                  |
 | `adblock`     | boolean                         | `true`                     | Network and cosmetic filtering.                                          |
+
+Configs without a `recipe` line use `modern`, including existing configs after
+an upgrade. To keep the TUI look and its vim keys, set `recipe = "tui"`.
 
 Names for recipes, colorschemes, and presets use lowercase letters, digits, and
 `-`.
@@ -60,8 +63,9 @@ reports the old key as a problem.
 | ------ | ------ | ------------------- | --------------------------------------------- |
 | `mode` | string | the recipe's preset | A key preset: `vim`, `standard`, or your own. |
 
-An unknown preset falls back to the recipe's, then `vim`. An unknown key in
-this table is reported.
+With the default `modern` recipe, the mode is `standard`. An unknown preset
+falls back to the recipe's preset, then `vim` if that preset is also unknown.
+An unknown key in this table is reported.
 
 ## `[keys]`
 
