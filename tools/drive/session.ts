@@ -50,6 +50,8 @@ export interface Session {
    */
   readonly started?: string;
   readonly log: string;
+  /** Perf uses the shared record for recovery; only its runner should drive input. */
+  readonly perf?: boolean;
 }
 
 interface StagedProfile {
@@ -442,7 +444,14 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
 
   const started = psField(pid, "lstart") ?? abandonLaunch(child, `ps could not read pid ${pid}`);
 
-  const session: Session = { dir, socket, pid, started, log };
+  const session: Session = {
+    dir,
+    socket,
+    pid,
+    started,
+    log,
+    perf: options.env?.KVIST_PERF === "1",
+  };
 
   // The record lands before the gate opens, so `stop` can always find the Electron that follows.
   try {

@@ -46,6 +46,16 @@ function flags(args: ReadonlyArray<string>): Flags {
 function send(body: Request, timeout?: number): Promise<unknown> {
   const session = readSession() ?? fail("not running; run `pnpm drive start` first");
 
+  if (
+    session.perf === true &&
+    (Request.guards.Dispatch(body) ||
+      Request.guards.Keys(body) ||
+      Request.guards.Eval(body) ||
+      Request.guards.Raise(body))
+  ) {
+    fail("pnpm perf owns this session; wait for the run to finish before sending input");
+  }
+
   return sendTo(session, body, timeout);
 }
 
