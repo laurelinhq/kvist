@@ -2,7 +2,7 @@ import { ipcRenderer } from "electron";
 import { Effect, Scope, Stream } from "effect";
 import { openClient } from "../shared/rpc/client";
 import { PageIntent, PageRpcs } from "../shared/rpc/page";
-import { inspectable } from "../shared/tea/inspect";
+import { type Inspection, inspectable } from "../shared/tea/inspect";
 import { nextTurn, type Interpret } from "../shared/tea/store";
 import * as hints from "./hints";
 import * as menu from "./menu";
@@ -55,6 +55,13 @@ function isEditable(node: Element | null): boolean {
  * The tab's RPC port, kept in the preload's isolated world. It is never
  * forwarded to the page: the page's own scripts must not reach main.
  */
+/** Main passes these switches in agent mode (`src/main/agent/mode.ts`). */
+function pageInspection(): Inspection {
+  if (process.argv.includes("--kvist-perf")) return "lean";
+
+  return process.argv.includes("--kvist-agent") ? "full" : "off";
+}
+
 const client = new Promise<MessagePort>((resolve) => {
   ipcRenderer.once("kvist:port", (event) => {
     const [received] = event.ports;
@@ -118,7 +125,7 @@ function sendToMain(intent: PageIntent): Effect.Effect<void> {
 }
 
 const store = Effect.runSync(
-  inspectable("page", Msg, process.argv.includes("--kvist-agent"), program, interpret).pipe(
+  inspectable("page", Msg, pageInspection(), program, interpret).pipe(
     Scope.provide(Effect.runSync(Scope.make())),
   ),
 );

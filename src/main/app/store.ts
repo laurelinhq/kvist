@@ -27,7 +27,7 @@ import type { LegacyWindow } from "../services/legacy-window";
 import type { LiveDownloads } from "../services/live-downloads";
 import type { Requesters } from "../services/requesters";
 import { type Cmd, type Model, Msg, program } from "./program";
-import { agentMode } from "../agent/mode";
+import { mainInspection } from "../agent/mode";
 import { inspectable } from "../../shared/tea/inspect";
 
 const interpreter = interpretersFor<
@@ -73,7 +73,10 @@ const interpret = interpretAll<
 
 /** Main's one loop, app-scoped: it starts with the runtime and stops with it. */
 export class MainStore extends Context.Service<MainStore, Store<Model, Msg>>()("kvist/MainStore") {
-  static layer = Layer.effect(MainStore, inspectable("main", Msg, agentMode, program, interpret));
+  static layer = Layer.effect(
+    MainStore,
+    inspectable("main", Msg, mainInspection, program, interpret),
+  );
 }
 
 /**

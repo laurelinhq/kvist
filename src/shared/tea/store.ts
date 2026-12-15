@@ -29,12 +29,16 @@ export interface CmdWatch<Msg> {
  * a store without one runs exactly as before.
  */
 export interface Observer<Model, Msg, Cmd> {
-  /** `msg` is null for the program's init. Returns one watch per Cmd, in order. */
+  /**
+   * `msg` is null for the program's init. `elapsed` is how long `update` took,
+   * in milliseconds. Returns one watch per Cmd, in order.
+   */
   readonly handled: (
     msg: Msg | null,
     before: Model,
     after: Model,
     cmds: ReadonlyArray<Cmd>,
+    elapsed: number,
   ) => ReadonlyArray<CmdWatch<Msg>>;
 }
 
@@ -99,20 +103,30 @@ export const make = <Model, Msg, Cmd, E, R>(
       msg: Msg | null,
       before: Model,
       cmds: ReadonlyArray<Cmd>,
+      elapsed: number,
     ): ReadonlyArray<CmdWatch<Msg> | undefined> =>
-      observer === undefined ? [] : observer.handled(msg, before, model, cmds);
+      observer === undefined ? [] : observer.handled(msg, before, model, cmds, elapsed);
+
+    // Read the clock only for an observer: a store without one runs exactly as before.
+    const timed = (msg: Msg) => {
+      if (observer === undefined) return { result: program.update(msg, model), elapsed: 0 };
+      const started = performance.now();
+      const result = program.update(msg, model);
+
+      return { result, elapsed: performance.now() - started };
+    };
 
     const drain = (): ReadonlyArray<readonly [Cmd, CmdWatch<Msg> | undefined]> => {
       const started: Array<readonly [Cmd, CmdWatch<Msg> | undefined]> = [];
 
       for (let msg = pending.shift(); msg !== undefined; msg = pending.shift()) {
         const before = model;
-        const result = program.update(msg, model);
+        const { result, elapsed } = timed(msg);
 
         model = result.model;
         pending.push(...result.msgs);
 
-        const watches = observe(msg, before, result.cmds);
+        const watches = observe(msg, before, result.cmds, elapsed);
 
         result.cmds.forEach((cmd, i) => started.push([cmd, watches[i]]));
       }
@@ -149,7 +163,7 @@ export const make = <Model, Msg, Cmd, E, R>(
 
     PubSub.publishUnsafe(models, model);
 
-    const initWatches = observe(null, model, program.init.cmds);
+    const initWatches = observe(null, model, program.init.cmds, 0);
 
     program.init.cmds.forEach((cmd, i) => start(cmd, initWatches[i]));
 
