@@ -442,8 +442,17 @@ function perf(surfaces: Surfaces, reset: boolean) {
   });
 }
 
-/** `gc()` exists only where Electron was launched with `--js-flags=--expose-gc`. */
-const GC_SCRIPT = "typeof globalThis.gc === 'function' ? (globalThis.gc(), true) : false";
+/** Collects without running page JavaScript or granting a user gesture. */
+const collectRenderer = (contents: WebContents) =>
+  Effect.tryPromise({
+    try: async () => {
+      if (!contents.debugger.isAttached()) contents.debugger.attach("1.3");
+      await contents.debugger.sendCommand("HeapProfiler.collectGarbage");
+
+      return true;
+    },
+    catch: failure,
+  });
 
 /** Collects garbage in main, every chrome-side document, and every tab that is not loading. */
 function collectGarbage(surfaces: Surfaces) {
@@ -463,7 +472,7 @@ function collectGarbage(surfaces: Surfaces) {
 
       collected.set(
         target.name,
-        yield* runtimeEvaluate(contents, GC_SCRIPT).pipe(
+        yield* collectRenderer(contents).pipe(
           Effect.catch((error) => Effect.succeed(error.message)),
         ),
       );
