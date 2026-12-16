@@ -16,8 +16,6 @@ import {
 export interface Site {
   /** Like `http://127.0.0.1:53124`. */
   readonly origin: string;
-  /** How many requests reached the server, by path. */
-  readonly hits: () => ReadonlyMap<string, number>;
   readonly close: () => Promise<void>;
 }
 
@@ -51,13 +49,10 @@ export function route(routes: ReadonlyMap<string, Resource>, path: string): Reso
 
 export function serveSite(): Promise<Site> {
   let routes: ReadonlyMap<string, Resource> = new Map();
-  const hits = new Map<string, number>();
 
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
     const resource = route(routes, path);
-
-    hits.set(path, (hits.get(path) ?? 0) + 1);
 
     if (resource === undefined) {
       res.writeHead(404).end();
@@ -79,7 +74,6 @@ export function serveSite(): Promise<Site> {
       routes = fixedRoutes(`http://localhost:${port}`);
       done({
         origin: `http://127.0.0.1:${port}`,
-        hits: () => hits,
         close: () =>
           new Promise((closed) => {
             server.closeAllConnections();

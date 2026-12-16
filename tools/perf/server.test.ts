@@ -24,7 +24,7 @@ test("the heavy script is about its target size", () => {
   expect(kb).toBeLessThan(1600);
 });
 
-test("serves generated pages and counts hits", async () => {
+test("serves generated pages and rejects unknown paths", async () => {
   const page = await fetch(`${site.origin}/page/7`);
 
   expect(page.status).toBe(200);
@@ -33,5 +33,4 @@ test("serves generated pages and counts hits", async () => {
     "image/svg+xml",
   );
   expect((await fetch(`${site.origin}/nope`)).status).toBe(404);
-  expect(site.hits().get("/page/7")).toBe(1);
 });
