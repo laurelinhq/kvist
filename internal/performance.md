@@ -97,6 +97,8 @@ sampled and unavailable loops by kind under `loop.*.sampled.count` and
 The key-to-screen probe records timestamps and expected modes for its two
 toggle keys, not raw keystrokes. If chrome cannot report paints, the results
 record `keys.screen.unavailable.count` instead of counting missed paints.
+IPC accounting groups unknown message tags in one bucket so the probe does
+not retain those strings.
 
 ## Scenarios
 

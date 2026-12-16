@@ -1,6 +1,7 @@
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { serialize } from "node:v8";
 import { Effect } from "effect";
+import type { RpcMessage } from "effect/rpc";
 import { reservoir, type Reservoir, type Summary } from "../../shared/perf/stats";
 import { perfMode } from "./mode";
 
@@ -131,13 +132,36 @@ type Channel = Record<"in" | "out", Map<string, Traffic>>;
 
 const channels = new Map<string, Channel>();
 
-const tagOf = (message: unknown): string =>
-  typeof message === "object" &&
-  message !== null &&
-  "_tag" in message &&
-  typeof message._tag === "string"
-    ? message._tag
-    : "(untagged)";
+type TransportTag = RpcMessage.FromClientEncoded["_tag"] | RpcMessage.FromServerEncoded["_tag"];
+
+const transportTags = new Map(
+  Object.keys({
+    Request: true,
+    Ack: true,
+    Interrupt: true,
+    Ping: true,
+    Eof: true,
+    Chunk: true,
+    Exit: true,
+    Defect: true,
+    Pong: true,
+    ClientProtocolError: true,
+  } satisfies Record<TransportTag, true>).map((tag) => [tag, tag]),
+);
+
+/** Uses a fixed set of buckets so the probe never retains renderer-supplied strings. */
+export function trafficTag(message: unknown): string {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("_tag" in message) ||
+    typeof message._tag !== "string"
+  ) {
+    return "(untagged)";
+  }
+
+  return transportTags.get(message._tag) ?? "(unknown)";
+}
 
 /** Counts one message on the port of surface `label`; its size is its structured-clone size. */
 export function countMessage(label: string, direction: "in" | "out", message: unknown): void {
@@ -149,7 +173,7 @@ export function countMessage(label: string, direction: "in" | "out", message: un
     channels.set(label, channel);
   }
 
-  const tag = tagOf(message);
+  const tag = trafficTag(message);
   const traffic = channel[direction].get(tag) ?? { messages: 0, bytes: 0 };
 
   traffic.messages++;
