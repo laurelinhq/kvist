@@ -51,8 +51,15 @@ export function serveSite(): Promise<Site> {
   let routes: ReadonlyMap<string, Resource> = new Map();
 
   const server = createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    const resource = route(routes, path);
+    const url = URL.parse(req.url ?? "/", "http://localhost");
+
+    if (url === null) {
+      res.writeHead(400).end();
+
+      return;
+    }
+
+    const resource = route(routes, url.pathname);
 
     if (resource === undefined) {
       res.writeHead(404).end();

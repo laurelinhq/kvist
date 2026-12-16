@@ -1,3 +1,4 @@
+import { get } from "node:http";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { serveSite, type Site } from "./server.ts";
 import { heavyPage, heavyScript, lightPage, random } from "./sites.ts";
@@ -33,4 +34,16 @@ test("serves generated pages and rejects unknown paths", async () => {
     "image/svg+xml",
   );
   expect((await fetch(`${site.origin}/nope`)).status).toBe(404);
+});
+
+test("rejects a malformed request target and keeps serving pages", async () => {
+  const status = await new Promise<number | undefined>((done, failed) => {
+    get(site.origin, { path: "//" }, (response) => {
+      response.resume();
+      response.on("end", () => done(response.statusCode));
+    }).on("error", failed);
+  });
+
+  expect(status).toBe(400);
+  expect((await fetch(`${site.origin}/page/7`)).status).toBe(200);
 });
