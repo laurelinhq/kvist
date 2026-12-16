@@ -1,7 +1,7 @@
 // Plays scenarios against fresh Kvist profiles and collects their metrics.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { root, sleep } from "../drive/session.ts";
 import { Kvist } from "./kvist.ts";
@@ -13,7 +13,7 @@ import {
   summarizeRuns,
 } from "./results.ts";
 import type { RunContext, Scenario } from "./scenarios/index.ts";
-import { copyEngine, engineOf } from "./seed.ts";
+import { engineOf, seedEngine } from "./seed.ts";
 import { serveSite, type Site } from "./server.ts";
 
 export const PERF_DIR = join(root, ".perf");
@@ -31,12 +31,14 @@ export interface RunOptions {
 
 const say = (line: string) => process.stderr.write(`perf: ${line}\n`);
 
-const sha256 = (path: string): string =>
-  createHash("sha256").update(readFileSync(path)).digest("hex");
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
-/** The cached ad-block engine; one launch with blocking on fetches it the first time. */
-async function ensureEngine(site: Site, signal: AbortSignal): Promise<string> {
-  if (existsSync(ENGINE_CACHE)) return ENGINE_CACHE;
+class CleanupFailed extends Error {}
+
+/** Pins the bytes for this run; one unmeasured launch fetches them if the cache is missing. */
+async function loadEngine(site: Site, signal: AbortSignal): Promise<Buffer> {
+  if (existsSync(ENGINE_CACHE)) return readFileSync(ENGINE_CACHE);
   say("fetching ad-block filter lists once, into .perf/cache");
   const kvist = await Kvist.launch(site, { config: "", signal });
 
@@ -52,10 +54,12 @@ async function ensureEngine(site: Site, signal: AbortSignal): Promise<string> {
       throw new Error("could not fetch the filter lists; run with --no-adblock, or try online");
     }
 
-    mkdirSync(dirname(ENGINE_CACHE), { recursive: true });
-    copyFileSync(engine, ENGINE_CACHE);
+    const bytes = readFileSync(engine);
 
-    return ENGINE_CACHE;
+    mkdirSync(dirname(ENGINE_CACHE), { recursive: true });
+    writeFileSync(ENGINE_CACHE, bytes);
+
+    return bytes;
   } finally {
     await kvist.stop();
   }
@@ -73,9 +77,14 @@ interface TraceOutput {
   readonly saved: (path: string) => void;
 }
 
-function context(site: Site, options: RunOptions, trace: TraceOutput): ScenarioLaunch {
+function context(
+  site: Site,
+  engine: Buffer | null,
+  signal: AbortSignal,
+  trace: TraceOutput,
+): ScenarioLaunch {
   let current: Kvist | undefined;
-  const base = options.adblock ? "" : "adblock = false\n";
+  const base = engine === null ? "adblock = false\n" : "";
 
   return {
     launched: () => current,
@@ -84,13 +93,13 @@ function context(site: Site, options: RunOptions, trace: TraceOutput): ScenarioL
         current = await Kvist.launch(site, {
           config: `${base}${request.config ?? ""}`,
           seed: (dir) => {
-            if (options.adblock) copyEngine(ENGINE_CACHE, dir);
+            if (engine !== null) seedEngine(engine, dir);
             request.seed?.(dir);
           },
           trace: trace.path,
           traceFailed: trace.failed,
           traceSaved: trace.saved,
-          signal: options.signal,
+          signal,
         });
 
         return current;
@@ -104,10 +113,12 @@ let versions: Readonly<Record<string, string>> = {};
 async function runOnce(
   site: Site,
   scenario: Scenario,
-  options: RunOptions,
+  engine: Buffer | null,
+  signal: AbortSignal,
   trace: TraceOutput,
 ): Promise<Metrics> {
-  const { context: ctx, launched } = context(site, options, trace);
+  const { context: ctx, launched } = context(site, engine, signal, trace);
+  let scenarioError: string | undefined;
 
   try {
     const metrics = await scenario.run(ctx);
@@ -118,10 +129,22 @@ async function runOnce(
     }
 
     return metrics;
+  } catch (error) {
+    scenarioError = errorMessage(error);
+    throw error;
   } finally {
     await launched()
       ?.stop()
-      .catch((error: Error) => say(`could not stop Kvist: ${error.message}`));
+      .catch((error: Error) => {
+        const cleanup = `could not stop Kvist: ${error.message}`;
+
+        throw new CleanupFailed(
+          scenarioError === undefined ? cleanup : `${scenarioError}; ${cleanup}`,
+          {
+            cause: error,
+          },
+        );
+      });
   }
 }
 
@@ -170,7 +193,7 @@ async function lockFree(
 
       if (!sawLock()) return metrics;
     } catch (error) {
-      if (signal.aborted || !sawLock()) throw error;
+      if (error instanceof CleanupFailed || signal.aborted || !sawLock()) throw error;
     } finally {
       clearInterval(watch);
     }
@@ -208,7 +231,8 @@ export async function run(options: RunOptions): Promise<Results> {
     const { signal } = options;
 
     await waitForUnlock(signal);
-    const engine = options.adblock ? await ensureEngine(site, signal) : null;
+    const engine = options.adblock ? await loadEngine(site, signal) : null;
+    const engineHash = engine === null ? null : createHash("sha256").update(engine).digest("hex");
 
     await warmUp(site, signal);
     const traceDir = options.trace ? makeTraceDir() : undefined;
@@ -237,7 +261,7 @@ export async function run(options: RunOptions): Promise<Results> {
                 ? join(traceDir, `${scenario.name}-attempt-${attempt}.pftrace`)
                 : undefined;
 
-            return runOnce(site, scenario, options, {
+            return runOnce(site, scenario, engine, signal, {
               path,
               saved: (file) => attemptFiles.push(relative(root, file)),
               failed: (message) => {
@@ -254,7 +278,7 @@ export async function run(options: RunOptions): Promise<Results> {
           );
         } catch (error) {
           signal.throwIfAborted();
-          const message = error instanceof Error ? error.message : String(error);
+          const message = errorMessage(error);
 
           errors.push(message);
           say(`${scenario.name} ${i + 1}/${options.repeat} failed: ${message}`);
@@ -281,7 +305,7 @@ export async function run(options: RunOptions): Promise<Results> {
         adblock: options.adblock,
         quick: options.quick,
       },
-      engine: engine === null ? null : sha256(engine),
+      engine: engineHash,
       scenarios,
     };
   } finally {

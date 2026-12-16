@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vite-plus/test";
 import type { BrowserState } from "../../src/shared/schema/browser.ts";
-import { databaseOf, dataDirOf, verifySavedTabs } from "./seed.ts";
+import { databaseOf, dataDirOf, engineOf, seedEngine, verifySavedTabs } from "./seed.ts";
 
 const browser: BrowserState = {
   tabs: ["http://localhost/page/1", "http://localhost/page/2"].map((url, id) => ({
@@ -40,6 +40,25 @@ function withSession(check: (profile: string, database: DatabaseSync) => void): 
     rmSync(profile, { recursive: true });
   }
 }
+
+test("seeds the pinned engine bytes after the source cache changes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kv-perf-engine-"));
+
+  try {
+    const cache = join(dir, "cache");
+    const profile = join(dir, "profile");
+    const original = Buffer.from([0, 7, 255]);
+
+    writeFileSync(cache, original);
+    const pinned = readFileSync(cache);
+
+    writeFileSync(cache, "replacement");
+    seedEngine(pinned, profile);
+    expect(readFileSync(engineOf(profile))).toEqual(original);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
 
 test("verifySavedTabs accepts the saved tab order and selection", () => {
   withSession((profile, database) => {

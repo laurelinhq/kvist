@@ -42,8 +42,9 @@ different machines do not compare.
 
 While a run owns the Drive session, `pnpm drive` rejects `keys`, `dispatch`,
 `eval` and `raise`. The bridge also checks that these requests come from the
-runner. Read-only inspection still works. If a run is interrupted,
-`pnpm drive stop` cleans up what it left.
+runner. Read-only inspection still works. If shutdown or profile cleanup
+fails, the attempt fails and the command exits nonzero. After perf exits,
+`pnpm drive stop` can clean up what it left.
 
 ## What a run does
 
@@ -53,10 +54,10 @@ from fixed seeds, so every run loads the same bytes and nothing goes to the
 network.
 
 Ad blocking is on, as for a user. The first run fetches the filter lists once
-into `.perf/cache/adblocker-engine.bin` and copies the engine into each
-profile. The results record the engine's SHA-256, so a list change shows up
-when you compare. `--no-adblock` turns blocking off. Delete the cache file to
-fetch new lists.
+into `.perf/cache/adblocker-engine.bin`. The runner reads the engine once
+before measuring, then uses those same bytes for every profile and for the
+SHA-256 in the results. `--no-adblock` turns blocking off. Delete the cache
+file to fetch new lists for the next run.
 
 A locked screen stops Chromium from compositing, which skews paint times and
 GPU memory. On macOS the runner checks the lock state every five seconds.

@@ -1,7 +1,7 @@
 // Prepares and checks test data in an agent profile before Kvist starts.
 import { Result, Schema } from "effect";
 import type { BrowserState } from "../../src/shared/schema/browser.ts";
-import { copyFileSync, existsSync, mkdirSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { random } from "./sites.ts";
@@ -15,18 +15,12 @@ const ENGINE_FILE = "adblocker-engine.bin";
 
 export const engineOf = (profile: string): string => join(dataDirOf(profile), ENGINE_FILE);
 
-/**
- * Copies the cached ad-block engine into the profile. Its time is set to now,
- * because Kvist refetches the lists for an engine older than a day.
- */
-export function copyEngine(cache: string, profile: string): void {
+/** Writes the pinned engine as a fresh cache file so Kvist does not refetch the lists. */
+export function seedEngine(bytes: Uint8Array, profile: string): void {
   const target = engineOf(profile);
 
   mkdirSync(dirname(target), { recursive: true });
-  copyFileSync(cache, target);
-  const now = new Date();
-
-  utimesSync(target, now, now);
+  writeFileSync(target, bytes);
 }
 
 const SavedTabs = Schema.Struct({
