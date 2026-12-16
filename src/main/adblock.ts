@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { ElectronBlocker } from "@ghostery/adblocker-electron";
 import { app, session, type WebContents } from "electron";
@@ -5,11 +6,18 @@ import { parse } from "tldts-experimental";
 import type { Settings } from "../shared/config";
 import { perfMode } from "./agent/mode";
 import { count, timedCall } from "./agent/perf";
+import type { AdblockStatus } from "./agent/protocol";
 import { logError, modifiedAt, readBytes, writeBytes } from "./platform";
 import { ReplaceableStylesheet, type StylesheetTarget } from "./stylesheet";
 
 let blocker: ElectronBlocker | undefined;
 let enabled = false;
+let engineHash: string | null = null;
+
+export const adblockStatus = (): AdblockStatus => ({
+  enabled,
+  engineHash: enabled ? engineHash : null,
+});
 
 /** How long a cached engine may be used before the lists are refetched. */
 const MAX_ENGINE_AGE = 24 * 60 * 60 * 1000;
@@ -145,16 +153,13 @@ async function engine(): Promise<ElectronBlocker> {
 
   const path = join(app.getPath("userData"), "adblocker-engine.bin");
 
-  const build = (read: (path: string) => Promise<Buffer>): Promise<ElectronBlocker> =>
-    ElectronBlocker.fromPrebuiltAdsAndTracking(fetchWithTimeout, { path, read, write: writeBytes });
-
   let instance: ElectronBlocker;
 
   try {
-    instance = await build(readIfFresh);
+    instance = await buildEngine(path, readIfFresh);
   } catch {
     // Refetching failed, most likely offline. Stale lists beat none at all.
-    instance = await build(readBytes);
+    instance = await buildEngine(path, readBytes);
   }
 
   // `BlockingContext` dispatches through this property on every injection, so
@@ -169,6 +174,45 @@ async function engine(): Promise<ElectronBlocker> {
 
   if (perfMode) timeRequests(instance);
   blocker = instance;
+
+  return instance;
+}
+
+/** Reports the bytes that deserialized, or the replacement bytes if Ghostery rebuilt the engine. */
+async function buildEngine(
+  path: string,
+  read: (path: string) => Promise<Buffer>,
+): Promise<ElectronBlocker> {
+  if (!perfMode) {
+    return ElectronBlocker.fromPrebuiltAdsAndTracking(fetchWithTimeout, {
+      path,
+      read,
+      write: writeBytes,
+    });
+  }
+
+  let fingerprint: string | null = null;
+
+  const hash = (bytes: Uint8Array): void => {
+    fingerprint = createHash("sha256").update(bytes).digest("hex");
+  };
+
+  const instance = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetchWithTimeout, {
+    path,
+    read: async (file) => {
+      const bytes = await read(file);
+
+      hash(bytes);
+
+      return bytes;
+    },
+    write: async (file, bytes) => {
+      await writeBytes(file, bytes);
+      hash(bytes);
+    },
+  });
+
+  engineHash = fingerprint;
 
   return instance;
 }

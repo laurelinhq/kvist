@@ -18,6 +18,8 @@ export const Request = Schema.TaggedUnion({
   Quit: {},
   /** What every probe measured since the last reset; `pnpm perf` only. */
   Perf: { reset: Schema.optionalKey(Schema.Boolean) },
+  /** The effective state and engine of the blocker attached to this session. */
+  Adblock: {},
   /** Every process, with the surfaces it renders. */
   Processes: {},
   /** A full garbage collection in main and every renderer that allows it. */
@@ -30,6 +32,13 @@ export const Request = Schema.TaggedUnion({
 });
 
 export type Request = typeof Request.Type;
+
+export const AdblockStatus = Schema.Struct({
+  enabled: Schema.Boolean,
+  engineHash: Schema.NullOr(Schema.String),
+});
+
+export type AdblockStatus = typeof AdblockStatus.Type;
 
 const RunnerRequest = Schema.Struct({ request: Request, perfToken: Schema.String });
 

@@ -11,6 +11,7 @@ import {
 import { Clock, Effect, FiberSet, FileSystem, Option, Result, Schema } from "effect";
 import type { Scope } from "effect";
 import { loopNamed, type Loop } from "../../shared/tea/inspect";
+import { adblockStatus } from "../adblock";
 import { type Bitmap, composite, placeAt } from "./composite";
 import { keyEvents } from "./keys";
 import { processes, startTrace, stopTrace } from "./measure";
@@ -564,6 +565,7 @@ function handle(bridge: BridgeContext, request: Request): Effect.Effect<unknown,
     Raise: () => raise(surfaces),
     Perf: ({ reset }) =>
       perfMode ? perf(surfaces, window, reset === true) : fail("Perf requires perf mode"),
+    Adblock: () => (perfMode ? Effect.sync(adblockStatus) : fail("Adblock requires perf mode")),
     Processes: () =>
       perfMode ? Effect.sync(() => processes(surfaces)) : fail("Processes requires perf mode"),
     Gc: () => (perfMode ? collectGarbage(surfaces) : fail("Gc requires perf mode")),

@@ -1,7 +1,15 @@
 // Plays scenarios against fresh Kvist profiles and collects their metrics.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { root, sleep } from "../drive/session.ts";
 import { Kvist } from "./kvist.ts";
@@ -36,9 +44,34 @@ const errorMessage = (error: unknown): string =>
 
 class CleanupFailed extends Error {}
 
+interface Engine {
+  readonly bytes: Buffer;
+  readonly hash: string;
+}
+
+const pinEngine = (bytes: Buffer): Engine => ({
+  bytes,
+  hash: createHash("sha256").update(bytes).digest("hex"),
+});
+
+function publishEngine(bytes: Buffer): void {
+  const parent = dirname(ENGINE_CACHE);
+
+  mkdirSync(parent, { recursive: true });
+  const dir = mkdtempSync(join(parent, ".fill-"));
+  const file = join(dir, "engine");
+
+  try {
+    writeFileSync(file, bytes);
+    renameSync(file, ENGINE_CACHE);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Pins the bytes for this run; one unmeasured launch fetches them if the cache is missing. */
-async function loadEngine(site: Site, signal: AbortSignal): Promise<Buffer> {
-  if (existsSync(ENGINE_CACHE)) return readFileSync(ENGINE_CACHE);
+async function loadEngine(site: Site, signal: AbortSignal): Promise<Engine> {
+  if (existsSync(ENGINE_CACHE)) return pinEngine(readFileSync(ENGINE_CACHE));
   say("fetching ad-block filter lists once, into .perf/cache");
   const kvist = await Kvist.launch(site, { config: "", signal });
 
@@ -54,12 +87,18 @@ async function loadEngine(site: Site, signal: AbortSignal): Promise<Buffer> {
       throw new Error("could not fetch the filter lists; run with --no-adblock, or try online");
     }
 
-    const bytes = readFileSync(engine);
+    const pinned = pinEngine(readFileSync(engine));
+    const { enabled, engineHash } = await kvist.adblockStatus();
 
-    mkdirSync(dirname(ENGINE_CACHE), { recursive: true });
-    writeFileSync(ENGINE_CACHE, bytes);
+    if (!enabled || engineHash !== pinned.hash) {
+      throw new Error(
+        "Kvist did not attach the fetched ad-block engine; try again or use --no-adblock",
+      );
+    }
 
-    return bytes;
+    publishEngine(pinned.bytes);
+
+    return pinned;
   } finally {
     await kvist.stop();
   }
@@ -79,7 +118,7 @@ interface TraceOutput {
 
 function context(
   site: Site,
-  engine: Buffer | null,
+  engine: Engine | null,
   signal: AbortSignal,
   trace: TraceOutput,
 ): ScenarioLaunch {
@@ -92,8 +131,9 @@ function context(
       launch: async (request = {}) => {
         current = await Kvist.launch(site, {
           config: `${base}${request.config ?? ""}`,
+          expectedEngineHash: engine?.hash ?? null,
           seed: (dir) => {
-            if (engine !== null) seedEngine(engine, dir);
+            if (engine !== null) seedEngine(engine.bytes, dir);
             request.seed?.(dir);
           },
           trace: trace.path,
@@ -113,7 +153,7 @@ let versions: Readonly<Record<string, string>> = {};
 async function runOnce(
   site: Site,
   scenario: Scenario,
-  engine: Buffer | null,
+  engine: Engine | null,
   signal: AbortSignal,
   trace: TraceOutput,
 ): Promise<Metrics> {
@@ -232,7 +272,6 @@ export async function run(options: RunOptions): Promise<Results> {
 
     await waitForUnlock(signal);
     const engine = options.adblock ? await loadEngine(site, signal) : null;
-    const engineHash = engine === null ? null : createHash("sha256").update(engine).digest("hex");
 
     await warmUp(site, signal);
     const traceDir = options.trace ? makeTraceDir() : undefined;
@@ -305,7 +344,7 @@ export async function run(options: RunOptions): Promise<Results> {
         adblock: options.adblock,
         quick: options.quick,
       },
-      engine: engineHash,
+      engine: engine?.hash ?? null,
       scenarios,
     };
   } finally {

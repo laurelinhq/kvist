@@ -1,7 +1,8 @@
 // One isolated Kvist in perf mode, with the calls scenarios make on it.
 import { copyFileSync, statSync } from "node:fs";
+import { Schema } from "effect";
 import type { KeyArrival } from "../../src/main/agent/perf.ts";
-import { Request, tracePathForSocket } from "../../src/main/agent/protocol.ts";
+import { AdblockStatus, Request, tracePathForSocket } from "../../src/main/agent/protocol.ts";
 import type { ModePaint } from "../../src/shared/perf/frames.ts";
 import type { Summary } from "../../src/shared/perf/stats.ts";
 import {
@@ -62,6 +63,8 @@ export interface PerfReply {
 
 export interface KvistOptions {
   readonly config: string;
+  /** Hash required of the active blocker, or null when blocking must be off. */
+  readonly expectedEngineHash?: string | null;
   /** Writes into a new profile before Electron starts. */
   readonly seed?: (dir: string) => void;
   /** Where to save a Chromium trace of each launch; none when undefined. */
@@ -102,6 +105,7 @@ export class Kvist {
     const kvist = new Kvist(site, session, options);
 
     try {
+      await kvist.#verifyEngine();
       await kvist.#startTrace();
     } catch (error) {
       await kvist.stop().catch(reportCleanupFailure);
@@ -172,6 +176,29 @@ export class Kvist {
     return (await this.send(R.Processes.make({}))) as ReadonlyArray<ProcessInfo>;
   }
 
+  async adblockStatus(): Promise<AdblockStatus> {
+    return Schema.decodeUnknownSync(AdblockStatus)(await this.send(R.Adblock.make({})));
+  }
+
+  async #verifyEngine(): Promise<void> {
+    const expected = this.#options.expectedEngineHash;
+
+    if (expected === undefined) return;
+    const { enabled, engineHash } = await this.adblockStatus();
+
+    if (expected === null) {
+      if (enabled) throw new Error("ad blocking is on, but this run requires it off");
+
+      return;
+    }
+
+    if (!enabled || engineHash !== expected) {
+      throw new Error(
+        "Kvist did not attach the pinned ad-block engine; delete .perf/cache/adblocker-engine.bin to refresh it",
+      );
+    }
+  }
+
   async gc(): Promise<void> {
     await this.send(R.Gc.make({}));
   }
@@ -195,6 +222,7 @@ export class Kvist {
       throw error;
     });
     this.#launches++;
+    await this.#verifyEngine();
     await this.#startTrace();
   }
 
