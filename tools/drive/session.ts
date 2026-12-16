@@ -54,6 +54,19 @@ export interface Session {
   readonly perf?: boolean;
 }
 
+/** The recorded process may still be alive. Callers may retry cleanup for this session. */
+export class LaunchNeedsCleanup extends DriveError {
+  readonly session: Session;
+
+  constructor(session: Session, reason: string, options?: ErrorOptions) {
+    super(
+      `${reason}, and pid ${session.pid} may still run; the session is kept. Run \`pnpm drive stop\` to retry cleanup.`,
+      options,
+    );
+    this.session = session;
+  }
+}
+
 interface StagedProfile {
   readonly dir: string;
   readonly pid?: never;
@@ -278,10 +291,11 @@ async function abandonSession(session: Session, reason: string): Promise<never> 
     process.stderr.write(`drive: could not read Kvist's log: ${String(error)}\n`);
   }
 
-  if (!(await terminate(session)))
-    fail(
-      `${reason}, and pid ${session.pid} may still run; the session is kept. Run \`pnpm drive stop\` to retry cleanup.`,
-    );
+  const stopped = await terminate(session).catch((cause) => {
+    throw new LaunchNeedsCleanup(session, reason, { cause });
+  });
+
+  if (!stopped) throw new LaunchNeedsCleanup(session, reason);
   cleanFailedProfile(session);
   fail(reason);
 }
@@ -309,8 +323,8 @@ export interface LaunchOptions {
   readonly signal?: AbortSignal | undefined;
   /** Extra Electron switches, such as `--js-flags=--expose-gc`. */
   readonly args?: ReadonlyArray<string>;
-  /** Extra environment for Electron. */
-  readonly env?: Readonly<Record<string, string>>;
+  /** Reserves input for the benchmark and enables its probes in Electron. */
+  readonly perf?: boolean;
   /** Writes into the profile before Electron starts. */
   readonly seed?: ((dir: string) => void) | undefined;
 }
@@ -402,6 +416,7 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
   // A command holding the previous socket must not reach a replacement in this profile.
   const socket = join(dir, `s${randomBytes(6).toString("hex")}`);
   const log = join(dir, "kvist.log");
+  const perf = options.perf === true;
   // SAFETY: outside Electron, the electron package exports its binary's path.
   const electron = createRequire(import.meta.url)("electron") as string;
 
@@ -418,7 +433,7 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
         stdio: ["pipe", output, output],
         env: {
           ...process.env,
-          ...options.env,
+          KVIST_PERF: perf ? "1" : "0",
           KVIST_AGENT: "1",
           KVIST_AGENT_SOCKET: socket,
           XDG_CONFIG_HOME: join(dir, "config"),
@@ -450,7 +465,7 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
     pid,
     started,
     log,
-    perf: options.env?.KVIST_PERF === "1",
+    perf,
   };
 
   // The record lands before the gate opens, so `stop` can always find the Electron that follows.

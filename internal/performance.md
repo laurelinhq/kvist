@@ -68,7 +68,8 @@ wait 3 s, then take the median of three samples 1 s apart.
 ## Perf mode
 
 `pnpm perf` launches Kvist with `KVIST_PERF=1`, which turns agent mode into
-perf mode (`src/main/agent/mode.ts`). Plain `pnpm drive` is unchanged.
+perf mode (`src/main/agent/mode.ts`). Plain `pnpm drive start` keeps standard
+agent behavior even if the shell has `KVIST_PERF=1`.
 
 - **Throttling stays on.** Agent mode turns off Chromium's background
   throttling so tests run in a covered window. That would make hidden tabs

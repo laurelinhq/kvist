@@ -4,13 +4,24 @@ import type { KeyArrival } from "../../src/main/agent/perf.ts";
 import { Request, tracePathForSocket } from "../../src/main/agent/protocol.ts";
 import type { ModePaint } from "../../src/shared/perf/frames.ts";
 import type { Summary } from "../../src/shared/perf/stats.ts";
-import { launch, type Session, sendTo, shutdown, sleep } from "../drive/session.ts";
+import {
+  launch,
+  LaunchNeedsCleanup,
+  type Session,
+  sendTo,
+  shutdown,
+  sleep,
+} from "../drive/session.ts";
 import type { Site } from "./server.ts";
 
 const R = Request.cases;
 
-/** Electron switches for every perf launch: `gc()` everywhere, and exact JS heap sizes in renderers. */
+/** Electron switches for every perf launch: `gc()` in main and exact JS heap sizes in renderers. */
 const ELECTRON_ARGS = ["--js-flags=--expose-gc", "--enable-precise-memory-info"];
+
+function reportCleanupFailure(error: Error): void {
+  process.stderr.write(`perf: could not stop Kvist: ${error.message}\n`);
+}
 
 export interface ProcessInfo {
   readonly pid: number;
@@ -77,9 +88,15 @@ export class Kvist {
     const session = await launch({
       config: options.config,
       args: ELECTRON_ARGS,
-      env: { KVIST_PERF: "1" },
+      perf: true,
       seed: options.seed,
       signal: options.signal,
+    }).catch(async (error: Error) => {
+      if (error instanceof LaunchNeedsCleanup) {
+        await shutdown(error.session).catch(reportCleanupFailure);
+      }
+
+      throw error;
     });
 
     const kvist = new Kvist(site, session, options);
@@ -87,11 +104,7 @@ export class Kvist {
     try {
       await kvist.#startTrace();
     } catch (error) {
-      await kvist
-        .stop()
-        .catch((cleanup: Error) =>
-          process.stderr.write(`perf: could not stop Kvist: ${cleanup.message}\n`),
-        );
+      await kvist.stop().catch(reportCleanupFailure);
       throw error;
     }
 
@@ -174,9 +187,12 @@ export class Kvist {
     this.#session = await launch({
       reuse: this.#session,
       args: ELECTRON_ARGS,
-      env: { KVIST_PERF: "1" },
+      perf: true,
       seed,
       signal: this.#options.signal,
+    }).catch((error: Error) => {
+      if (error instanceof LaunchNeedsCleanup) this.#session = error.session;
+      throw error;
     });
     this.#launches++;
     await this.#startTrace();
