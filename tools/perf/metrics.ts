@@ -222,11 +222,15 @@ export interface ChromePaints {
 }
 
 /** The chrome's paints, moved onto main's clock so they compare with main's marks and keys. */
-export function chromePaints(perf: PerfReply): ChromePaints {
-  const paints = perf.frames?.paints;
+export function chromePaints(reading: PerfReply["frames"]): ChromePaints | null {
+  if (reading === null || reading.paints === null || !Number.isFinite(reading.clock.roundTrip)) {
+    return null;
+  }
 
-  if (paints === null || paints === undefined) return { firstFrame: null, frames: [] };
-  const offset = perf.frames?.clock.offset ?? 0;
+  const {
+    paints,
+    clock: { offset },
+  } = reading;
 
   return {
     firstFrame: paints.firstFrame === null ? null : paints.firstFrame - offset,
@@ -238,6 +242,20 @@ export function chromePaints(perf: PerfReply): ChromePaints {
   };
 }
 
-/** The summary metrics of plain values under `name`. */
-export const valueMetrics = (name: string, values: ReadonlyArray<number>): Metrics =>
-  summaryMetrics(name, summarize(values));
+/** A working probe can miss paints; an unavailable probe cannot tell us whether they happened. */
+export function screenMetrics(
+  keys: ReadonlyArray<KeyArrival>,
+  reading: PerfReply["frames"],
+): Metrics {
+  const paints = chromePaints(reading);
+
+  if (paints === null || reading === null) return { "keys.screen.unavailable.count": 1 };
+  const { latencies, missed } = keyToScreen(keys, paints.frames);
+
+  return {
+    ...summaryMetrics("keys.screen", summarize(latencies)),
+    "keys.screen.unavailable.count": 0,
+    "keys.screen.missed.count": missed,
+    "clock.roundTrip": reading.clock.roundTrip,
+  };
+}

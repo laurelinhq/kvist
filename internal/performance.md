@@ -54,10 +54,11 @@ from fixed seeds, so every run loads the same bytes and nothing goes to the
 network.
 
 Ad blocking is on, as for a user. The first run fetches the filter lists once
-into `.perf/cache/adblocker-engine.bin`. The runner reads the engine once
-before measuring, then uses those same bytes for every profile and for the
-SHA-256 in the results. `--no-adblock` turns blocking off. Delete the cache
-file to fetch new lists for the next run.
+into `.perf/cache/adblocker-engine.bin`. The runner publishes the cache only
+after Kvist attaches the fetched engine. For each launch it checks that the
+active blocker matches the run's pinned SHA-256, or that it is off when you
+pass `--no-adblock`. If the engine no longer matches, delete the cache file
+to fetch new lists for the next run.
 
 A locked screen stops Chromium from compositing, which skews paint times and
 GPU memory. On macOS the runner checks the lock state every five seconds.
@@ -93,8 +94,9 @@ other loops still contribute to the sample. A loop that missed a reset stays
 out of that window so older timings cannot leak into it. The results count
 sampled and unavailable loops by kind under `loop.*.sampled.count` and
 `loop.*.unavailable.count`. Both `show` and `compare` call out partial samples.
-The key-to-screen probe records
-timestamps and expected modes for its two toggle keys, not raw keystrokes.
+The key-to-screen probe records timestamps and expected modes for its two
+toggle keys, not raw keystrokes. If chrome cannot report paints, the results
+record `keys.screen.unavailable.count` instead of counting missed paints.
 
 ## Scenarios
 

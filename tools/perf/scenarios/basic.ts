@@ -31,9 +31,10 @@ export const startup: Scenario = {
       if (at !== undefined) metrics[`startup.${name}`] = at - start;
     }
 
-    const { firstFrame } = chromePaints(perf);
+    const firstFrame = chromePaints(perf.frames)?.firstFrame;
 
-    if (firstFrame !== null) metrics["startup.chrome-first-frame"] = firstFrame - start;
+    if (firstFrame !== null && firstFrame !== undefined)
+      metrics["startup.chrome-first-frame"] = firstFrame - start;
 
     return { ...metrics, ...(await sampleMemory(kvist)) };
   },

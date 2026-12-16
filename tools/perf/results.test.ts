@@ -105,6 +105,30 @@ test("compare warns about any partial loop sample even when the median is comple
   expect(table).not.toContain("A: Partial loop timings");
 });
 
+test("compare distinguishes an unavailable paint probe from a missed paint", () => {
+  const before = results("a", [
+    { "keys.screen.unavailable.count": 0, "keys.screen.missed.count": 1 },
+  ]);
+
+  const after = results("b", [{ "keys.screen.unavailable.count": 1 }]);
+  const table = compareTable(before, after, 0.05, false);
+
+  expect(table).toContain("B: Paint probe unavailable in 1 of 1 samples");
+  expect(table).not.toContain("A: Paint probe unavailable");
+});
+
+test("compare distinguishes an unavailable paint probe from a missed paint", () => {
+  const before = results("a", [
+    { "keys.screen.unavailable.count": 0, "keys.screen.missed.count": 1 },
+  ]);
+
+  const after = results("b", [{ "keys.screen.unavailable.count": 1 }]);
+  const table = compareTable(before, after, 0.05, false);
+
+  expect(table).toContain("B: Paint probe unavailable in 1 of 1 samples");
+  expect(table).not.toContain("A: Paint probe unavailable");
+});
+
 test("units follow the metric name", () => {
   expect(unitOf("memory.chrome")).toBe("bytes");
   expect(unitOf("ipc.chrome.out.bytes")).toBe("bytes");

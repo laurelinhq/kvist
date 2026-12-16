@@ -1,11 +1,5 @@
 // Keys in normal mode, and typing in the omnibox against a large history.
-import {
-  chromePaints,
-  keyToScreen,
-  probeMetrics,
-  summaryMetrics,
-  valueMetrics,
-} from "../metrics.ts";
+import { probeMetrics, screenMetrics, summaryMetrics } from "../metrics.ts";
 import type { Metrics } from "../results.ts";
 import { seedHistory } from "../seed.ts";
 import { type Scenario, VIM_CONFIG } from "./scenario.ts";
@@ -47,14 +41,8 @@ export const keys: Scenario = {
     }
 
     const toggles = await kvist.perf();
-    const { latencies, missed } = keyToScreen(toggles.main.keys, chromePaints(toggles).frames);
 
-    return {
-      ...metrics,
-      "clock.roundTrip": toggles.frames?.clock.roundTrip ?? 0,
-      ...valueMetrics("keys.screen", latencies),
-      "keys.screen.missed.count": missed,
-    };
+    return { ...metrics, ...screenMetrics(toggles.main.keys, toggles.frames) };
   },
 };
 

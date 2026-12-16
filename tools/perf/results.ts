@@ -204,7 +204,7 @@ const share = (value: number): string => `${(value * 100).toFixed(1)} %`;
 const percent = (value: number): string =>
   Number.isFinite(value) ? `${value > 0 ? "+" : ""}${share(value)}` : value > 0 ? "+∞" : "−∞";
 
-export function loopCoverageNote(scenario: ScenarioResult): string | undefined {
+export function coverageNotes(scenario: ScenarioResult): string[] {
   const partial = scenario.runs.filter((run) =>
     Object.entries(run).some(
       ([name, count]) =>
@@ -212,24 +212,32 @@ export function loopCoverageNote(scenario: ScenarioResult): string | undefined {
     ),
   ).length;
 
-  if (partial === 0) return undefined;
+  const noPaint = scenario.runs.filter((run) => run["keys.screen.unavailable.count"] === 1).length;
+  const notes: string[] = [];
 
-  return `Partial loop timings in ${partial} of ${scenario.runs.length} samples. Check loop.*.unavailable.count in the results file.`;
+  if (partial > 0) {
+    notes.push(
+      `Partial loop timings in ${partial} of ${scenario.runs.length} samples. Check loop.*.unavailable.count in the results file.`,
+    );
+  }
+
+  if (noPaint > 0) {
+    notes.push(
+      `Paint probe unavailable in ${noPaint} of ${scenario.runs.length} samples. Those samples have no key-to-screen measurements.`,
+    );
+  }
+
+  return notes;
 }
 
 function scenarioNotes(side: "A" | "B", scenario: ScenarioResult | undefined): string[] {
   if (scenario === undefined) return [`- ${side}: scenario not run.`];
 
-  const notes = [
+  return [
     ...(scenario.errors ?? []).map((error) => `- ${side}: failed run: ${error}`),
     ...(scenario.traceErrors ?? []).map((error) => `- ${side}: trace not saved: ${error}`),
+    ...coverageNotes(scenario).map((note) => `- ${side}: ${note}`),
   ];
-
-  const coverage = loopCoverageNote(scenario);
-
-  if (coverage !== undefined) notes.push(`- ${side}: ${coverage}`);
-
-  return notes;
 }
 
 /** A markdown table per scenario. `all` keeps metrics that were not flagged. */

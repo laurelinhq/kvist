@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { keyToScreen, loopMetrics, medianOf, memoryMetrics } from "./metrics.ts";
+import { keyToScreen, loopMetrics, medianOf, memoryMetrics, screenMetrics } from "./metrics.ts";
 
 const summary = (count: number, total: number, max: number) => ({
   count,
@@ -30,6 +30,21 @@ test("keyToScreen uses the first frame showing the key's mode, within its own in
 
   expect(latencies).toEqual([16, 30]);
   expect(missed).toBe(1);
+});
+
+test("an unavailable paint probe does not report missed paints", () => {
+  const keys = [{ mode: "insert", at: 100 }] as const;
+  const clock = { roundTrip: 1, offset: 0 };
+
+  expect(screenMetrics(keys, null)).toEqual({ "keys.screen.unavailable.count": 1 });
+  expect(screenMetrics(keys, { clock, paints: null })).toEqual({
+    "keys.screen.unavailable.count": 1,
+  });
+  expect(screenMetrics(keys, { clock, paints: { firstFrame: 10, frames: [] } })).toEqual({
+    "keys.screen.unavailable.count": 0,
+    "keys.screen.missed.count": 1,
+    "clock.roundTrip": 1,
+  });
 });
 
 test("memoryMetrics sums by kind and counts what it could not read", () => {
