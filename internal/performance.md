@@ -41,7 +41,8 @@ nothing heavy running. Build each commit before you run it. Numbers from
 different machines do not compare.
 
 While a run owns the Drive session, `pnpm drive` rejects `keys`, `dispatch`,
-`eval` and `raise`. Read-only inspection still works. If a run is interrupted,
+`eval` and `raise`. The bridge also checks that these requests come from the
+runner. Read-only inspection still works. If a run is interrupted,
 `pnpm drive stop` cleans up what it left.
 
 ## What a run does
@@ -87,7 +88,8 @@ agent behavior even if the shell has `KVIST_PERF=1`.
 
 The bridge answers `Perf`, `Processes`, `Gc` and `Trace` requests for the
 runner. A loading or unresponsive loop is reported as unavailable; the
-other loops still contribute to the sample. The key-to-screen probe records
+other loops still contribute to the sample. A loop that missed a reset stays
+out of that window so older timings cannot leak into it. The key-to-screen probe records
 timestamps and expected modes for its two toggle keys, not raw keystrokes.
 
 ## Scenarios

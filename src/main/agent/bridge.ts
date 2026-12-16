@@ -16,7 +16,14 @@ import { keyEvents } from "./keys";
 import { processes, startTrace, stopTrace } from "./measure";
 import { perfMode } from "./mode";
 import { epochNow, readProbe } from "./perf";
-import { parseRequest, type Reply, Request, replyLine, tracePathForSocket } from "./protocol";
+import {
+  parseRequest,
+  type Reply,
+  Request,
+  replyLine,
+  runnerOnly,
+  tracePathForSocket,
+} from "./protocol";
 import {
   childViews,
   DOCUMENT_NAMES,
@@ -410,20 +417,31 @@ function clockOffset(target: Target) {
   });
 }
 
-/** Main's probe, each loop's timings, and the chrome's paints. `reset` starts a new window everywhere. */
-function perf(surfaces: Surfaces, reset: boolean) {
+interface PerfWindow {
+  readonly missedReset: Set<string>;
+  framesMissedReset: boolean;
+}
+
+/** A loop that missed the reset cannot distinguish old timings from this window's timings. */
+function perf(surfaces: Surfaces, window: PerfWindow, reset: boolean) {
   return Effect.gen(function* () {
     const timings = yield* Effect.forEach(
       loopNames(surfaces),
-      (name) =>
-        loopTiming(surfaces, name, reset).pipe(Effect.map((value) => [name, value] as const)),
+      (name) => {
+        const read =
+          !reset && window.missedReset.has(name)
+            ? Effect.succeed(null)
+            : loopTiming(surfaces, name, reset);
+
+        return read.pipe(Effect.map((value) => [name, value] as const));
+      },
       { concurrency: 8 },
     );
 
     const chrome = resolveTarget(surfaces, "chrome");
 
     const frames =
-      typeof chrome === "string"
+      typeof chrome === "string" || (!reset && window.framesMissedReset)
         ? null
         : yield* perfReading(
             Effect.all({
@@ -432,12 +450,28 @@ function perf(surfaces: Surfaces, reset: boolean) {
             }),
           );
 
+    const loops = Object.fromEntries(
+      timings.map(([name, value]) => [name, window.missedReset.has(name) ? null : value] as const),
+    );
+
+    const paints = window.framesMissedReset ? null : frames;
+
+    if (reset) {
+      window.missedReset.clear();
+
+      for (const [name, value] of timings) {
+        if (value === null) window.missedReset.add(name);
+      }
+
+      window.framesMissedReset = frames === null || frames.paints === null;
+    }
+
     return {
       at: epochNow(),
       webContents: webContents.getAllWebContents().length,
       main: readProbe(reset),
-      loops: Object.fromEntries(timings),
-      frames,
+      loops,
+      frames: paints,
     };
   });
 }
@@ -504,11 +538,16 @@ function raise(surfaces: Surfaces) {
   });
 }
 
-function handle(
-  surfaces: Surfaces,
-  socket: string,
-  request: Request,
-): Effect.Effect<unknown, BridgeFailed> {
+interface BridgeContext {
+  readonly surfaces: Surfaces;
+  readonly socket: string;
+  readonly perfToken: string | undefined;
+  readonly window: PerfWindow;
+}
+
+function handle(bridge: BridgeContext, request: Request): Effect.Effect<unknown, BridgeFailed> {
+  const { surfaces, socket, window } = bridge;
+
   return Request.match(request, {
     Targets: () => Effect.sync(() => listTargets(surfaces)),
     State: ({ loop, path }) => callLoop(surfaces, loop, "state", path === undefined ? [] : [path]),
@@ -524,7 +563,7 @@ function handle(
     Log: ({ loop, since }) => log(surfaces, loop, since),
     Raise: () => raise(surfaces),
     Perf: ({ reset }) =>
-      perfMode ? perf(surfaces, reset === true) : fail("Perf requires perf mode"),
+      perfMode ? perf(surfaces, window, reset === true) : fail("Perf requires perf mode"),
     Processes: () =>
       perfMode ? Effect.sync(() => processes(surfaces)) : fail("Processes requires perf mode"),
     Gc: () => (perfMode ? collectGarbage(surfaces) : fail("Gc requires perf mode")),
@@ -542,23 +581,34 @@ interface Answer {
   readonly quit: boolean;
 }
 
-function answer(surfaces: Surfaces, socket: string, line: string): Effect.Effect<Answer> {
-  const request = parseRequest(line);
+function answer(bridge: BridgeContext, line: string): Effect.Effect<Answer> {
+  const parsed = parseRequest(line);
 
-  if (Result.isFailure(request)) {
+  if (Result.isFailure(parsed)) {
     return Effect.succeed({
-      line: replyLine({ ok: false, error: `bad request: ${request.failure.message}` }),
+      line: replyLine({ ok: false, error: `bad request: ${parsed.failure.message}` }),
       quit: false,
     });
   }
 
-  return handle(surfaces, socket, request.success).pipe(
+  const wire = parsed.success;
+  const request = "request" in wire ? wire.request : wire;
+
+  const fromRunner =
+    "perfToken" in wire && bridge.perfToken !== undefined && wire.perfToken === bridge.perfToken;
+
+  const result =
+    perfMode && runnerOnly(request) && !fromRunner
+      ? fail("pnpm perf owns this session")
+      : handle(bridge, request);
+
+  return result.pipe(
     Effect.map((value): Reply => ({ ok: true, value: value ?? null })),
     Effect.catch((error) => Effect.succeed<Reply>({ ok: false, error: error.message })),
     Effect.catchDefect((defect) => Effect.succeed<Reply>({ ok: false, error: String(defect) })),
     Effect.map((reply) => ({
       line: replyLine(reply),
-      quit: reply.ok && Request.guards.Quit(request.success),
+      quit: reply.ok && Request.guards.Quit(request),
     })),
   );
 }
@@ -627,7 +677,15 @@ export const serveBridge = (
     yield* checkIsolation(path);
 
     const run = yield* FiberSet.makeRuntimePromise<never, Answer, never>();
-    const respond = (line: string) => run(answer(surfaces, path, line));
+
+    const bridge: BridgeContext = {
+      surfaces,
+      socket: path,
+      perfToken: process.env.KVIST_PERF_TOKEN || undefined,
+      window: { missedReset: new Set(), framesMissedReset: false },
+    };
+
+    const respond = (line: string) => run(answer(bridge, line));
 
     yield* Effect.acquireRelease(
       Effect.callback<Server, BridgeFailed>((resume) => {

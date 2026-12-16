@@ -24,7 +24,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 export { sleep };
 
-import { AGENT_PROFILE_MARKER, type Reply, Request } from "../../src/main/agent/protocol.ts";
+import {
+  AGENT_PROFILE_MARKER,
+  type Reply,
+  Request,
+  type WireRequest,
+} from "../../src/main/agent/protocol.ts";
 
 const R = Request.cases;
 
@@ -74,6 +79,9 @@ interface StagedProfile {
 
 type SessionRecord = Session | StagedProfile;
 
+// The launcher keeps the token in memory, never in the shared session record.
+const perfTokens = new WeakMap<Session, string>();
+
 function readRecord(): SessionRecord | undefined {
   if (!existsSync(sessionFile)) return undefined;
 
@@ -89,7 +97,7 @@ export function readSession(): Session | undefined {
 
 export function request(
   socket: string,
-  body: Request,
+  body: WireRequest,
   timeout = 60_000,
   signal?: AbortSignal,
 ): Promise<Reply> {
@@ -141,7 +149,10 @@ export async function sendTo(
   timeout?: number,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const reply = await request(session.socket, body, timeout, signal).catch((error: Error) =>
+  const perfToken = perfTokens.get(session);
+  const wire = perfToken === undefined ? body : { request: body, perfToken };
+
+  const reply = await request(session.socket, wire, timeout, signal).catch((error: Error) =>
     fail(`${error.message} (log: ${session.log})`),
   );
 
@@ -417,6 +428,7 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
   const socket = join(dir, `s${randomBytes(6).toString("hex")}`);
   const log = join(dir, "kvist.log");
   const perf = options.perf === true;
+  const perfToken = perf ? randomBytes(32).toString("hex") : "";
   // SAFETY: outside Electron, the electron package exports its binary's path.
   const electron = createRequire(import.meta.url)("electron") as string;
 
@@ -434,6 +446,7 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
         env: {
           ...process.env,
           KVIST_PERF: perf ? "1" : "0",
+          KVIST_PERF_TOKEN: perfToken,
           KVIST_AGENT: "1",
           KVIST_AGENT_SOCKET: socket,
           XDG_CONFIG_HOME: join(dir, "config"),
@@ -472,6 +485,8 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
   try {
     options.signal?.throwIfAborted();
     saveRecord(session);
+
+    if (perf) perfTokens.set(session, perfToken);
   } catch (error) {
     abandonLaunch(child, `could not publish the session: ${String(error)}`);
   }

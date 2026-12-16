@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, test } from "vite-plus/test";
 import { Result } from "effect";
-import { parseRequest, Request, replyLine } from "./protocol";
+import { parseRequest, Request, replyLine, runnerOnly } from "./protocol";
 
 describe("parseRequest", () => {
   it("reads a request line", () => {
@@ -31,11 +31,27 @@ describe("parseRequest", () => {
     expect(Result.isFailure(parseRequest('{"_tag":"Trace","action":"pause"}'))).toBe(true);
   });
 
+  it("reads a runner request without changing the wrapped command", () => {
+    const parsed = parseRequest('{"request":{"_tag":"Perf","reset":true},"perfToken":"token"}');
+
+    expect(Result.isSuccess(parsed) && parsed.success).toEqual({
+      request: Request.cases.Perf.make({ reset: true }),
+      perfToken: "token",
+    });
+  });
+
   it("rejects a line that is not JSON, or not a request", () => {
     expect(Result.isFailure(parseRequest("state main"))).toBe(true);
     expect(Result.isFailure(parseRequest('{"_tag":"Nope"}'))).toBe(true);
     expect(Result.isFailure(parseRequest('{"_tag":"Keys"}'))).toBe(true);
   });
+});
+
+test("runner reservations block input and probe changes but allow inspection and recovery", () => {
+  expect(runnerOnly(Request.cases.Keys.make({ keys: "i" }))).toBe(true);
+  expect(runnerOnly(Request.cases.Perf.make({ reset: true }))).toBe(true);
+  expect(runnerOnly(Request.cases.State.make({ loop: "main" }))).toBe(false);
+  expect(runnerOnly(Request.cases.Quit.make({}))).toBe(false);
 });
 
 describe("replyLine", () => {

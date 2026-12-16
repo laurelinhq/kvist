@@ -31,6 +31,25 @@ export const Request = Schema.TaggedUnion({
 
 export type Request = typeof Request.Type;
 
+const RunnerRequest = Schema.Struct({ request: Request, perfToken: Schema.String });
+
+export type WireRequest = Request | typeof RunnerRequest.Type;
+
+/** Requests that can alter a running benchmark. Quit stays available for Drive recovery. */
+export function runnerOnly(request: Request): boolean {
+  const is = Request.guards;
+
+  return (
+    is.Dispatch(request) ||
+    is.Keys(request) ||
+    is.Eval(request) ||
+    is.Raise(request) ||
+    is.Perf(request) ||
+    is.Gc(request) ||
+    is.Trace(request)
+  );
+}
+
 /** A trace stays inside the same private profile as its bridge socket. */
 export const tracePathForSocket = (socket: string): string => `${socket}.pftrace`;
 
@@ -45,7 +64,9 @@ export type Reply =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: string };
 
-const decode = Schema.decodeUnknownResult(Schema.fromJsonString(Request));
+const decode = Schema.decodeUnknownResult(
+  Schema.fromJsonString(Schema.Union([Request, RunnerRequest])),
+);
 
 /** Reads one request line; a bad line is an error reply, never a throw. */
 export const parseRequest = (line: string) => decode(line);

@@ -2,7 +2,7 @@
 // Run `pnpm drive help` for the commands.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Request } from "../../src/main/agent/protocol.ts";
+import { Request, runnerOnly } from "../../src/main/agent/protocol.ts";
 import { DriveError, fail, launch, readSession, sendTo, shutdown } from "./session.ts";
 
 const R = Request.cases;
@@ -46,13 +46,7 @@ function flags(args: ReadonlyArray<string>): Flags {
 function send(body: Request, timeout?: number): Promise<unknown> {
   const session = readSession() ?? fail("not running; run `pnpm drive start` first");
 
-  if (
-    session.perf === true &&
-    (Request.guards.Dispatch(body) ||
-      Request.guards.Keys(body) ||
-      Request.guards.Eval(body) ||
-      Request.guards.Raise(body))
-  ) {
+  if (session.perf === true && runnerOnly(body)) {
     fail("pnpm perf owns this session; wait for the run to finish before sending input");
   }
 
