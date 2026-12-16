@@ -69,6 +69,7 @@ test("loopMetrics totals updates and Cmds, with every page as one loop", () => {
     main: { "update:A": summary(2, 1, 0.8), "cmd:X": summary(1, 5, 5) },
     "page:1": { "update:B": summary(1, 2, 2) },
     "page:2": { "update:B": summary(3, 3, 1) },
+    "page:3": null,
     chrome: null,
   });
 
@@ -77,5 +78,11 @@ test("loopMetrics totals updates and Cmds, with every page as one loop", () => {
     "loop.main.cmd.total": 5,
     "loop.page.update.count": 4,
     "loop.page.update.max": 2,
+    "loop.page.sampled.count": 2,
+    "loop.page.unavailable.count": 1,
+    "loop.chrome.sampled.count": 0,
+    "loop.chrome.unavailable.count": 1,
+    "loop.main.unavailable.count": 0,
   });
+  expect(metrics["loop.chrome.update.count"]).toBeUndefined();
 });

@@ -94,6 +94,17 @@ test("compare shows engine changes and failed or missing scenarios even with --c
   expect(table).toContain("No comparable measurements.");
 });
 
+test("compare warns about any partial loop sample even when the median is complete", () => {
+  const sample = { "loop.page.sampled.count": 2, "loop.page.unavailable.count": 0 };
+  const partial = { "loop.page.sampled.count": 1, "loop.page.unavailable.count": 1 };
+  const before = results("a", [sample, sample, sample]);
+  const after = results("b", [sample, partial, sample]);
+  const table = compareTable(before, after, 0.05, false);
+
+  expect(table).toContain("B: Partial loop timings in 1 of 3 samples");
+  expect(table).not.toContain("A: Partial loop timings");
+});
+
 test("units follow the metric name", () => {
   expect(unitOf("memory.chrome")).toBe("bytes");
   expect(unitOf("ipc.chrome.out.bytes")).toBe("bytes");

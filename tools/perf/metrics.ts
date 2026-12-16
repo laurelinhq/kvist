@@ -115,10 +115,17 @@ const sumTraffic = (traffic: Readonly<Record<string, { messages: number; bytes: 
 /** Every loop's updates and Cmds, totalled. Tab pages count as one loop, `page`. */
 export function loopMetrics(loops: PerfReply["loops"]): Metrics {
   const totals = new Map<string, { count: number; total: number; max: number }>();
+  const metrics: Metrics = {};
 
   for (const [name, timings] of Object.entries(loops)) {
+    const loop = name.startsWith("page:") ? "page" : name;
+    const sampled = `loop.${loop}.sampled.count`;
+    const unavailable = `loop.${loop}.unavailable.count`;
+
+    metrics[sampled] = (metrics[sampled] ?? 0) + (timings === null ? 0 : 1);
+    metrics[unavailable] = (metrics[unavailable] ?? 0) + (timings === null ? 1 : 0);
+
     if (timings === null) continue;
-    const loop = name.startsWith("page") ? "page" : name;
 
     for (const [key, summary] of Object.entries(timings)) {
       const kind = key.startsWith("cmd:") ? "cmd" : "update";
@@ -132,8 +139,6 @@ export function loopMetrics(loops: PerfReply["loops"]): Metrics {
       });
     }
   }
-
-  const metrics: Metrics = {};
 
   for (const [id, { count, total, max }] of totals) {
     metrics[`${id}.total`] = total;

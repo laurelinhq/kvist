@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DriveError } from "../drive/session.ts";
-import { compareTable, formatValue, type Results } from "./results.ts";
+import { compareTable, formatValue, loopCoverageNote, type Results } from "./results.ts";
 import { PERF_DIR, run } from "./runner.ts";
 import { SCENARIOS } from "./scenarios/index.ts";
 
@@ -149,6 +149,10 @@ function show([path = usage("show needs a results file")]: ReadonlyArray<string>
         `| ${metric} | ${formatValue(metric, summary.median)} | ${(summary.spread * 100).toFixed(1)} % |`,
       );
     }
+
+    const coverage = loopCoverageNote(scenario);
+
+    if (coverage !== undefined) lines.push("", coverage);
 
     for (const error of scenario.errors ?? []) lines.push("", `failed run: ${error}`);
 

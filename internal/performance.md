@@ -89,7 +89,10 @@ agent behavior even if the shell has `KVIST_PERF=1`.
 The bridge answers `Perf`, `Processes`, `Gc` and `Trace` requests for the
 runner. A loading or unresponsive loop is reported as unavailable; the
 other loops still contribute to the sample. A loop that missed a reset stays
-out of that window so older timings cannot leak into it. The key-to-screen probe records
+out of that window so older timings cannot leak into it. The results count
+sampled and unavailable loops by kind under `loop.*.sampled.count` and
+`loop.*.unavailable.count`. Both `show` and `compare` call out partial samples.
+The key-to-screen probe records
 timestamps and expected modes for its two toggle keys, not raw keystrokes.
 
 ## Scenarios

@@ -204,13 +204,32 @@ const share = (value: number): string => `${(value * 100).toFixed(1)} %`;
 const percent = (value: number): string =>
   Number.isFinite(value) ? `${value > 0 ? "+" : ""}${share(value)}` : value > 0 ? "+∞" : "−∞";
 
+export function loopCoverageNote(scenario: ScenarioResult): string | undefined {
+  const partial = scenario.runs.filter((run) =>
+    Object.entries(run).some(
+      ([name, count]) =>
+        name.startsWith("loop.") && name.endsWith(".unavailable.count") && count > 0,
+    ),
+  ).length;
+
+  if (partial === 0) return undefined;
+
+  return `Partial loop timings in ${partial} of ${scenario.runs.length} samples. Check loop.*.unavailable.count in the results file.`;
+}
+
 function scenarioNotes(side: "A" | "B", scenario: ScenarioResult | undefined): string[] {
   if (scenario === undefined) return [`- ${side}: scenario not run.`];
 
-  return [
+  const notes = [
     ...(scenario.errors ?? []).map((error) => `- ${side}: failed run: ${error}`),
     ...(scenario.traceErrors ?? []).map((error) => `- ${side}: trace not saved: ${error}`),
   ];
+
+  const coverage = loopCoverageNote(scenario);
+
+  if (coverage !== undefined) notes.push(`- ${side}: ${coverage}`);
+
+  return notes;
 }
 
 /** A markdown table per scenario. `all` keeps metrics that were not flagged. */
