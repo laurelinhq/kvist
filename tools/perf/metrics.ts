@@ -1,5 +1,5 @@
 // Turns what Kvist and the OS report into flat metrics for the results file.
-import type { KeyArrival } from "../../src/main/agent/perf.ts";
+import type { KeyArrival, Traffic } from "../../src/main/agent/perf.ts";
 import type { ModePaint } from "../../src/shared/perf/frames.ts";
 import { median, summarize, type Summary } from "../../src/shared/perf/stats.ts";
 import { sleep } from "../drive/session.ts";
@@ -103,11 +103,11 @@ export function summaryMetrics(name: string, summary: Summary | undefined): Metr
   };
 }
 
-const sumTraffic = (traffic: Readonly<Record<string, { messages: number; bytes: number }>>) =>
-  Object.values(traffic).reduce(
+const sumTraffic = (traffic: Readonly<Record<string, Traffic>>) =>
+  Object.values(traffic).reduce<Required<Traffic>>(
     (sum, { messages, bytes }) => ({
       messages: sum.messages + messages,
-      bytes: sum.bytes + bytes,
+      bytes: sum.bytes + (bytes ?? 0),
     }),
     { messages: 0, bytes: 0 },
   );
@@ -170,14 +170,16 @@ export function probeMetrics(perf: PerfReply): Metrics {
       const { messages, bytes } = sumTraffic(channel[direction]);
 
       metrics[`ipc.${label}.${direction}.messages`] = messages;
-      metrics[`ipc.${label}.${direction}.bytes`] = bytes;
+
+      if (direction === "out") metrics[`ipc.${label}.out.bytes`] = bytes;
     }
 
     const chunks = channel.out.Chunk;
 
     if (chunks !== undefined) {
       metrics[`ipc.${label}.snapshot.messages`] = chunks.messages;
-      metrics[`ipc.${label}.snapshot.bytes`] = chunks.bytes;
+
+      if (chunks.bytes !== undefined) metrics[`ipc.${label}.snapshot.bytes`] = chunks.bytes;
     }
   }
 

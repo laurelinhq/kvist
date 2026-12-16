@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { trafficTag } from "./perf";
+import { addTraffic, type Traffic, trafficTag } from "./perf";
 
 const messageWithTag = (_tag: string) => ({ _tag });
 
@@ -18,4 +18,19 @@ test("groups unknown RPC tags in a single bucket regardless of length or name", 
     "(unknown)",
   ]);
   expect(trafficTag(null)).toBe("(untagged)");
+});
+
+test("inbound accounting does not serialize the payload", () => {
+  const count: Traffic = { messages: 0 };
+
+  addTraffic(count, "in", { unencodable: Symbol() });
+  expect(count).toEqual({ messages: 1 });
+});
+
+test("outbound accounting still measures bytes", () => {
+  const count: Traffic = { messages: 0 };
+
+  addTraffic(count, "out", messageWithTag("Chunk"));
+  expect(count.messages).toBe(1);
+  expect(count.bytes).toBeGreaterThan(0);
 });

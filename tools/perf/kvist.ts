@@ -1,7 +1,7 @@
 // One isolated Kvist in perf mode, with the calls scenarios make on it.
 import { copyFileSync, statSync } from "node:fs";
 import { Schema } from "effect";
-import type { KeyArrival } from "../../src/main/agent/perf.ts";
+import type { KeyArrival, Traffic } from "../../src/main/agent/perf.ts";
 import { AdblockStatus, Request, tracePathForSocket } from "../../src/main/agent/protocol.ts";
 import type { ModePaint } from "../../src/shared/perf/frames.ts";
 import type { Summary } from "../../src/shared/perf/stats.ts";
@@ -29,11 +29,6 @@ export interface ProcessInfo {
   readonly type: string;
   readonly kind: string;
   readonly roles: ReadonlyArray<string>;
-}
-
-export interface Traffic {
-  readonly messages: number;
-  readonly bytes: number;
 }
 
 /** What the bridge's `Perf` request answers (`src/main/agent/bridge.ts`). */

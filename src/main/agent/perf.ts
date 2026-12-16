@@ -124,7 +124,8 @@ const NS_PER_MS = 1e6;
 
 export interface Traffic {
   messages: number;
-  bytes: number;
+  /** Only outgoing payloads are sized. */
+  bytes?: number;
 }
 
 /** Counts per RPC message tag, by direction, for one kind of surface. */
@@ -163,7 +164,14 @@ export function trafficTag(message: unknown): string {
   return transportTags.get(message._tag) ?? "(unknown)";
 }
 
-/** Counts one message on the port of surface `label`; its size is its structured-clone size. */
+/** Counts inbound messages without traversing their payloads before RPC validation. */
+export function addTraffic(traffic: Traffic, direction: "in" | "out", message: unknown): void {
+  traffic.messages++;
+
+  if (direction === "out") traffic.bytes = (traffic.bytes ?? 0) + serialize(message).length;
+}
+
+/** Accounts for a message on the port of surface `label`. */
 export function countMessage(label: string, direction: "in" | "out", message: unknown): void {
   if (!perfMode) return;
   let channel = channels.get(label);
@@ -174,10 +182,9 @@ export function countMessage(label: string, direction: "in" | "out", message: un
   }
 
   const tag = trafficTag(message);
-  const traffic = channel[direction].get(tag) ?? { messages: 0, bytes: 0 };
+  const traffic = channel[direction].get(tag) ?? { messages: 0 };
 
-  traffic.messages++;
-  traffic.bytes += serialize(message).length;
+  addTraffic(traffic, direction, message);
   channel[direction].set(tag, traffic);
 }
 
