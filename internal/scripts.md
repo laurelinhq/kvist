@@ -17,6 +17,7 @@ package manager is pnpm.
 | `pnpm package:dist` | build, then `tools/package/dist.ts` | Installers for this platform under `release/`.                 |
 | `pnpm icons`        | `node tools/icons/generate.ts`      | Regenerate `src/shared/styles/icons.css` from `lucide-static`. |
 | `pnpm drive`        | `node tools/drive/drive.ts`         | Run and drive an isolated Kvist in the background.             |
+| `pnpm perf`         | `node tools/perf/perf.ts`           | Measure memory and responsiveness; compare two results files.  |
 
 `pnpm install` also runs `install-electron` after the install finishes.
 
@@ -79,6 +80,12 @@ dismiss, the setup wizard's `focus` handler, and insert mode on a focused page
 field. Run `pnpm drive raise` before testing those.
 
 A locked or blanked screen still stops rendering.
+
+## Performance
+
+`pnpm perf run` plays fixed scenarios against an isolated Kvist and writes
+results to `.perf/results/`. `pnpm perf compare` puts two results side by
+side. See [Performance](performance.md).
 
 ## See also
 

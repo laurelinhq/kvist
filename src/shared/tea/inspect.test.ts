@@ -72,9 +72,9 @@ type Msg = typeof Msg.Type;
 
 describe("inspector", () => {
   it("keeps only the last entries", () => {
-    const watch = inspector<number, Msg, never>(2);
+    const watch = inspector<number, Msg, never>({ limit: 2 });
 
-    for (let i = 0; i < 5; i++) watch.handled(Msg.cases.Set.make({ value: i }), i, i + 1, []);
+    for (let i = 0; i < 5; i++) watch.handled(Msg.cases.Set.make({ value: i }), i, i + 1, [], 0);
 
     expect(watch.log().map((entry) => entry.seq)).toEqual([4, 5]);
     expect(watch.log(4).length).toBe(1);
@@ -83,7 +83,7 @@ describe("inspector", () => {
   it("cuts a long payload", () => {
     const watch = inspector<number, Msg, never>();
 
-    watch.handled(Msg.cases.Said.make({ text: "x".repeat(PAYLOAD_LIMIT * 2) }), 0, 0, []);
+    watch.handled(Msg.cases.Said.make({ text: "x".repeat(PAYLOAD_LIMIT * 2) }), 0, 0, [], 0);
 
     const [entry] = watch.log();
     const cut = entry?.kind === "msg" ? entry.msg : null;
@@ -94,6 +94,42 @@ describe("inspector", () => {
         PAYLOAD_LIMIT,
       ),
     });
+  });
+});
+
+describe("inspector timings", () => {
+  it("summarizes each update by its Msg tag", () => {
+    const watch = inspector<number, Msg, never>();
+
+    watch.handled(Msg.cases.Set.make({ value: 1 }), 0, 1, [], 2);
+    watch.handled(Msg.cases.Set.make({ value: 2 }), 1, 2, [], 4);
+    watch.handled(null, 0, 0, [], 9);
+
+    expect(watch.timings()).toEqual({
+      "update:Set": expect.objectContaining({ count: 2, total: 6, max: 4 }),
+    });
+  });
+
+  it("times a Cmd from start to end, and starts over on reset", () => {
+    let clock = 10;
+    const Cmd = Schema.TaggedUnion({ Go: {} });
+    const watch = inspector<number, Msg, typeof Cmd.Type>({ clock: () => clock });
+    const go = [Cmd.cases.Go.make({})];
+    const [cmd] = watch.handled(Msg.cases.Set.make({ value: 1 }), 0, 1, go, 0);
+
+    clock = 35;
+    cmd!.ended(Exit.void);
+
+    expect(watch.timings(true)["cmd:Go"]).toMatchObject({ count: 1, total: 25 });
+    expect(watch.timings()).toEqual({});
+  });
+
+  it("leaves out payloads and changed paths when lean", () => {
+    const watch = inspector<{ a: number }, Msg, never>({ lean: true });
+
+    watch.handled(Msg.cases.Set.make({ value: 1 }), { a: 0 }, { a: 1 }, [], 0);
+
+    expect(watch.log()[0]).toMatchObject({ tag: "Set", msg: null, changed: [] });
   });
 });
 
@@ -146,7 +182,7 @@ describe("inspectable", () => {
       yield* inspectable(
         "scoped",
         Msg,
-        true,
+        "full",
         { init: next(0), update: (_msg: Msg, model: number) => next(model) },
         () => Effect.void,
       ).pipe(Scope.provide(scope));

@@ -154,7 +154,7 @@ describe("Store", () => {
 describe("Store observer", () => {
   it.effect("sees each Msg with the Cmds it started and the paths it changed", () =>
     Effect.gen(function* () {
-      const watch = inspector<Model, Msg, Cmd>(10, () => 0);
+      const watch = inspector<Model, Msg, Cmd>({ limit: 10, now: () => 0 });
 
       const store = yield* Store.make(
         counter(() => [Cmd.cases.Echo.make({ text: "a" })]),
@@ -194,6 +194,25 @@ describe("Store observer", () => {
           msgs: ["Echoed"],
         },
       ]);
+    }),
+  );
+
+  it.effect("hands the observer each update's duration", () =>
+    Effect.gen(function* () {
+      const watch = inspector<Model, Msg, Cmd>();
+
+      const store = yield* Store.make(
+        counter(() => []),
+        interpret,
+        watch,
+      );
+
+      store.dispatch(Msg.cases.Added.make({ by: 1 }));
+
+      const added = watch.timings()["update:Added"];
+
+      expect(added?.count).toBe(1);
+      expect(added?.total).toBeGreaterThanOrEqual(0);
     }),
   );
 

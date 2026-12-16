@@ -122,13 +122,23 @@ export default defineConfig({
       {
         // Agent tooling: it turns any model into JSON and decodes JSON that
         // arrives over a socket, so its values are `unknown` by nature.
-        files: ["src/shared/tea/inspect.ts", "src/main/agent/**", "tools/drive/**"],
+        files: [
+          "src/shared/tea/inspect.ts",
+          "src/main/agent/**",
+          "tools/drive/**",
+          "tools/perf/**",
+        ],
         rules: {
           "anti-slop/no-unknown-parameters": "off",
           "anti-slop/no-unknown-returns": "off",
           "anti-slop/no-unsafe-dictionary-type": "off",
           "anti-slop/no-runtime-typeof": "off",
         },
+      },
+      {
+        // The bridge decodes these JSON Msgs with the receiving loop's schema.
+        files: ["tools/perf/kvist.ts", "tools/perf/scenarios/tabs.ts"],
+        rules: { "anti-slop-effect/no-manual-tagged-construction": "off" },
       },
       {
         // A program decides; it never does. No runtime, no platform, no

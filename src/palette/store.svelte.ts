@@ -4,7 +4,7 @@ import { openClient, receivePort } from "../shared/rpc/client";
 import { PaletteRpcs } from "../shared/rpc/palette";
 import type { Interpret } from "../shared/tea/store";
 import { Cmd, type Model, Msg, program } from "./palette.program";
-import { agentDocument } from "../shared/agent-document";
+import { documentInspection } from "../shared/agent-document";
 import { inspectable } from "../shared/tea/inspect";
 
 const client = receivePort(() => window.kvist.connect()).then((port) =>
@@ -24,7 +24,7 @@ const interpret: Interpret<Msg, Cmd, never, never> = (cmd) =>
 let model = $state.raw<Model>(program.init.model);
 
 const store = Effect.runSync(
-  inspectable("palette", Msg, agentDocument(), program, interpret).pipe(
+  inspectable("palette", Msg, documentInspection(), program, interpret).pipe(
     Scope.provide(Effect.runSync(Scope.make())),
   ),
 );

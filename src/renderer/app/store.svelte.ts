@@ -1,4 +1,4 @@
-import { Effect, Scope, Stream } from "effect";
+import { Effect, Exit, Scope, Stream } from "effect";
 import { ChromeRpcs } from "../../shared/rpc/chrome";
 import { openClient, receivePort } from "../../shared/rpc/client";
 import { injectUserCss } from "../../shared/inject-css";
@@ -9,7 +9,8 @@ import * as Downloads from "../features/downloads/downloads.program";
 import * as Layout from "../features/layout/layout.program";
 import * as Link from "../features/link/link.program";
 import { type Cmd, type Model, Msg, program } from "./program";
-import { agentDocument } from "../../shared/agent-document";
+import { documentInspection, perfDocument } from "../../shared/agent-document";
+import { watchFrames } from "../../shared/perf/frames";
 import { inspectable } from "../../shared/tea/inspect";
 
 const client = receivePort(() => window.kvist.connect()).then((port) =>
@@ -77,18 +78,29 @@ const interpret = interpretAll<Msg, Cmd, never, never>([
 let model = $state.raw<Model>(program.init.model);
 
 /** Lives as long as the document; nothing in the chrome outlives it. */
+const documentScope = Effect.runSync(Scope.make());
+
 const store: Store<Model, Msg> = Effect.runSync(
-  inspectable("chrome", Msg, agentDocument(), program, interpret).pipe(
-    Scope.provide(Effect.runSync(Scope.make())),
+  inspectable("chrome", Msg, documentInspection(), program, interpret).pipe(
+    Scope.provide(documentScope),
   ),
 );
 
-Effect.runFork(
+const frames = perfDocument()
+  ? Effect.runSync(watchFrames(program.init.model.main.mode).pipe(Scope.provide(documentScope)))
+  : undefined;
+
+window.addEventListener("unload", () => Effect.runSync(Scope.close(documentScope, Exit.void)), {
+  once: true,
+});
+
+Effect.runSync(
   Stream.runForEach(store.changes, (next) =>
     Effect.sync(() => {
       model = next;
+      frames?.changed(next.main.mode);
     }),
-  ),
+  ).pipe(Effect.forkScoped, Scope.provide(documentScope)),
 );
 
 void client.then((rpc) =>

@@ -1,0 +1,247 @@
+# Performance
+
+`pnpm perf` measures Kvist's memory and responsiveness. It plays fixed
+scenarios against an isolated Kvist and writes the numbers to a file, so two
+commits can be compared. It is built on `pnpm drive` and uses the same lock
+and session record.
+
+## Run it
+
+```sh
+pnpm build                                # pnpm perf measures dist/, like pnpm drive
+pnpm perf run                             # every scenario, 3 runs each, about 25 min
+pnpm perf run --quick                     # startup, idle, tabs-10 and keys, once each
+pnpm perf run --scenario heavy,keys --repeat 5
+pnpm perf show .perf/results/<file>.json
+pnpm perf compare <before.json> <after.json> [--changed] [--threshold 0.05]
+pnpm perf list
+```
+
+Results go to `.perf/results/<time>-<commit>.json`. A results file holds
+the environment (commit, dirty flag, OS, CPU, power source, and the Electron,
+Chromium and Node versions), every run, and a summary per metric: median,
+min, max and spread. Spread is `(max − min) / median`.
+
+`compare` flags a headline metric when the runs of the two files do not
+overlap, and the medians differ by more than the threshold and by more than
+either file's spread. It never fails a build. Failing on a budget is KVI-97.
+
+Headline metrics are listed in `HEADLINE` in `tools/perf/results.ts`:
+memory, heaps, startup paints, key and completion times, load times, snapshot
+bytes, and the leak counts. Every other metric is a trend, marked `~`. Maxima
+and sub-millisecond timers swing so much between runs that three samples on
+each side would flag some of them on almost every compare.
+
+Event-loop delay is a trend too. Below a few milliseconds it follows the rest
+of the machine's load: two sessions on one commit gave an idle p99 of 2.8 ms
+and 1.3 ms. Check it against its budget instead.
+
+To compare two commits, run both on the same machine, plugged in, with
+nothing heavy running. Build each commit before you run it. Numbers from
+different machines do not compare.
+
+While a run owns the Drive session, `pnpm drive` rejects `keys`, `dispatch`,
+`eval` and `raise`. The bridge also checks that these requests come from the
+runner. Read-only inspection still works. If shutdown or profile cleanup
+fails, the attempt fails and the command exits nonzero. After perf exits,
+`pnpm drive stop` can clean up what it left.
+
+## What a run does
+
+Each run of a scenario gets a fresh profile, so no run sees another's cache
+or history. Pages come from a local server (`tools/perf/server.ts`), generated
+from fixed seeds, so every run loads the same bytes and nothing goes to the
+network.
+
+Ad blocking is on, as for a user. The first run fetches the filter lists once
+into `.perf/cache/adblocker-engine.bin`. The runner publishes the cache only
+after Kvist attaches the fetched engine. For each launch it checks that the
+active blocker matches the run's pinned SHA-256, or that it is off when you
+pass `--no-adblock`. If the engine no longer matches, delete the cache file
+to fetch new lists for the next run.
+
+A locked screen stops Chromium from compositing, which skews paint times and
+GPU memory. On macOS the runner checks the lock state every five seconds.
+It waits while locked and repeats a run if it sees a lock. A lock and unlock
+between checks can go unnoticed, so keep the display awake for a full run.
+
+Memory is read after the scenario: settle, collect garbage in every process,
+wait 3 s, then take the median of three samples 1 s apart.
+
+## Perf mode
+
+`pnpm perf` launches Kvist with `KVIST_PERF=1`, which turns agent mode into
+perf mode (`src/main/agent/mode.ts`). Plain `pnpm drive start` keeps standard
+agent behavior even if the shell has `KVIST_PERF=1`.
+
+- **Throttling stays on.** Agent mode turns off Chromium's background
+  throttling so tests run in a covered window. That would make hidden tabs
+  look free. Perf mode keeps only `disable-backgrounding-occluded-windows`,
+  so a covered window still paints, and hidden tabs throttle as they would
+  for a user.
+- **Focus emulation only for the chrome's own documents**, so the omnibox
+  can take typing. Tabs do not get it.
+- **Lean inspectors.** Loops log tags and timings, but no Msg payloads and no
+  changed paths. Those cost time on the thread being measured.
+- **Probes on.** Main's probe (`src/main/agent/perf.ts`) and the chrome's
+  paint watcher (`src/shared/perf/frames.ts`) record only in perf mode.
+- Electron starts with `--js-flags=--expose-gc` and
+  `--enable-precise-memory-info`.
+
+The bridge answers `Perf`, `Processes`, `Gc` and `Trace` requests for the
+runner. A loading or unresponsive loop is reported as unavailable; the
+other loops still contribute to the sample. A loop that missed a reset stays
+out of that window so older timings cannot leak into it. The results count
+sampled and unavailable loops by kind under `loop.*.sampled.count` and
+`loop.*.unavailable.count`. Both `show` and `compare` call out partial samples.
+The key-to-screen probe records timestamps and expected modes for its two
+toggle keys, not raw keystrokes. If chrome cannot report paints, the results
+record `keys.screen.unavailable.count` instead of counting missed paints.
+IPC accounting groups unknown message tags in one bucket so the probe does
+not retain those strings.
+
+## Scenarios
+
+| Name           | What it does                                                    |
+| -------------- | --------------------------------------------------------------- |
+| `startup`      | Launch and wait for the first tab.                              |
+| `idle`         | One blank tab, quiet for 5 s.                                   |
+| `heavy`        | Open a generated heavy page: 10k nodes, 300 images, 1.5 MB JS.  |
+| `tabs-10`      | Open 10 light pages, all but the last in the background.        |
+| `tabs-50`      | The same with 50.                                               |
+| `restore-50`   | Open 50 tabs, quit, relaunch, and answer yes to restoring.      |
+| `history-100k` | Seed 100k history rows, then type two words in the omnibox.     |
+| `keys`         | 200 × `j` on a long page in one burst, then 30 × `i` / `<Esc>`. |
+| `churn-500`    | Open and close 500 tabs, 10 at a time.                          |
+
+Before measuring `restore-50`, the runner checks that Kvist saved the tab order
+and selection on quit. A missing or mismatched snapshot fails the scenario
+before relaunch.
+
+## Metrics
+
+The unit follows the name: `*.count` and `*.messages` are counts, `memory.*`,
+`heap.*` and `*.bytes` are bytes, everything else is milliseconds. `pnpm perf`
+prints a megabyte as 1024 × 1024 bytes, and so does this page.
+
+| Metric                                             | Meaning                                                                                                                                                                      |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory.total`                                     | Physical footprint of every Kvist process, shared pages counted once. macOS: `footprint`, what Activity Monitor shows. Linux: the sum of `Pss`. Never summed RSS.            |
+| `memory.<kind>`                                    | The same, summed per kind: `main`, `gpu`, `network`, `utility`, `chrome`, `overlay`, `palette`, `setup`, `tab`, `renderer` (a renderer that shows none of these).            |
+| `memory.tab.mean`                                  | `memory.tab` divided by the tab processes.                                                                                                                                   |
+| `heap.main.used`, `heap.chrome.used`               | V8 heap in use after a collection.                                                                                                                                           |
+| `eld.p50`, `eld.p99`, `eld.max`                    | Main's event-loop delay during the scenario, from `monitorEventLoopDelay`. Main's thread is Chromium's UI thread, so this is how long input and IPC can wait.                |
+| `startup.*`                                        | Time from process start to: app ready, first config applied, window created, chrome loaded, chrome's first paint, first tab loaded.                                          |
+| `keys.update.*`                                    | Time main's `update` took per `KeyPressed`.                                                                                                                                  |
+| `keys.screen.*`                                    | From a key reaching `before-input-event` to the chrome's next paint after the mode change it causes. A lower bound: the compositor and the display add up to one more frame. |
+| `loop.<loop>.update.*`, `loop.<loop>.cmd.*`        | Every `update` and Cmd in a loop, totalled. All tab pages count as one loop, `page`. A Cmd is timed from start to end, so a Cmd that sleeps or waits counts its wait.        |
+| `ipc.<surface>.<in\|out>.*`                        | Message counts in both directions. Only outgoing payloads are sized; the probe does not reserialize renderer input. `snapshot` is outgoing state from `Subscribe`.           |
+| `adblock.beforeRequest.*`, `adblock.blocked.count` | Time in the blocker's request hook on main, and how many requests it blocked.                                                                                                |
+| `completion.omnibox.*`, `history.search.*`         | Time to answer one omnibox query, and the history search inside it.                                                                                                          |
+| `hidden.*`                                         | In a background tab: whether it reports `visible` (want 0), frames painted in 1 s (want 0), and 10 ms timer ticks in 2 s (throttled: a few, unthrottled: about 200).         |
+| `*.delta.*`                                        | `churn-500` only: the change from before the churn to after it.                                                                                                              |
+
+## Traces
+
+`pnpm perf run --trace` saves Chromium traces for the first repetition of each
+scenario. Open them in [Perfetto](https://ui.perfetto.dev). Kvist writes the trace
+inside its private profile. The runner copies it to
+`.perf/traces/run-*/<scenario>-attempt-<attempt>-<launch>.pftrace`.
+
+Each retry gets its own attempt number, and a relaunch gets a separate file.
+The results list only the trace files for the attempt whose measurements were
+kept. If a trace for that attempt cannot be saved, the results keep the
+measurements, report the error, and the command exits with status 1.
+
+## Baselines
+
+The first baselines came from two full runs (`pnpm perf run`, 3 runs per
+scenario) on commit `69911e8`. The values below are medians of all six runs.
+They were taken on an Apple M1 Max with 64 GB of RAM, macOS 27.2, on AC
+power, with Electron 45.6.1 (Chromium 156) and ad blocking on. They hold for
+that machine only. Run your own baseline before you compare.
+
+| Scenario       | Metric                          |                                 Baseline |
+| -------------- | ------------------------------- | ---------------------------------------: |
+| `startup`      | `startup.chrome-first-frame`    |                                  1180 ms |
+| `startup`      | `startup.first-tab-loaded`      |                                  1354 ms |
+| `idle`         | `memory.total`                  |                                   292 MB |
+| `idle`         | `memory.main`                   |                                   121 MB |
+| `idle`         | `memory.gpu`                    |                                   102 MB |
+| `idle`         | `memory.chrome`                 |                                    34 MB |
+| `idle`         | `memory.tab` (the new-tab page) |                                    30 MB |
+| `idle`         | `memory.network`                |                                   7.2 MB |
+| `idle`         | `eld.p99`                       |                                  1.36 ms |
+| `heavy`        | `heavy.load`                    |                                  2085 ms |
+| `heavy`        | `memory.tab`                    |                                   199 MB |
+| `heavy`        | `adblock.beforeRequest.p99`     |                                  0.26 ms |
+| `heavy`        | `adblock.beforeRequest.total`   |                  8.1 ms for 309 requests |
+| `tabs-10`      | `memory.total`                  |                                   532 MB |
+| `tabs-10`      | `memory.tab.mean`               |                                    23 MB |
+| `tabs-10`      | `hidden.*`                      | `hidden`, 0 frames, 3 timer ticks in 2 s |
+| `tabs-50`      | `memory.total`                  |                                  1490 MB |
+| `tabs-50`      | `memory.tab.mean`               |                                    22 MB |
+| `tabs-50`      | `memory.main`                   |                                   214 MB |
+| `tabs-50`      | `ipc.chrome.snapshot.bytes`     |                                   1.4 MB |
+| `tabs-50`      | `eld.p99`                       |                                  3.82 ms |
+| `restore-50`   | `restore.load`                  |                                  3323 ms |
+| `restore-50`   | `eld.max`                       |                                   114 ms |
+| `history-100k` | `completion.omnibox.p50`        |                                  20.2 ms |
+| `history-100k` | `completion.omnibox.p99`        |                                  51.4 ms |
+| `history-100k` | `eld.p99`                       |                                  18.6 ms |
+| `keys`         | `keys.update.p99`               |                                  0.03 ms |
+| `keys`         | `keys.screen.p50`               |                                  1.60 ms |
+| `keys`         | `keys.screen.p99`               |                                  21.1 ms |
+| `churn-500`    | `memory.delta.main`             |                                   +17 MB |
+| `churn-500`    | `memory.delta.chrome`           |                                  +9.6 MB |
+| `churn-500`    | `heap.delta.main.used`          |                                  +4.3 MB |
+| `churn-500`    | `webContents.delta.count`       |                                        0 |
+
+What the first numbers show:
+
+- **Hidden tabs are throttled.** A tab hidden with `setVisible(false)`
+  reports `hidden`, paints nothing, and runs a 10 ms timer about once a
+  second.
+- **Restore blocks main for about 110 ms.** One Cmd,
+  `SessionRestoreDecided`, creates all 50 tab views in one go. KVI-88 (lazy
+  restore) targets this.
+- **Completion blocks main.** With 100k history rows, a query takes 20 ms at
+  the median and 51 ms at worst. All of it is `history.search`: SQLite runs on
+  main's thread, so typing raises the event-loop p99 to 18.6 ms. KVI-94 moves it off main.
+- **The chrome gets full snapshots.** Opening 50 tabs pushes 1.4 MB to the
+  chrome, about 13 KB a message at 50 tabs. KVI-96 targets this.
+- **Main is the largest fixed cost.** At idle, main uses 121 MB, more than
+  the GPU process. Most of it is Node, the app code and the ad-block engine.
+  This has not been broken down yet.
+- **Churn leaves some growth.** After opening and closing 500 tabs, every
+  webContents and process is gone, but main grows by about 17 MB and the
+  chrome by about 10 MB. Main's JS heap grows by 4.3 MB. This is worth a
+  longer run to tell a slow leak from caches that settle.
+- **Key-to-screen p99 is above one frame.** The median is 1.6 ms. The slowest
+  key of 60 takes about 20 ms.
+
+## Proposed budgets
+
+Starting points for KVI-97, from the baselines above. Memory budgets are for
+this machine; a CI machine needs its own.
+
+| Budget                                                         | Proposed  | Baseline | Today                                     |
+| -------------------------------------------------------------- | --------- | -------- | ----------------------------------------- |
+| Main event-loop p99, every scenario                            | < 10 ms   | 18.6 ms  | broken in `history-100k`                  |
+| Main event-loop max, every scenario                            | < 50 ms   | 114 ms   | broken in `restore-50` and `history-100k` |
+| `keys.update.p99`                                              | < 1 ms    | 0.03 ms  | met                                       |
+| `keys.screen.p50` (one frame at 120 Hz)                        | < 8 ms    | 1.6 ms   | met                                       |
+| `keys.screen.p99` (one frame at 60 Hz)                         | < 16.7 ms | 21.1 ms  | broken                                    |
+| `completion.omnibox.p50` at 100k rows                          | < 30 ms   | 20.2 ms  | met                                       |
+| `completion.omnibox.p99` at 100k rows                          | < 30 ms   | 51.4 ms  | broken                                    |
+| `adblock.beforeRequest.p99`                                    | < 0.5 ms  | 0.26 ms  | met                                       |
+| `startup.first-tab-loaded`                                     | < 1.5 s   | 1.35 s   | met                                       |
+| `idle` `memory.total`                                          | < 310 MB  | 292 MB   | met                                       |
+| `tabs-50` `memory.tab.mean`                                    | < 25 MB   | 22 MB    | met                                       |
+| `hidden.visible.count`, `hidden.raf.count`                     | 0         | 0        | met                                       |
+| `churn-500` `webContents.delta.count`, `processes.delta.count` | 0         | 0        | met                                       |
+| `churn-500` `memory.delta.main`                                | < 25 MB   | 17 MB    | met                                       |
+
+The deterministic counts (hidden-tab checks, churn counts, blocked requests,
+request counts) are good first gates. The timing budgets suit a trend, or a
+gate with a margin, on a fixed machine.

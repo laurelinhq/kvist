@@ -4,7 +4,7 @@ import { openClient, receivePort } from "../shared/rpc/client";
 import { OverlayRpcs } from "../shared/rpc/overlay";
 import type { Interpret } from "../shared/tea/store";
 import { Cmd, type Model, Msg, program } from "./overlay.program";
-import { agentDocument } from "../shared/agent-document";
+import { documentInspection } from "../shared/agent-document";
 import { inspectable } from "../shared/tea/inspect";
 
 const client = receivePort(() => window.kvist.connect()).then((port) =>
@@ -25,7 +25,7 @@ const interpret: Interpret<Msg, Cmd, never, never> = (cmd) =>
 let model = $state.raw<Model>(program.init.model);
 
 const store = Effect.runSync(
-  inspectable("overlay", Msg, agentDocument(), program, interpret).pipe(
+  inspectable("overlay", Msg, documentInspection(), program, interpret).pipe(
     Scope.provide(Effect.runSync(Scope.make())),
   ),
 );

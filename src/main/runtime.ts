@@ -1,10 +1,16 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Layer, Logger, ManagedRuntime } from "effect";
 
+import { monitorMainDelay } from "./agent/perf";
+
 const logging = Logger.layer([Logger.withLeveledConsole(Logger.formatSimple)]);
 
 /** Everything app-scoped that every process-wide service builds on. */
-export const AppLayer = Layer.mergeAll(NodeServices.layer, logging);
+export const AppLayer = Layer.mergeAll(
+  NodeServices.layer,
+  logging,
+  Layer.effectDiscard(monitorMainDelay),
+);
 
 export type AppServices = Layer.Success<typeof AppLayer>;
 

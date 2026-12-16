@@ -1,5 +1,6 @@
 import { Cause, Effect, Exit, Match, Result, Schema, SchemaIssue } from "effect";
 import type { Scope } from "effect";
+import { reservoir, type Reservoir, type Summary } from "../perf/stats";
 import type { Program, Tagged } from "./program";
 import { type CmdWatch, type Interpret, make, type Observer, type Store } from "./store";
 
@@ -42,12 +43,34 @@ export interface MsgLog {
 
 export type LogEntry = MsgLog | CmdEndEntry;
 
+/** Durations in milliseconds, keyed `update:<Msg tag>` and `cmd:<Cmd tag>`. */
+export type Timings = Readonly<Record<string, Summary>>;
+
 /** An observer that also answers what is running now and what happened. */
 export interface Inspector<Model, Msg, Cmd> extends Observer<Model, Msg, Cmd> {
   /** The tags of every Cmd still running. Empty means the loop is idle. */
   readonly busy: () => ReadonlyArray<string>;
   /** Entries after `since`, oldest first, as JSON. */
   readonly log: (since?: number) => ReadonlyArray<LogEntry>;
+  /** How long each update and Cmd took. `reset` starts a new sample window. */
+  readonly timings: (reset?: boolean) => Timings;
+}
+
+/** How much a loop records: nothing, everything, or what `pnpm perf` needs. */
+export type Inspection = "off" | "full" | "lean";
+
+export interface InspectorOptions {
+  /** Most log entries kept. */
+  readonly limit?: number;
+  /** The wall clock that stamps log entries. */
+  readonly now?: () => number;
+  /** The monotonic clock that times updates and Cmds. */
+  readonly clock?: () => number;
+  /**
+   * Leaves out Msg payloads and changed paths, which cost time on the thread
+   * being measured. Tags, timings and busy tracking stay.
+   */
+  readonly lean?: boolean;
 }
 
 /** Longest JSON text one log payload keeps; a longer one is cut. */
@@ -141,16 +164,33 @@ const outcomeOf = (exit: Exit.Exit<void, unknown>): Outcome => {
   return Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : "failed";
 };
 
-/** Records into a ring buffer of `limit` entries and tracks running Cmds. */
-export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>(
+/** Samples kept per tag for percentiles; counts and totals stay exact past it. */
+const TIMING_SAMPLES = 512;
+
+/** Records into a ring buffer of `limit` entries, tracks running Cmds, and times both. */
+export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>({
   limit = 1000,
-  now: () => number = Date.now,
-): Inspector<Model, Msg, Cmd> {
+  now = Date.now,
+  clock = () => performance.now(),
+  lean = false,
+}: InspectorOptions = {}): Inspector<Model, Msg, Cmd> {
   // Payloads are cut when recorded, so a large Msg is not kept alive by the log.
   const entries: LogEntry[] = [];
   const running = new Map<number, string>();
+  const samples = new Map<string, Reservoir>();
   let seq = 0;
   let nextCmd = 0;
+
+  const time = (key: string, elapsed: number): void => {
+    let kept = samples.get(key);
+
+    if (kept === undefined) {
+      kept = reservoir(TIMING_SAMPLES);
+      samples.set(key, kept);
+    }
+
+    kept.add(elapsed);
+  };
 
   const record = (entry: LogEntry): void => {
     entries.push(entry);
@@ -160,6 +200,7 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>(
 
   const watch = (id: number, tag: string): CmdWatch<Msg> => {
     const msgs: string[] = [];
+    const started = clock();
 
     running.set(id, tag);
 
@@ -167,6 +208,7 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>(
       dispatched: (msg) => msgs.push(msg._tag),
       ended: (exit) => {
         running.delete(id);
+        time(`cmd:${tag}`, clock() - started);
         const outcome = outcomeOf(exit);
 
         record({
@@ -185,23 +227,34 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>(
   };
 
   return {
-    handled: (msg, before, after, cmds) => {
+    handled: (msg, before, after, cmds, elapsed) => {
       const started = cmds.map((cmd) => ({ id: ++nextCmd, tag: cmd._tag }));
+      const tag = msg === null ? "(init)" : msg._tag;
 
+      if (msg !== null) time(`update:${tag}`, elapsed);
       record({
         kind: "msg",
         seq: ++seq,
         at: now(),
-        tag: msg === null ? "(init)" : msg._tag,
-        msg: payload(msg),
+        tag,
+        msg: lean ? null : payload(msg),
         cmds: started,
-        changed: changedPaths(before, after),
+        changed: lean ? [] : changedPaths(before, after),
       });
 
-      return started.map(({ id, tag }) => watch(id, tag));
+      return started.map((cmd) => watch(cmd.id, cmd.tag));
     },
     busy: () => [...running.values()],
     log: (since = 0) => entries.filter((entry) => entry.seq > since),
+    timings: (reset = false) => {
+      const summaries = Object.fromEntries(
+        [...samples].map(([key, kept]) => [key, kept.summary()] as const),
+      );
+
+      if (reset) samples.clear();
+
+      return summaries;
+    },
   };
 }
 
@@ -269,16 +322,18 @@ export interface Loop {
   readonly dispatch: (msg: unknown) => { readonly ok: true } | { readonly error: string };
   readonly busy: () => ReadonlyArray<string>;
   readonly log: (since?: number) => ReadonlyArray<LogEntry>;
+  readonly timings: (reset?: boolean) => Timings;
 }
 
 const loops = new Map<string, Loop>();
 
 /** `globalThis.__kvist.loops`, made on first use. */
 function globalLoops(): Record<string, Loop> {
-  // SAFETY: `__kvist` is written only here, always with this shape.
-  const global = globalThis as { __kvist?: { loops: Record<string, Loop> } };
+  // SAFETY: `loops` on `__kvist` is written only here; `perf/frames.ts` owns its `perf` key.
+  const global = globalThis as { __kvist?: { loops?: Record<string, Loop> } };
 
-  global.__kvist ??= { loops: {} };
+  global.__kvist ??= {};
+  global.__kvist.loops ??= {};
 
   return global.__kvist.loops;
 }
@@ -307,6 +362,7 @@ export function registerLoop<Model, Msg extends Tagged, Cmd extends Tagged>(
     },
     busy: inspect.busy,
     log: inspect.log,
+    timings: inspect.timings,
   };
 
   loops.set(name, loop);
@@ -327,18 +383,18 @@ export function unregisterLoop(name: string, loop: Loop): void {
 export const loopNamed = (name: string): Loop | undefined => loops.get(name);
 
 /**
- * Runs a program as `make` does, plus a registered inspector when `enabled`. Disabled, it is plain
- * `make`: nothing is recorded and nothing is exposed.
+ * Runs a program as `make` does, plus a registered inspector unless `inspection` is off. Off, it is
+ * plain `make`: nothing is recorded and nothing is exposed.
  */
 export function inspectable<Model, Msg extends Tagged, Cmd extends Tagged, E, R>(
   name: string,
   schema: Schema.Codec<Msg, unknown>,
-  enabled: boolean,
+  inspection: Inspection,
   program: Program<Model, Msg, Cmd>,
   interpret: Interpret<Msg, Cmd, E, R>,
 ): Effect.Effect<Store<Model, Msg>, never, R | Scope.Scope> {
-  if (!enabled) return make(program, interpret);
-  const inspect = inspector<Model, Msg, Cmd>();
+  if (inspection === "off") return make(program, interpret);
+  const inspect = inspector<Model, Msg, Cmd>({ lean: inspection === "lean" });
 
   return Effect.tap(make(program, interpret, inspect), (store) =>
     Effect.acquireRelease(

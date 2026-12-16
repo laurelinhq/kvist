@@ -23,6 +23,7 @@ function serveSetup(contents: Electron.WebContents): SetupSenders {
   const dispatch = (msg: SetupMsg): void => mainStore().dispatch(msg);
 
   serve(
+    "setup",
     runtime,
     contents,
     RpcServer.make(SetupRpcs).pipe(
