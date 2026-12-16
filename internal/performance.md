@@ -87,7 +87,8 @@ agent behavior even if the shell has `KVIST_PERF=1`.
 
 The bridge answers `Perf`, `Processes`, `Gc` and `Trace` requests for the
 runner. A loading or unresponsive loop is reported as unavailable; the
-other loops still contribute to the sample.
+other loops still contribute to the sample. The key-to-screen probe records
+timestamps and expected modes for its two toggle keys, not raw keystrokes.
 
 ## Scenarios
 

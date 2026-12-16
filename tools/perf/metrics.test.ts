@@ -15,9 +15,9 @@ const summary = (count: number, total: number, max: number) => ({
 test("keyToScreen uses the first frame showing the key's mode, within its own interval", () => {
   const { latencies, missed } = keyToScreen(
     [
-      { key: "i", at: 100 },
-      { key: "Escape", at: 200 },
-      { key: "i", at: 300 },
+      { mode: "insert", at: 100 },
+      { mode: "normal", at: 200 },
+      { mode: "insert", at: 300 },
     ],
     [
       { mode: "insert", beforePaint: 90, at: 102 },

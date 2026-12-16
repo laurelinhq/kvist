@@ -1,6 +1,5 @@
 // Turns what Kvist and the OS report into flat metrics for the results file.
 import type { KeyArrival } from "../../src/main/agent/perf.ts";
-import type { Mode } from "../../src/shared/schema/browser.ts";
 import type { ModePaint } from "../../src/shared/perf/frames.ts";
 import { median, summarize, type Summary } from "../../src/shared/perf/stats.ts";
 import { sleep } from "../drive/session.ts";
@@ -189,11 +188,6 @@ export interface KeyLatencies {
   readonly missed: number;
 }
 
-const toggleModes = new Map<string, Mode>([
-  ["i", "insert"],
-  ["Escape", "normal"],
-]);
-
 export function keyToScreen(
   keys: ReadonlyArray<KeyArrival>,
   frames: ReadonlyArray<ModePaint>,
@@ -203,10 +197,7 @@ export function keyToScreen(
   const latencies: number[] = [];
   let missed = 0;
 
-  for (const [index, { key, at }] of keys.entries()) {
-    const mode = toggleModes.get(key);
-
-    if (mode === undefined) continue;
+  for (const [index, { mode, at }] of keys.entries()) {
     const next = keys[index + 1]?.at ?? Infinity;
 
     const frame = sorted.find(

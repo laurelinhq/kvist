@@ -85,14 +85,18 @@ const KEY_LIMIT = 4096;
 
 export interface KeyArrival {
   readonly at: number;
-  readonly key: string;
+  readonly mode: "insert" | "normal";
 }
 
 let keys: KeyArrival[] = [];
 
-/** A key reached `before-input-event`. Paired with the chrome's frames for key-to-screen time. */
+/** Records only the mode and time of the two keys used by the paint benchmark. */
 export function keyArrived(key: string): void {
-  if (perfMode && keys.length < KEY_LIMIT) keys.push({ key, at: epochNow() });
+  if (!perfMode || keys.length >= KEY_LIMIT) return;
+
+  if (key === "i") keys.push({ mode: "insert", at: epochNow() });
+
+  if (key === "Escape") keys.push({ mode: "normal", at: epochNow() });
 }
 
 let delay: ReturnType<typeof monitorEventLoopDelay> | undefined;
