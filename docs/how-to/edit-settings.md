@@ -16,7 +16,10 @@ Run:
 :settings
 ```
 
-Kvist opens `kvist://settings` in a tab. The page has four sections:
+Kvist opens `kvist://settings` in a tab. If Settings is already open,
+both the command and the URL take you to that tab, even if it is dormant.
+
+The page has four sections:
 
 - **Setup choices.** Recipe, colorscheme, appearance, input mode, URL bar
   position, tab position, density, and search engine.

@@ -27,6 +27,7 @@ export interface TabViewHooks {
   titled(tab: TabId, load: number, title: string): void;
   /** The tab is closed or dead. */
   gone(tab: TabId): void;
+  settingsOwner(except: TabId): TabId | undefined;
   leftSettings(): void;
   inPageNavigation(page: PageContents, url: string): void;
   external(
@@ -38,30 +39,15 @@ export interface TabViewHooks {
   ): void;
 }
 
-interface SettingsTab {
-  readonly id: TabId;
-  snapshot(): { readonly url: string };
-  suppressSettingsLeave(): void;
-}
+export function settingsOwner(
+  snapshots: ReadonlyMap<TabId, { readonly url: string }>,
+  except?: TabId,
+): TabId | undefined {
+  for (const [id, tab] of snapshots) {
+    if (id !== except && isSettingsUrl(tab.url)) return id;
+  }
 
-export function allowSettingsNavigation(
-  id: TabId,
-  tabs: Iterable<SettingsTab>,
-  discard: (id: TabId) => void,
-  activate: (id: TabId) => void,
-): boolean {
-  const all = [...tabs];
-
-  const owner = all.find(
-    (candidate) => candidate.id !== id && isSettingsUrl(candidate.snapshot().url),
-  );
-
-  if (owner === undefined) return true;
-  all.find((candidate) => candidate.id === id)?.suppressSettingsLeave();
-  discard(id);
-  activate(owner.id);
-
-  return false;
+  return undefined;
 }
 
 /**
@@ -317,6 +303,19 @@ export class TabViews {
     const hooks = this.#hooks;
     const tab = () => (this.#views.get(id) === view ? this.#tabs.get(id) : undefined);
 
+    const settingsNavigation = () => {
+      const current = tab();
+
+      if (!current) return false;
+      const owner = hooks.settingsOwner(id);
+
+      if (owner === undefined) return true;
+      current.suppressSettingsLeave();
+      hooks.dispatch(Msg.cases.TabDiscarded.make({ id, activate: owner }));
+
+      return false;
+    };
+
     return {
       changed: () => {
         const current = tab();
@@ -343,24 +342,9 @@ export class TabViews {
       navigated: (page: PageContents, url: string, load: number) => {
         if (!tab()) return;
 
-        const allowed =
-          !isSettingsUrl(url) ||
-          allowSettingsNavigation(
-            id,
-            this.#tabs.values(),
-            (discarded) => hooks.dispatch(Msg.cases.TabDiscarded.make({ id: discarded })),
-            (owner) => hooks.dispatch(Msg.cases.TabActivated.make({ id: owner })),
-          );
-
-        if (allowed) hooks.navigated(page, url, id, load);
+        if (!isSettingsUrl(url) || settingsNavigation()) hooks.navigated(page, url, id, load);
       },
-      settingsNavigation: () =>
-        allowSettingsNavigation(
-          id,
-          this.#tabs.values(),
-          (discarded) => hooks.dispatch(Msg.cases.TabDiscarded.make({ id: discarded })),
-          (owner) => hooks.dispatch(Msg.cases.TabActivated.make({ id: owner })),
-        ),
+      settingsNavigation,
       leftSettings: () => hooks.leftSettings(),
       key: (input: KeyInput, source: KeySource) => hooks.key(input, source),
       copyText: (text: string) => void clipboard.writeText(text),

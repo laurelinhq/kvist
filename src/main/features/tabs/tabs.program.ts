@@ -107,7 +107,7 @@ export const Msg = Schema.TaggedUnion({
   TabSleepPrepared: { id: TabId, history: Schema.NullOr(SavedHistory), manual: Schema.Boolean },
   TabCloseRequested: { id: TabId },
   /** Closed for the user, not by them, so it is not offered for reopening. */
-  TabDiscarded: { id: TabId },
+  TabDiscarded: { id: TabId, activate: Schema.optionalKey(TabId) },
   /** The page closed itself or its view is gone; there is nothing left to destroy. */
   TabDied: { id: TabId },
   TabReopenRequested: {},
@@ -219,7 +219,7 @@ function activate(model: Model, id: TabId): Result {
 }
 
 /** A tab leaves the collection; the active one hands over to its neighbour. */
-function forget(model: Model, id: TabId, cmds: ReadonlyArray<Cmd>): Result {
+function forget(model: Model, id: TabId, cmds: ReadonlyArray<Cmd>, target?: TabId): Result {
   const index = model.order.indexOf(id);
 
   if (index === -1) return next(model, cmds);
@@ -241,8 +241,11 @@ function forget(model: Model, id: TabId, cmds: ReadonlyArray<Cmd>): Result {
 
   if (order.length === 0) return next(rest, [...cmds, C.CloseWindow.make({})]);
 
-  if (model.activeId !== id) return next(rest, cmds);
-  const handover = activate(rest, order[Math.min(index, order.length - 1)]!);
+  // A duplicate must hand off directly to its owner, without waking an unrelated neighbour.
+  const owner = target !== undefined && rest.snapshots.has(target) ? target : undefined;
+
+  if (owner === undefined && model.activeId !== id) return next(rest, cmds);
+  const handover = activate(rest, owner ?? order[Math.min(index, order.length - 1)]!);
 
   return next(handover.model, [...cmds, ...handover.cmds], handover.msgs);
 }
@@ -256,16 +259,21 @@ function remember(model: Model, id: TabId): Model {
   return { ...model, closed: [...model.closed, entry].slice(-CLOSED_TABS_KEPT) };
 }
 
-function close(model: Model, id: TabId, reopenable: boolean): Result {
+function close(model: Model, id: TabId, reopenable: boolean, target?: TabId): Result {
   if (!model.snapshots.has(id)) return next(model);
   const leaving = model.fullscreenId === id;
   const remembered = reopenable ? remember(model, id) : model;
   const closed = leaving ? { ...remembered, fullscreenId: null } : remembered;
 
-  return forget(closed, id, [
-    ...(leaving ? [C.SetWindowFullscreen.make({ fullscreen: false })] : []),
-    C.DestroyTabView.make({ id }),
-  ]);
+  return forget(
+    closed,
+    id,
+    [
+      ...(leaving ? [C.SetWindowFullscreen.make({ fullscreen: false })] : []),
+      C.DestroyTabView.make({ id }),
+    ],
+    target,
+  );
 }
 
 /** `at` places the tab at that index in the strip, and wins over `msg.after`. */
@@ -484,7 +492,7 @@ export function update(msg: Msg, model: Model): Result {
     TabSleepPrepared: ({ id, history, manual }) => sleep(model, id, history, manual),
     TabOpenRequested: (request) => open(model, request),
     TabCloseRequested: ({ id }) => close(model, id, true),
-    TabDiscarded: ({ id }) => close(model, id, false),
+    TabDiscarded: ({ id, activate }) => close(model, id, false, activate),
     TabReopenRequested: () => {
       const last = model.closed.at(-1);
 

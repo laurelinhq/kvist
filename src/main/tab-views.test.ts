@@ -2,7 +2,9 @@ import { expect, test, vi } from "vite-plus/test";
 import { Effect, Exit, Scope } from "effect";
 import { EventEmitter } from "node:events";
 import { TabFreeze } from "./tab-freeze";
-import { allowSettingsNavigation } from "./tab-views";
+import { settingsOwner } from "./tab-views";
+import { Cmd, init, Msg, update } from "./features/tabs/tabs.program";
+import { readTab, savedHistory } from "./session-state";
 
 function fixture(shareAgent = false) {
   const scope = Scope.makeUnsafe();
@@ -98,20 +100,42 @@ test("closing the tab scope releases the debugger and restores Drive throttling"
   }
 });
 
-const tab = (id: number, url: string) => ({
-  id,
-  snapshot: () => ({ url }),
-  suppressSettingsLeave: vi.fn(),
-});
+test("a duplicate settings navigation wakes the original tab with its history, not its neighbour", () => {
+  const url = "kvist://settings/";
 
-test("a duplicate settings navigation discards itself and activates the owner", () => {
-  const duplicate = tab(2, "https://example.com");
-  const owner = tab(1, "kvist://settings");
-  const discard = vi.fn();
-  const activate = vi.fn();
+  const history = savedHistory(url, {
+    entries: [
+      { url: "https://before.example/", title: "Before" },
+      { url, title: "Settings" },
+    ],
+    index: 1,
+  });
 
-  expect(allowSettingsNavigation(2, [owner, duplicate], discard, activate)).toBe(false);
-  expect(duplicate.suppressSettingsLeave).toHaveBeenCalledOnce();
-  expect(discard).toHaveBeenCalledWith(2);
-  expect(activate).toHaveBeenCalledWith(1);
+  expect(history).not.toBeNull();
+
+  const { model } = update(
+    Msg.cases.SessionTabsRestored.make({
+      tabs: [
+        { ...readTab(url), history },
+        readTab("https://neighbour.example/"),
+        readTab("https://example.com/"),
+      ],
+      activeIndex: 2,
+      lazy: true,
+    }),
+    init,
+  );
+
+  expect(settingsOwner(model.snapshots)).toBe(1);
+  expect(settingsOwner(model.snapshots, 1)).toBeUndefined();
+  const owner = settingsOwner(model.snapshots, 3);
+  expect(owner).toBe(1);
+  const result = update(Msg.cases.TabDiscarded.make({ id: 3, activate: owner! }), model);
+
+  expect(result.model.activeId).toBe(1);
+  expect(result.model.order).toEqual([1, 2]);
+  expect(result.model.closed).toEqual([]);
+  expect(result.cmds.filter(Cmd.guards.CreateTabView)).toEqual([
+    Cmd.cases.CreateTabView.make({ id: 1, url, history: history! }),
+  ]);
 });

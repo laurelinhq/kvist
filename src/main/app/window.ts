@@ -28,7 +28,7 @@ import {
 } from "../features/prompts/prompts.program";
 import { PromptsGate } from "../services/prompts-gate";
 import { LegacyWindow, type WindowHooks } from "../services/legacy-window";
-import { TabViews } from "../tab-views";
+import { settingsOwner, TabViews } from "../tab-views";
 import { DEFAULT_CONFIG } from "../../shared/config";
 import { themeCss } from "../../shared/theme-css";
 import { Msg as CompletionMsg } from "../features/completion/completion.program";
@@ -243,6 +243,7 @@ export function createWindow(saved: SessionState | null): void {
     key: (input, source) => onKey(input, source),
     isBookmarked: (url) => mainStore().get().library.bookmarked.has(url),
     connectPage,
+    settingsOwner: (except) => settingsOwner(mainStore().get().tabs.snapshots, except),
     leftSettings: () => {
       const model = mainStore().get();
 
@@ -525,10 +526,10 @@ export function createWindow(saved: SessionState | null): void {
           return;
         }
 
-        const settings = [...model.tabs.snapshots].find(([, tab]) => isSettingsUrl(tab.url));
+        const settings = settingsOwner(model.tabs.snapshots);
 
         if (settings === undefined) tabs.create("kvist://settings");
-        else mainStore().dispatch(TabsMsg.cases.TabActivated.make({ id: settings[0] }));
+        else mainStore().dispatch(TabsMsg.cases.TabActivated.make({ id: settings }));
       },
     },
   );
