@@ -50,7 +50,7 @@ export interface TabCallbacks {
    */
   fullscreenChange(entering: boolean): void;
   /** False when another tab already owns the one settings document. */
-  settingsNavigation(): boolean;
+  settingsNavigation(established: boolean): boolean;
   /** A settings document stopped owning any possible preview. */
   leftSettings(): void;
   /** History-API navigation; anything keyed to the URL has to be reapplied. */
@@ -607,15 +607,26 @@ export class Tab {
       failLoad(code, description, url, isMainFrame);
     });
 
+    let navigation = 0;
+    let lastEntry: { index: number; url: string } | undefined;
+
     // A fresh main-frame navigation ends the previous failure's dedupe, so a
     // retry of the same URL renders a new error page rather than a blank
     // view. Our own error page load must not clear it: the second of the two
     // fail events above may not have fired yet, and it must stay deduped.
     webContents.on("did-start-navigation", (event, url, _isInPlace, isMainFrame) => {
       if (!isMainFrame) return;
+      const started = ++navigation;
 
-      if (isSettingsUrl(url) && !this.#on.settingsNavigation()) {
+      if (isSettingsUrl(url) && !this.#on.settingsNavigation(this.#load > 0)) {
         event.preventDefault();
+
+        // preventDefault cannot cancel history traversal. Calling stop inside Chromium's
+        // navigation callback can crash the process, so wait until it returns.
+        if (this.#load > 0)
+          setImmediate(() => {
+            if (!this.#closed && navigation === started) webContents.stop();
+          });
 
         return;
       }
@@ -648,12 +659,34 @@ export class Tab {
     // address — the failure is what the user was navigating to.
     const trackUrl = (): void => {
       const current = webContents.getURL();
+      lastEntry = { index: webContents.navigationHistory.getActiveIndex(), url: current };
       this.#update({ url: errorPageTarget(current)?.url ?? current });
     };
 
     webContents.on("did-navigate", () => {
       const previous = this.#documentUrl;
       const committed = webContents.getURL();
+      const finished = ++navigation;
+
+      // A cached traversal may commit before the deferred stop. Return to the exact entry.
+      if (isSettingsUrl(committed) && !this.#on.settingsNavigation(this.#load > 0)) {
+        const entry = lastEntry;
+
+        if (entry)
+          setImmediate(() => {
+            if (this.#closed || navigation !== finished) return;
+            const history = webContents.navigationHistory;
+
+            if (
+              history.getEntryAtIndex(entry.index)?.url === entry.url &&
+              history.getActiveIndex() !== entry.index
+            )
+              history.goToIndex(entry.index);
+          });
+
+        return;
+      }
+
       this.#documentUrl = committed;
       this.#load += 1;
       this.#routedAway = false;

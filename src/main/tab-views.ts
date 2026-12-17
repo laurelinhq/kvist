@@ -303,13 +303,20 @@ export class TabViews {
     const hooks = this.#hooks;
     const tab = () => (this.#views.get(id) === view ? this.#tabs.get(id) : undefined);
 
-    const settingsNavigation = () => {
+    const settingsNavigation = (established: boolean) => {
       const current = tab();
 
       if (!current) return false;
       const owner = hooks.settingsOwner(id);
 
       if (owner === undefined) return true;
+
+      if (established) {
+        hooks.dispatch(Msg.cases.TabActivated.make({ id: owner }));
+
+        return false;
+      }
+
       current.suppressSettingsLeave();
       hooks.dispatch(Msg.cases.TabDiscarded.make({ id, activate: owner }));
 
@@ -339,11 +346,8 @@ export class TabViews {
       inPageNavigation: (page: PageContents, url: string) =>
         tab() && hooks.inPageNavigation(page, url),
       titled: (load: number, title: string) => tab() && hooks.titled(id, load, title),
-      navigated: (page: PageContents, url: string, load: number) => {
-        if (!tab()) return;
-
-        if (!isSettingsUrl(url) || settingsNavigation()) hooks.navigated(page, url, id, load);
-      },
+      navigated: (page: PageContents, url: string, load: number) =>
+        tab() && hooks.navigated(page, url, id, load),
       settingsNavigation,
       leftSettings: () => hooks.leftSettings(),
       key: (input: KeyInput, source: KeySource) => hooks.key(input, source),

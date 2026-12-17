@@ -18,6 +18,7 @@ export type PageContents = Pick<
   | "postMessage"
   | "off"
   | "loadURL"
+  | "stop"
   | "getURL"
   | "reload"
   | "navigationHistory"

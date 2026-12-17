@@ -32,6 +32,7 @@ function createHost() {
     url: "",
     canGoBack: false,
     canGoForward: false,
+    index: 0,
     requestId: 0,
     webContentsReads: 0,
   };
@@ -56,8 +57,12 @@ function createHost() {
     },
     getURL: () => state.url,
     reload: () => {},
+    stop: vi.fn(),
     navigationHistory: {
       restore: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      getActiveIndex: () => state.index,
+      getEntryAtIndex: vi.fn<(index: number) => { url: string }>(),
+      goToIndex: vi.fn(),
       canGoBack: () => state.canGoBack,
       canGoForward: () => state.canGoForward,
       goBack: () => {},
@@ -496,8 +501,51 @@ test("a duplicate settings navigation is refused before its document loads", () 
 
   host.emit("did-start-navigation", { preventDefault }, "kvist://settings", false, true);
 
-  expect(settingsNavigation).toHaveBeenCalledTimes(1);
+  expect(settingsNavigation).toHaveBeenCalledWith(false);
   expect(preventDefault).toHaveBeenCalledTimes(1);
+  expect(host.webContents.stop).not.toHaveBeenCalled();
+});
+
+test("a Settings handoff stops navigation in an established tab", async () => {
+  const settingsNavigation = vi.fn(() => false);
+  const { host } = createTab({ settingsNavigation });
+
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", { preventDefault: vi.fn() }, "kvist://settings/", false, true);
+
+  expect(settingsNavigation).toHaveBeenCalledWith(true);
+  expect(host.webContents.stop).not.toHaveBeenCalled();
+  await flush();
+  expect(host.webContents.stop).toHaveBeenCalledOnce();
+  expect(host.calls.close).toBe(0);
+});
+
+test("a deferred settings stop leaves a newer navigation alone", async () => {
+  const { host } = createTab({ settingsNavigation: () => false });
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", { preventDefault: vi.fn() }, "kvist://settings/", false, true);
+  host.emit("did-start-navigation", EVENT, "https://next.example/", false, true);
+  await flush();
+  expect(host.webContents.stop).not.toHaveBeenCalled();
+});
+
+test("a settings traversal that commits before stop returns to the previous entry", async () => {
+  const { host, tab } = createTab({ settingsNavigation: () => false });
+  const url = "https://example.com/";
+  host.state.url = url;
+  host.state.index = 2;
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", { preventDefault: vi.fn() }, "kvist://settings/", false, true);
+  host.state.url = "kvist://settings/";
+  host.state.index = 1;
+  host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue({ url });
+  host.emit("did-navigate", EVENT);
+  await flush();
+  expect(host.webContents.stop).not.toHaveBeenCalled();
+  expect(host.webContents.navigationHistory.goToIndex).toHaveBeenCalledWith(2);
+  expect(tab.snapshot().url).toBe(url);
 });
 
 test("leaving or closing settings ends its preview once", () => {

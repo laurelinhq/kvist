@@ -18,6 +18,8 @@ Run:
 
 Kvist opens `kvist://settings` in a tab. If Settings is already open,
 both the command and the URL take you to that tab, even if it is dormant.
+If Back or Forward would open a second Settings page, Kvist switches to
+the existing one and keeps the original tab and its history.
 
 The page has four sections:
 
