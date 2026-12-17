@@ -83,14 +83,8 @@ export class SessionRepo extends Context.Service<
             ...rest,
           };
 
-          return sql`
-            INSERT INTO session ${sql.insert(row)}
-            ON CONFLICT (id) DO UPDATE SET
-              tabs_json = excluded.tabs_json, tab_details_json = excluded.tab_details_json,
-              active_index = excluded.active_index,
-              width = excluded.width, height = excluded.height, x = excluded.x, y = excluded.y,
-              saved_at = excluded.saved_at
-          `.pipe(
+          // Replace the whole row. The legacy UPDATE trigger clears unchanged details.
+          return sql`INSERT OR REPLACE INTO session ${sql.insert(row)}`.pipe(
             Effect.as(true),
             Effect.catchCause((cause) =>
               Effect.as(Effect.logError("could not save the session", cause), false),

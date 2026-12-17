@@ -49,6 +49,10 @@ navigation history. Chromium’s page state can include scroll positions and
 form values. These records are not encrypted by Kvist. Treat the database
 and its backups as private.
 
+If you save a session in an older version that stores only URLs, Kvist
+clears the previous navigation history and form data from the saved
+session. Existing backups can still contain that data.
+
 Kvist points Electron's `userData` and `sessionData` at this directory. On
 Linux, Electron would otherwise put the Chromium profile under
 `$XDG_CONFIG_HOME`, among your hand-edited files.

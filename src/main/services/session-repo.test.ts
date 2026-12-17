@@ -69,7 +69,10 @@ test("history survives SQLite but not diagnostic JSON", () => {
 
   expect(history).not.toBeNull();
   const tab = { ...readTab(url), title: "A", favicon: "https://a/icon", history };
-  expect(session.save({ ...baseState, tabs: [tab, readTab("https://b/")] }, 1)).toBe(true);
+  const state = { ...baseState, tabs: [tab, readTab("https://b/")] };
+  expect(session.save(state, 1)).toBe(true);
+  // Even an identical save must keep history, unlike a URL-only update.
+  expect(session.save(state, 1)).toBe(true);
   expect(session.load()?.tabs[0]).toEqual(tab);
   expect(JSON.stringify(session.load())).not.toContain("YWJj");
 });
@@ -80,15 +83,29 @@ test("older builds see URLs and cannot replay stale details on upgrade", () => {
     tabs: baseState.tabs.map((tab) => ({ ...tab, title: "previous title" })),
   };
 
+  const urls = JSON.stringify(baseState.tabs.map((tab) => tab.url));
   expect(session.save(rich, 1)).toBe(true);
   plant((sql) =>
     sql<{ tabsJson: string }>`SELECT tabs_json FROM session`.pipe(
       Effect.map((rows) => {
-        expect(rows[0]?.tabsJson).toBe(JSON.stringify(baseState.tabs.map((tab) => tab.url)));
+        expect(rows[0]?.tabsJson).toBe(urls);
       }),
     ),
   );
-  plant((sql) => sql`UPDATE session SET saved_at=2`);
+  plant(
+    (sql) => sql`
+      INSERT INTO session (id, tabs_json, active_index, width, height, saved_at)
+      VALUES (1, ${urls}, 1, 1280, 800, 2)
+      ON CONFLICT (id) DO UPDATE SET tabs_json = excluded.tabs_json, saved_at = excluded.saved_at
+    `,
+  );
+  plant((sql) =>
+    sql`SELECT tab_details_json FROM session`.pipe(
+      Effect.map((rows) => {
+        expect(rows).toEqual([{ tabDetailsJson: null }]);
+      }),
+    ),
+  );
   expect(session.load()).toEqual(baseState);
   plant((sql) => sql`UPDATE session SET saved_at=1, tab_details_json='bad json'`);
   expect(session.load()).toEqual(baseState);
