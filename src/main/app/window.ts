@@ -202,7 +202,7 @@ export function createWindow(saved: SessionState | null): void {
   };
 
   const tabViews = new TabViews(win, views, pagePreload, zoom, {
-    watch: (id, contents, retire) => {
+    watch: (id, contents) => {
       const scope = Scope.forkUnsafe(windowScope);
       runtime.runSync(
         Scope.provide(scope)(
@@ -219,11 +219,12 @@ export function createWindow(saved: SessionState | null): void {
           scope,
           Effect.sync(() => {
             contents.off("destroyed", close);
-            retire();
           }),
         ),
       );
       contents.once("destroyed", close);
+
+      return scope;
     },
     canSleep: (id, contents) => {
       const model = mainStore().get();

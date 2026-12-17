@@ -1,4 +1,5 @@
 import { type BaseWindow, clipboard, type WebContents, WebContentsView } from "electron";
+import type { Scope } from "effect";
 import { savedHistory, type SavedHistory } from "./session-state";
 import type { Rect, TabId } from "../shared/schema/browser";
 import { count } from "./agent/perf";
@@ -17,7 +18,7 @@ import type { ZoomStoreAccess } from "./zoom";
 /** What the tab views report to, and ask of, the rest of the window. */
 export interface TabViewHooks {
   dispatch(msg: Msg): void;
-  watch(id: TabId, contents: WebContents, retire: () => void): void;
+  watch(id: TabId, contents: WebContents): Scope.Scope;
   canSleep(id: TabId, contents: WebContents): boolean;
   key(input: KeyInput, source: KeySource): boolean;
   isBookmarked(url: string): boolean;
@@ -166,20 +167,15 @@ export class TabViews {
 
     if (!page || page.isDestroyed()) return;
 
-    const thawed = () => {
-      if (this.#tabs.get(id)?.contents === page)
-        this.#hooks.dispatch(Msg.cases.TabThawed.make({ id }));
-    };
+    const freezer = this.#freezers.get(id);
 
     if (frozen && !this.#hooks.canSleep(id, page)) {
-      thawed();
+      this.#hooks.dispatch(Msg.cases.TabThawed.make({ id }));
 
       return;
     }
 
-    const freezer = this.#freezers.get(id) ?? new TabFreeze(page, agentMode && !perfMode, thawed);
-    this.#freezers.set(id, freezer);
-    void freezer.set(frozen);
+    void freezer?.set(frozen);
   }
 
   prepareSleep(ids: ReadonlyArray<TabId>, manual: boolean): void {
@@ -228,9 +224,13 @@ export class TabViews {
 
     this.#views.set(id, view);
     this.#tabs.set(id, tab);
-    this.#hooks.watch(id, view.webContents, () => {
-      if (this.#views.get(id) === view) this.#releaseFreezer(id);
-    });
+    const scope = this.#hooks.watch(id, view.webContents);
+
+    const thawed = () => {
+      if (this.#views.get(id) === view) this.#hooks.dispatch(Msg.cases.TabThawed.make({ id }));
+    };
+
+    this.#freezers.set(id, new TabFreeze(view.webContents, agentMode && !perfMode, thawed, scope));
     this.#stack.addPage(view);
     this.#layout.place(id, tab);
 
@@ -301,13 +301,8 @@ export class TabViews {
     this.#hooks.dispatch(Msg.cases.TabChanged.make({ id: tab.id, state: tab.snapshot() }));
   }
 
-  #releaseFreezer(id: TabId): void {
-    this.#freezers.get(id)?.dispose();
-    this.#freezers.delete(id);
-  }
-
   #forget(id: TabId): void {
-    this.#releaseFreezer(id);
+    this.#freezers.delete(id);
     this.#tabs.get(id)?.markDead();
     this.#tabs.delete(id);
     this.#views.delete(id);
