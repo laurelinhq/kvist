@@ -62,10 +62,8 @@ function createHost() {
     navigationHistory: {
       restore: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       getActiveIndex: () => state.index,
-      getAllEntries: vi
-        .fn<() => ReadonlyArray<{ url: string; title: string }>>()
-        .mockReturnValue([]),
-      getEntryAtIndex: vi.fn<(index: number) => { url: string }>(),
+      getAllEntries: vi.fn<() => ReadonlyArray<Electron.NavigationEntry>>().mockReturnValue([]),
+      getEntryAtIndex: vi.fn<(index: number) => { url: string; pageState?: string }>(),
       goToIndex: vi.fn(),
       canGoBack: () => state.canGoBack,
       canGoForward: () => state.canGoForward,
@@ -307,6 +305,74 @@ test("a successful URL fallback does not replace the unrestored history", async 
   host.webContents.navigationHistory.getAllEntries.mockReturnValue(revisited);
   host.emit("did-navigate", EVENT);
   expect(Redacted.value(tab.captureHistory(url)!)).toEqual({ entries: revisited, index: 0 });
+});
+
+test("a later same-URL navigation replaces fallback recovery", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+  const saved = [{ url, title: "Original", pageState: "YWJj" }];
+
+  host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+  tab.restore(savedHistory(url, { entries: saved, index: 0 })!);
+  await flush();
+  host.emit("did-navigate", EVENT);
+  tab.navigate(url);
+  const latest = [{ url, title: "Reloaded", pageState: "ZGVm" }];
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(latest);
+  host.emit("did-navigate", EVENT);
+  expect(Redacted.value(tab.captureHistory(url)!)).toEqual({ entries: latest, index: 0 });
+});
+
+test("a fallback redirect saves the original entry beside the new page", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+  const redirected = "https://redirected.example/";
+
+  const back = { url: "https://back.example/", title: "Back" };
+  const entry = { url, title: "Original", pageState: "YWJj" };
+  const forward = { url: "https://forward.example/", title: "Forward" };
+  host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+  tab.restore(savedHistory(url, { entries: [back, entry, forward], index: 1 })!);
+  await flush();
+
+  expect(host.loaded).toEqual([url]);
+  const current = { url: redirected, title: "Redirected", pageState: "ZGVm" };
+  host.state.url = redirected;
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([current]);
+  host.emit("did-navigate", EVENT);
+
+  expect(Redacted.value(tab.captureHistory(redirected)!)).toEqual({
+    entries: [back, entry, current, forward],
+    index: 2,
+  });
+});
+
+test("new fallback state replaces only the active entry, not Back and Forward", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+
+  const back = { url: "https://back.example/", title: "Back", pageState: "YWJj" };
+  const entry = { url, title: "Original", pageState: "ZGVm" };
+  const forward = { url: "https://forward.example/", title: "Forward" };
+  const history = savedHistory(url, { entries: [back, entry, forward], index: 1 })!;
+
+  host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+  tab.restore(history);
+  await flush();
+
+  const baseline = { url, title: "Fallback", pageState: "Z2hp" };
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([baseline]);
+  host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue(baseline);
+  host.emit("did-navigate", EVENT);
+  host.emit("did-finish-load", EVENT);
+  expect(tab.captureHistory(url)).toBe(history);
+
+  const current = { ...baseline, pageState: "amts" };
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([current]);
+  expect(Redacted.value(tab.captureHistory(url)!)).toEqual({
+    entries: [back, current, forward],
+    index: 1,
+  });
 });
 
 test("the snapshot follows the page", () => {

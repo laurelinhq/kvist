@@ -74,6 +74,13 @@ export interface TabCallbacks {
   connect(page: PageContents): PageSenders;
 }
 
+function activeEntry(history: SavedHistory | null) {
+  if (!history) return undefined;
+  const { entries, index } = Redacted.value(history);
+
+  return entries[index];
+}
+
 export const isSettingsUrl = (url: string): boolean =>
   url === "kvist://settings" || url.startsWith("kvist://settings/");
 
@@ -309,15 +316,14 @@ export class Tab {
   }
 
   #navigation = 0;
-  #unrestoredHistory: SavedHistory | null = null;
+  #recovery: {
+    readonly history: SavedHistory;
+    readonly navigation: number;
+    rejected: boolean;
+    initial: { pageState: string | undefined } | null;
+  } | null = null;
 
-  captureHistory(url: string): SavedHistory | null {
-    if (this.#closed || this.#page.isDestroyed()) return null;
-
-    const pending = this.#unrestoredHistory;
-
-    if (pending && url === this.#url) return pending;
-
+  #captureLiveHistory(url: string): SavedHistory | null {
     try {
       const history = this.#page.navigationHistory;
 
@@ -330,26 +336,60 @@ export class Tab {
     }
   }
 
+  captureHistory(url: string): SavedHistory | null {
+    if (this.#closed || this.#page.isDestroyed()) return null;
+
+    const recovery = this.#recovery;
+
+    if (!recovery) return this.#captureLiveHistory(url);
+    const saved = Redacted.value(recovery.history);
+
+    if (saved.entries[saved.index]?.url === url) {
+      if (!recovery.rejected || !recovery.initial) return recovery.history;
+      const live = this.#captureLiveHistory(url);
+      const current = activeEntry(live);
+
+      if (!current?.pageState || current.pageState === recovery.initial.pageState)
+        return recovery.history;
+
+      const entries = saved.entries.map((entry, index) =>
+        index === saved.index ? current : entry,
+      );
+
+      return savedHistory(url, { entries, index: saved.index }) ?? live;
+    }
+
+    // Keep the original entry on Back. Its page state belongs to the old URL.
+    const live = this.#captureLiveHistory(url);
+    const current = activeEntry(live);
+    const index = saved.index + 1;
+
+    const entries = [
+      ...saved.entries.slice(0, index),
+      current ?? { url, title: this.#title },
+      ...saved.entries.slice(index),
+    ];
+
+    return savedHistory(url, { entries, index }) ?? live;
+  }
+
   restore(history: SavedHistory): void {
     const { entries, index } = Redacted.value(history);
     const url = this.#url;
-    const navigation = this.#navigation;
+    const recovery = { history, navigation: this.#navigation, rejected: false, initial: null };
+    this.#recovery = recovery;
 
     const fallback = () => {
-      if (
-        !this.#closed &&
-        this.#load === 0 &&
-        this.#navigation === navigation &&
-        this.#failedUrl === null
-      )
-        this.navigate(url);
-    };
+      if (this.#closed || this.#recovery !== recovery) return;
+      recovery.rejected = true;
 
-    this.#unrestoredHistory = history;
+      if (this.#load === 0 && this.#navigation === recovery.navigation && this.#failedUrl === null)
+        void this.#page.loadURL(url);
+    };
 
     try {
       void this.#page.navigationHistory.restore({ entries: [...entries], index }).then(() => {
-        if (this.#unrestoredHistory === history) this.#unrestoredHistory = null;
+        if (this.#recovery === recovery) this.#recovery = null;
       }, fallback);
     } catch {
       fallback();
@@ -513,10 +553,7 @@ export class Tab {
   }): void {
     if (patch.title !== undefined) this.#title = patch.title;
 
-    if (patch.url !== undefined && patch.url !== this.#url) {
-      this.#unrestoredHistory = null;
-      this.#url = patch.url;
-    }
+    if (patch.url !== undefined) this.#url = patch.url;
 
     if (patch.favicon !== undefined) this.#favicon = patch.favicon;
 
@@ -714,6 +751,9 @@ export class Tab {
         return;
       }
 
+      if (this.#recovery && (this.#load > 0 || this.#navigation !== this.#recovery.navigation))
+        this.#recovery = null;
+
       this.#documentUrl = committed;
       this.#load += 1;
       this.#routedAway = false;
@@ -746,6 +786,7 @@ export class Tab {
       this.#on.navigated(webContents, webContents.getURL(), this.#load);
     });
     webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+      if (isMainFrame && this.#load > 0) this.#recovery = null;
       trackUrl();
 
       if (isMainFrame && url !== this.#documentUrl) this.#routedAway = true;
@@ -761,6 +802,14 @@ export class Tab {
     webContents.on("did-finish-load", () => {
       mark("first-tab-loaded");
       stamp("last-tab-loaded");
+
+      if (this.#recovery && !this.#recovery.initial) {
+        const history = webContents.navigationHistory;
+        this.#recovery.initial = {
+          pageState: history.getEntryAtIndex(history.getActiveIndex())?.pageState,
+        };
+      }
+
       this.#applyOriginZoom();
     });
 

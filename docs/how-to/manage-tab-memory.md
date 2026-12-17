@@ -71,8 +71,12 @@ important work before quitting.
 
 If Kvist cannot save a tab’s history or it exceeds 2 MiB, the tab stays
 live. On restart, a missing, invalid or oversized history falls back to the
-page URL. If Chromium cannot restore valid saved history, Kvist keeps it
-to try again later, as long as the tab stays on the same URL.
+page URL. If Chromium rejects valid saved history, Kvist keeps the Back
+and Forward entries when it saves the fallback page. If the fallback
+redirects, the original address stays one step back in history. If the
+page stays at the same address, Kvist uses newer form and scroll state
+when Chromium has captured it. A later navigation uses the live history.
+
 Kvist also reopens browser pages such as `view-source:` by URL.
 It skips invalid URLs, `javascript:` URLs and links that open external apps.
 The [local database](../reference/file-locations.md) can contain form values.
