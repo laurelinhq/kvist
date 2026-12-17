@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { readTab, savedHistory } from "../session-state";
 import { repoRunner, type RepoRunner } from "../db/test-repos";
@@ -71,6 +72,26 @@ test("history survives SQLite but not diagnostic JSON", () => {
   expect(session.save({ ...baseState, tabs: [tab, readTab("https://b/")] }, 1)).toBe(true);
   expect(session.load()?.tabs[0]).toEqual(tab);
   expect(JSON.stringify(session.load())).not.toContain("YWJj");
+});
+
+test("older builds see URLs and cannot replay stale details on upgrade", () => {
+  const rich = {
+    ...baseState,
+    tabs: baseState.tabs.map((tab) => ({ ...tab, title: "previous title" })),
+  };
+
+  expect(session.save(rich, 1)).toBe(true);
+  plant((sql) =>
+    sql<{ tabsJson: string }>`SELECT tabs_json FROM session`.pipe(
+      Effect.map((rows) => {
+        expect(rows[0]?.tabsJson).toBe(JSON.stringify(baseState.tabs.map((tab) => tab.url)));
+      }),
+    ),
+  );
+  plant((sql) => sql`UPDATE session SET saved_at=2`);
+  expect(session.load()).toEqual(baseState);
+  plant((sql) => sql`UPDATE session SET saved_at=1, tab_details_json='bad json'`);
+  expect(session.load()).toEqual(baseState);
 });
 
 test("save overwrites the previous row on a second call", () => {
