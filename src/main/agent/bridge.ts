@@ -176,13 +176,15 @@ function callLoop(
 }
 
 /** Every loop that exists right now, by the name `state` and `log` take. */
-function loopNames(surfaces: Surfaces): ReadonlyArray<string> {
+function loopNames(surfaces: Surfaces, includeFrozen = false): ReadonlyArray<string> {
   const documents = DOCUMENT_NAMES.filter((name) => documentContents(surfaces, name) !== undefined);
 
   return [
     "main",
     ...documents,
-    ...surfaces.tabIds().flatMap((id) => (surfaces.frozen(id) ? [] : [`page:${id}`])),
+    ...surfaces
+      .tabIds()
+      .flatMap((id) => (!includeFrozen && surfaces.frozen(id) ? [] : [`page:${id}`])),
   ];
 }
 
@@ -386,6 +388,7 @@ function perfReading<A>(read: Effect.Effect<A, BridgeFailed>): Effect.Effect<A |
 function loopTiming(surfaces: Surfaces, name: string, reset: boolean) {
   return Effect.suspend(() => {
     if (name.startsWith("page:")) {
+      if (surfaces.frozen(Number(name.slice(5)))) return Effect.succeed(null);
       const target = resolveTarget(surfaces, name);
 
       // Isolated-world evaluation waits for the page load. Check at the point of use.
@@ -431,7 +434,8 @@ interface PerfWindow {
 function perf(surfaces: Surfaces, window: PerfWindow, reset: boolean) {
   return Effect.gen(function* () {
     const timings = yield* Effect.forEach(
-      loopNames(surfaces),
+      // Frozen loops must miss the reset explicitly so thawing cannot revive old samples.
+      loopNames(surfaces, true),
       (name) => {
         const read =
           !reset && window.missedReset.has(name)
