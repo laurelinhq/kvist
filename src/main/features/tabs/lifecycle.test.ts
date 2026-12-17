@@ -120,7 +120,7 @@ test("active, loading and stale targets are never destroyed", () => {
   expect(strip(result.model).tabs[0]?.dormant).toBe(true);
   const woke = update(M.TabSelected.make({ position: 1 }), result.model);
   expect(woke.cmds).toContainEqual(
-    Cmd.cases.CreateTabView.make({ id: 1, url: "https://a/", history: history! }),
+    Cmd.cases.CreateTabView.make({ id: 1, url: "https://a/", history: history!, restored: true }),
   );
   expect(update(sleep, woke.model).cmds).toEqual([]);
   expect(update(M.TabCloseRequested.make({ id: 1 }), result.model).model.dormant.size).toBe(0);

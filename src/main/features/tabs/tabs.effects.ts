@@ -39,7 +39,7 @@ const onViews = (act: (views: TabViews) => void) =>
 
 export const interpret: Interpret<Msg, Cmd, never, LegacyWindow> = (cmd, dispatch) =>
   Cmd.match(cmd, {
-    CreateTabView: ({ id, url, history }) => onViews((views) => views.create(id, url, history)),
+    CreateTabView: (view) => onViews((views) => views.create(view)),
     StampBackground: ({ id }) =>
       Effect.map(Clock.currentTimeMillis, (at) =>
         dispatch(Msg.cases.TabBackgrounded.make({ id, at })),

@@ -7,7 +7,7 @@ import { TabFreeze } from "./tab-freeze";
 import { agentMode, perfMode, agentPagePreferences } from "./agent/mode";
 import { composeContextMenuCss } from "./context-menu";
 import type { KeyInput, KeySource } from "./features/vim/vim.program";
-import { type Layout, Msg } from "./features/tabs/tabs.program";
+import { type Cmd, type Layout, Msg } from "./features/tabs/tabs.program";
 import { TabLayout } from "./tab-layout";
 import type { PageSenders } from "./links";
 import type { PageContents } from "./page-host";
@@ -129,11 +129,10 @@ export class TabViews {
     for (const tab of this.#tabs.values()) this.#changed(tab);
   }
 
-  /** A download that opened a fresh tab leaves it empty, so it goes. */
-  closeIfUncommitted(contents: WebContents): void {
+  closeEmptyDownloadTab(contents: WebContents): void {
     const tab = this.tabFor(contents);
 
-    if (tab !== undefined && !tab.committed)
+    if (tab?.shouldDiscardAfterDownload)
       this.#hooks.dispatch(Msg.cases.TabDiscarded.make({ id: tab.id }));
   }
 
@@ -183,14 +182,14 @@ export class TabViews {
     return this.#tabs.get(id)?.captureHistory(url) ?? null;
   }
 
-  create(id: TabId, url: string, history?: SavedHistory): void {
+  create({ id, url, history, restored }: Extract<Cmd, { _tag: "CreateTabView" }>): void {
     count("tab.created");
 
     const view = new WebContentsView({
       webPreferences: { preload: this.#preload, ...agentPagePreferences },
     });
 
-    const tab = new Tab(id, view, this.#callbacks(id, view), this.#zoom, url);
+    const tab = new Tab(id, view, this.#callbacks(id, view), this.#zoom, url, restored);
 
     this.#views.set(id, view);
     this.#tabs.set(id, tab);

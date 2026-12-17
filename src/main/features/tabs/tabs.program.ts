@@ -131,7 +131,12 @@ export const Msg = Schema.TaggedUnion({
 export type Msg = typeof Msg.Type;
 
 export const Cmd = Schema.TaggedUnion({
-  CreateTabView: { id: TabId, url: Schema.String, history: Schema.optionalKey(SavedHistory) },
+  CreateTabView: {
+    id: TabId,
+    url: Schema.String,
+    history: Schema.optionalKey(SavedHistory),
+    restored: Schema.optionalKey(Schema.Literal(true)),
+  },
   StampBackground: { id: TabId },
   SetFrozen: { id: TabId, frozen: Schema.Boolean },
   CaptureTab: { candidates: Schema.Array(TabId), manual: Schema.Boolean },
@@ -168,8 +173,10 @@ function without<K, V>(map: ReadonlyMap<K, V>, key: K): Map<K, V> {
   return copy;
 }
 
-function createView(id: TabId, url: string, history: SavedHistory | null | undefined): Cmd {
-  return C.CreateTabView.make(history ? { id, url, history } : { id, url });
+function restoreView(id: TabId, url: string, history: SavedHistory | null | undefined): Cmd {
+  return C.CreateTabView.make(
+    history ? { id, url, history, restored: true } : { id, url, restored: true },
+  );
 }
 
 function activate(model: Model, id: TabId): Result {
@@ -190,7 +197,7 @@ function activate(model: Model, id: TabId): Result {
   if (model.dormant.has(id)) {
     const history = model.dormant.get(id);
     const snapshot = model.snapshots.get(id)!;
-    cmds.push(createView(id, snapshot.url, history));
+    cmds.push(restoreView(id, snapshot.url, history));
     model = {
       ...model,
       dormant: without(model.dormant, id),
@@ -356,7 +363,7 @@ function restore(model: Model, msg: Extract<Msg, { _tag: "SessionTabsRestored" }
     });
 
     if (msg.lazy) dormant.set(id, history);
-    else cmds.push(createView(id, url, history));
+    else cmds.push(restoreView(id, url, history));
   }
 
   const selected = active ?? order[model.order.length];

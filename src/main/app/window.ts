@@ -540,7 +540,7 @@ export function createWindow(saved: SessionState | null): void {
   const windowHooks: WindowHooks = {
     tabs: tabViews,
     restoreSession: () => {},
-    tabDownloaded: (contents) => tabViews.closeIfUncommitted(contents),
+    tabDownloaded: (contents) => tabViews.closeEmptyDownloadTab(contents),
     runCommand: (name, arg) => {
       if (!commands.execute(name, arg)) messages.warn(`unknown command ${name}`);
     },

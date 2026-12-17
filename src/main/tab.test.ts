@@ -166,7 +166,11 @@ function recordSends(sent: { channel: string; payload?: unknown }[]): PageSender
   };
 }
 
-function createTab(overrides: Partial<TabCallbacks> = {}, zoom?: ZoomStoreAccess) {
+function createTab(
+  overrides: Partial<TabCallbacks> = {},
+  zoom?: ZoomStoreAccess,
+  restored = false,
+) {
   const host = createHost();
 
   const callbacks: TabCallbacks = {
@@ -191,7 +195,7 @@ function createTab(overrides: Partial<TabCallbacks> = {}, zoom?: ZoomStoreAccess
   };
 
   return {
-    tab: new Tab(1, host.host, callbacks, zoom ?? memoryZoom(), "https://a.example"),
+    tab: new Tab(1, host.host, callbacks, zoom ?? memoryZoom(), "https://a.example", restored),
     host,
     callbacks,
   };
@@ -347,7 +351,7 @@ test("a fallback redirect saves the original entry beside the new page", async (
   });
 });
 
-test("new fallback state replaces only the active entry, not Back and Forward", async () => {
+test("same-URL replaceState keeps Back and Forward alongside new fallback state", async () => {
   const { tab, host } = createTab();
   const url = tab.snapshot().url;
 
@@ -365,6 +369,8 @@ test("new fallback state replaces only the active entry, not Back and Forward", 
   host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue(baseline);
   host.emit("did-navigate", EVENT);
   host.emit("did-finish-load", EVENT);
+  host.emit("did-navigate-in-page", EVENT, url, true);
+  host.emit("did-navigate-in-page", EVENT, "https://frame.example/", false);
   expect(tab.captureHistory(url)).toBe(history);
 
   const current = { ...baseline, pageState: "amts" };
@@ -373,6 +379,22 @@ test("new fallback state replaces only the active entry, not Back and Forward", 
     entries: [back, current, forward],
     index: 1,
   });
+
+  const route = `${url}/next`;
+  host.state.url = route;
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([{ url: route, title: "Next" }]);
+  host.emit("did-navigate-in-page", EVENT, route, true);
+  expect(Redacted.value(tab.captureHistory(route)!).entries.map(({ url }) => url)).toEqual([route]);
+});
+
+test("downloads close only new tabs that have not committed a page", () => {
+  const fresh = createTab();
+  const restored = createTab({}, undefined, true);
+
+  expect(fresh.tab.shouldDiscardAfterDownload).toBe(true);
+  expect(restored.tab.shouldDiscardAfterDownload).toBe(false);
+  fresh.host.state.url = "https://example.com/";
+  expect(fresh.tab.shouldDiscardAfterDownload).toBe(false);
 });
 
 test("the snapshot follows the page", () => {
@@ -726,7 +748,7 @@ test("a closed tab does not reach through the view for its page", () => {
 
   const before = host.state.webContentsReads;
   expect(tab.snapshot()).toMatchObject({ canGoBack: false, canGoForward: false });
-  expect(tab.committed).toBe(false);
+  expect(tab.shouldDiscardAfterDownload).toBe(false);
   expect(tab.isFocused()).toBe(false);
   expect(tab.contents).toBe(host.webContents);
   // Reaching through a view for a destroyed webContents hangs the process, so

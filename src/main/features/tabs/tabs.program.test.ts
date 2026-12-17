@@ -181,7 +181,7 @@ describe("session restore", () => {
     expect(model.activeId).toBe(18);
     expect(model.dormant.size).toBe(49);
     expect(cmds.filter(Cmd.guards.CreateTabView)).toEqual([
-      C.CreateTabView.make({ id: 18, url: tabs[17]!.url }),
+      C.CreateTabView.make({ id: 18, url: tabs[17]!.url, restored: true }),
     ]);
     expect(strip(model).tabs.map((tab) => tab.url)).toEqual(tabs.map((tab) => tab.url));
     const handoff = run([M.TabCloseRequested.make({ id: 18 })], model);
@@ -200,7 +200,7 @@ describe("session restore", () => {
 
     expect(strip(model).tabs.map((tab) => tab.url)).toEqual(urls);
     expect(model.activeId).toBe(2);
-    expect(cmds).toContainEqual(C.CreateTabView.make({ id: 2, url }));
+    expect(cmds).toContainEqual(C.CreateTabView.make({ id: 2, url, restored: true }));
     expect(cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(lazy ? 1 : urls.length);
     expect(savedHistory(url, { entries: [{ url, title: "Source" }], index: 0 })).toBeNull();
   });

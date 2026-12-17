@@ -116,6 +116,7 @@ export class Tab {
   #zoom: ZoomStoreAccess;
   #closed = false;
   #pendingOpens = 0;
+  readonly #restored: boolean;
   #settingsLeft = false;
 
   #title: string;
@@ -151,8 +152,10 @@ export class Tab {
     callbacks: TabCallbacks,
     zoom: ZoomStoreAccess,
     url: string,
+    restored = false,
   ) {
     this.id = id;
+    this.#restored = restored;
     this.#host = host;
     this.#page = host.webContents;
     this.#on = callbacks;
@@ -181,9 +184,8 @@ export class Tab {
     return this.#findResult;
   }
 
-  /** True once a navigation has committed; an untouched tab has no URL at all. */
-  get committed(): boolean {
-    return !this.#closed && this.#page.getURL() !== "";
+  get shouldDiscardAfterDownload(): boolean {
+    return !this.#closed && !this.#restored && this.#page.getURL() === "";
   }
 
   /**
@@ -786,10 +788,12 @@ export class Tab {
       this.#on.navigated(webContents, webContents.getURL(), this.#load);
     });
     webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
-      if (isMainFrame && this.#load > 0) this.#recovery = null;
-      trackUrl();
+      if (isMainFrame && url !== this.#documentUrl) {
+        if (this.#load > 0) this.#recovery = null;
+        this.#routedAway = true;
+      }
 
-      if (isMainFrame && url !== this.#documentUrl) this.#routedAway = true;
+      trackUrl();
 
       if (isMainFrame) this.#on.inPageNavigation(webContents, url);
     });

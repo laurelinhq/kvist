@@ -75,7 +75,10 @@ page URL. If Chromium rejects valid saved history, Kvist keeps the Back
 and Forward entries when it saves the fallback page. If the fallback
 redirects, the original address stays one step back in history. If the
 page stays at the same address, Kvist uses newer form and scroll state
-when Chromium has captured it. A later navigation uses the live history.
+when Chromium has captured it. A later navigation to a different
+address, or a full page load, uses the live history. If reopening a
+restored tab starts a download instead of loading a page, the tab stays
+in the strip.
 
 Kvist also reopens browser pages such as `view-source:` by URL.
 It skips invalid URLs, `javascript:` URLs and links that open external apps.

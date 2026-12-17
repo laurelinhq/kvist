@@ -176,6 +176,6 @@ test("a duplicate settings navigation wakes the original tab with its history, n
   expect(result.model.order).toEqual([1, 2]);
   expect(result.model.closed).toEqual([]);
   expect(result.cmds.filter(Cmd.guards.CreateTabView)).toEqual([
-    Cmd.cases.CreateTabView.make({ id: 1, url, history: history! }),
+    Cmd.cases.CreateTabView.make({ id: 1, url, history: history!, restored: true }),
   ]);
 });
