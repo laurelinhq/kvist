@@ -358,7 +358,8 @@ export class Tab {
         index === saved.index ? current : entry,
       );
 
-      return savedHistory(url, { entries, index: saved.index }) ?? live;
+      // Oversized new state must not replace a record that is still valid.
+      return savedHistory(url, { entries, index: saved.index }) ?? recovery.history;
     }
 
     // Keep the original entry on Back. Its page state belongs to the old URL.
@@ -372,7 +373,18 @@ export class Tab {
       ...saved.entries.slice(index),
     ];
 
-    return savedHistory(url, { entries, index }) ?? live;
+    // Drop page state from the new entry, then from every entry, before giving up the originals.
+    const withoutState = (list: typeof entries) =>
+      list.map(({ pageState: _state, ...entry }) => entry);
+
+    const bareNew = entries.map((entry, at) => (at === index ? withoutState([entry])[0]! : entry));
+
+    return (
+      savedHistory(url, { entries, index }) ??
+      savedHistory(url, { entries: bareNew, index }) ??
+      savedHistory(url, { entries: withoutState(entries), index }) ??
+      live
+    );
   }
 
   restore(history: SavedHistory): void {

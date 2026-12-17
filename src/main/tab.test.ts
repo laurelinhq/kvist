@@ -351,6 +351,41 @@ test("a fallback redirect saves the original entry beside the new page", async (
   });
 });
 
+test("an oversized combined snapshot never replaces the original recovery entries", async () => {
+  const big = (bytes: number) => "a".repeat(bytes);
+
+  for (const redirect of [true, false]) {
+    const { tab, host } = createTab();
+    const url = tab.snapshot().url;
+    const target = redirect ? "https://redirected.example/" : url;
+    const back = { url: "https://back.example/", title: "Back", pageState: big(900_000) };
+    const entry = { url, title: "Original", pageState: big(900_000) };
+    const original = savedHistory(url, { entries: [back, entry], index: 1 })!;
+
+    host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+    tab.restore(original);
+    await flush();
+    host.state.url = target;
+    const baseline = { url: target, title: "Fallback", pageState: "YWJj" };
+    host.webContents.navigationHistory.getAllEntries.mockReturnValue([baseline]);
+    host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue(baseline);
+    host.emit("did-navigate", EVENT);
+    host.emit("did-finish-load", EVENT);
+
+    const current = { ...baseline, pageState: big(1_300_000) };
+    host.webContents.navigationHistory.getAllEntries.mockReturnValue([current]);
+    const saved = Redacted.value(tab.captureHistory(target)!);
+
+    if (redirect) {
+      expect(saved.entries.map(({ url: at }) => at)).toEqual([back.url, url, target]);
+      expect(saved.index).toBe(2);
+      expect(saved.entries[0]?.pageState).toBe(back.pageState);
+    } else {
+      expect(saved).toEqual(Redacted.value(original));
+    }
+  }
+});
+
 test("same-URL replaceState keeps Back and Forward alongside new fallback state", async () => {
   const { tab, host } = createTab();
   const url = tab.snapshot().url;
