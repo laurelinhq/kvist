@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { TabId } from "../../../shared/schema/browser";
 import { next, type Next } from "../../../shared/tea/program";
+import { SessionState } from "../../session-state";
 import { clamp } from "../../zoom";
 import { type Msg as MessagesMsg, say } from "../messages/messages.program";
 
@@ -24,15 +25,6 @@ interface Visit {
 }
 
 export const init: Model = { bookmarked: new Set(), zoom: new Map(), visits: new Map() };
-
-const SessionState = Schema.Struct({
-  tabs: Schema.Array(Schema.String),
-  activeIndex: Schema.Int,
-  width: Schema.Int,
-  height: Schema.Int,
-  x: Schema.NullOr(Schema.Int),
-  y: Schema.NullOr(Schema.Int),
-});
 
 export const Msg = Schema.TaggedUnion({
   LibraryLoaded: {

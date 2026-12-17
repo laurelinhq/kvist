@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { readTab, savedHistory } from "../session-state";
 import { repoRunner, type RepoRunner } from "../db/test-repos";
 import { SessionRepo, type SessionState } from "./session-repo";
 
@@ -19,7 +20,7 @@ const session = {
 };
 
 const baseState: SessionState = {
-  tabs: ["https://example.com/", "https://example.org/"],
+  tabs: ["https://example.com/", "https://example.org/"].map(readTab),
   activeIndex: 1,
   width: 1280,
   height: 800,
@@ -34,6 +35,42 @@ test("load returns null when no session has been saved", () => {
 test("save then load round-trips the full state", () => {
   expect(session.save(baseState, 1700000000000)).toBe(true);
   expect(session.load()).toEqual(baseState);
+});
+
+test("old URL arrays and bad histories fall back per tab", () => {
+  session.save(baseState, 1);
+  const tabs = ["https://a/", { ...readTab("https://b/"), history: { entries: [], index: 8 } }];
+  plant((sql) => sql`UPDATE session SET tabs_json = ${JSON.stringify(tabs)}`);
+  expect(session.load()?.tabs).toEqual(["https://a/", "https://b/"].map(readTab));
+});
+
+test("corrupt, mismatched and oversized history are not restored", () => {
+  const url = "https://a/";
+  const entry = { url, title: "a" };
+
+  for (const raw of [
+    { entries: [entry], index: 1 },
+    { entries: [{ ...entry, url: "https://b/" }], index: 0 },
+    { entries: [entry, { url: "javascript:void(0)", title: "x" }], index: 0 },
+    { entries: [{ ...entry, pageState: "!" }], index: 0 },
+    { entries: [{ ...entry, pageState: "a".repeat(2 * 1024 * 1024) }], index: 0 },
+  ])
+    expect(savedHistory(url, raw)).toBeNull();
+});
+
+test("history survives SQLite but not diagnostic JSON", () => {
+  const url = "https://a/";
+
+  const history = savedHistory(url, {
+    entries: [{ url, title: "A", pageState: "YWJj" }],
+    index: 0,
+  });
+
+  expect(history).not.toBeNull();
+  const tab = { ...readTab(url), title: "A", favicon: "https://a/icon", history };
+  expect(session.save({ ...baseState, tabs: [tab, readTab("https://b/")] }, 1)).toBe(true);
+  expect(session.load()?.tabs[0]).toEqual(tab);
+  expect(JSON.stringify(session.load())).not.toContain("YWJj");
 });
 
 test("save overwrites the previous row on a second call", () => {
@@ -69,7 +106,7 @@ test("save drops input with an empty string in the tab list", () => {
   // the load side already rejects — the save side has to reject too,
   // otherwise the user gets a "no session" launch for a row they
   // thought they saved.
-  const withEmpty = { ...baseState, tabs: ["https://ok.example", ""] };
+  const withEmpty = { ...baseState, tabs: ["https://ok.example", ""].map(readTab) };
   expect(session.save(withEmpty, 1)).toBe(false);
   expect(session.load()).toBeNull();
 });

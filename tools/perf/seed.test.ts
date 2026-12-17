@@ -66,6 +66,8 @@ test("verifySavedTabs accepts the saved tab order and selection", () => {
 
     database.prepare("INSERT INTO session VALUES (1, ?, 1)").run(JSON.stringify(urls));
     expect(() => verifySavedTabs(profile, browser)).not.toThrow();
+    database.prepare("UPDATE session SET tabs_json = ?").run(JSON.stringify(browser.tabs));
+    expect(() => verifySavedTabs(profile, browser)).not.toThrow();
   });
 });
 

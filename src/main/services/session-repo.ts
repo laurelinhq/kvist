@@ -2,30 +2,21 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { parse } from "../db/validation";
 
-/** What a relaunch restores: the tabs, which one was active, and the window. */
-export interface SessionState {
-  tabs: string[];
-  activeIndex: number;
-  width: number;
-  height: number;
-  x: number | null;
-  y: number | null;
-}
+import { readTab, storeTab, StoredTabs, SessionTab, type SessionState } from "../session-state";
+
+export type { SessionState } from "../session-state";
 
 const Int = Schema.Int;
 const NonNegative = Int.check(Schema.isGreaterThanOrEqualTo(0));
 const Positive = Int.check(Schema.isGreaterThan(0));
 
-/** Non-empty tab URLs; producers already pass `externalProtocolTarget`. */
-const Urls = Schema.NonEmptyArray(Schema.NonEmptyString);
-
 const activeWithinTabs = Schema.makeFilter(
-  (state: { readonly tabs: ReadonlyArray<string>; readonly activeIndex: number }) =>
+  (state: { readonly tabs: ReadonlyArray<SessionTab>; readonly activeIndex: number }) =>
     state.activeIndex < state.tabs.length || "activeIndex within tabs.length",
 );
 
 const SaveInput = Schema.Struct({
-  tabs: Urls,
+  tabs: Schema.NonEmptyArray(SessionTab),
   activeIndex: NonNegative,
   width: Positive,
   height: Positive,
@@ -40,7 +31,7 @@ const SaveInput = Schema.Struct({
  * a first launch.
  */
 const StoredSession = Schema.Struct({
-  tabsJson: Schema.fromJsonString(Urls),
+  tabsJson: Schema.fromJsonString(StoredTabs),
   activeIndex: NonNegative,
   width: Positive,
   height: Positive,
@@ -78,7 +69,7 @@ export class SessionRepo extends Context.Service<
 
           if (validated.problem !== undefined) return Effect.succeed(false);
           const { tabs, ...rest } = validated.value;
-          const row = { id: 1, tabsJson: JSON.stringify(tabs), ...rest };
+          const row = { id: 1, tabsJson: JSON.stringify(tabs.map(storeTab)), ...rest };
 
           return sql`
             INSERT INTO session ${sql.insert(row)}
@@ -106,7 +97,7 @@ export class SessionRepo extends Context.Service<
 
             if (rest.activeIndex >= tabsJson.length) return null;
 
-            return { tabs: [...tabsJson], ...rest };
+            return { tabs: tabsJson.map(readTab), ...rest };
           }),
           Effect.catchCause((cause) =>
             Effect.as(Effect.logError("could not read the saved session", cause), null),
