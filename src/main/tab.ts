@@ -1,5 +1,5 @@
 import { Redacted } from "effect";
-import type { SavedHistory } from "./session-state";
+import { savedHistory, type SavedHistory } from "./session-state";
 import type { ContextMenuParams } from "electron";
 import type {
   FindResult,
@@ -309,6 +309,26 @@ export class Tab {
   }
 
   #navigation = 0;
+  #unrestoredHistory: SavedHistory | null = null;
+
+  captureHistory(url: string): SavedHistory | null {
+    if (this.#closed || this.#page.isDestroyed()) return null;
+
+    const pending = this.#unrestoredHistory;
+
+    if (pending && url === this.#url) return pending;
+
+    try {
+      const history = this.#page.navigationHistory;
+
+      return savedHistory(url, {
+        entries: history.getAllEntries(),
+        index: history.getActiveIndex(),
+      });
+    } catch {
+      return null;
+    }
+  }
 
   restore(history: SavedHistory): void {
     const { entries, index } = Redacted.value(history);
@@ -325,8 +345,12 @@ export class Tab {
         this.navigate(url);
     };
 
+    this.#unrestoredHistory = history;
+
     try {
-      void this.#page.navigationHistory.restore({ entries: [...entries], index }).catch(fallback);
+      void this.#page.navigationHistory.restore({ entries: [...entries], index }).then(() => {
+        if (this.#unrestoredHistory === history) this.#unrestoredHistory = null;
+      }, fallback);
     } catch {
       fallback();
     }
@@ -489,7 +513,10 @@ export class Tab {
   }): void {
     if (patch.title !== undefined) this.#title = patch.title;
 
-    if (patch.url !== undefined) this.#url = patch.url;
+    if (patch.url !== undefined && patch.url !== this.#url) {
+      this.#unrestoredHistory = null;
+      this.#url = patch.url;
+    }
 
     if (patch.favicon !== undefined) this.#favicon = patch.favicon;
 

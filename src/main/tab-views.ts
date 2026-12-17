@@ -1,6 +1,6 @@
 import { type BaseWindow, clipboard, type WebContents, WebContentsView } from "electron";
 import type { Scope } from "effect";
-import { savedHistory, type SavedHistory } from "./session-state";
+import type { SavedHistory } from "./session-state";
 import type { Rect, TabId } from "../shared/schema/browser";
 import { count } from "./agent/perf";
 import { TabFreeze } from "./tab-freeze";
@@ -180,20 +180,7 @@ export class TabViews {
   }
 
   capture(id: TabId, url: string): SavedHistory | null {
-    const page = this.#tabs.get(id)?.contents;
-
-    if (!page || page.isDestroyed()) return null;
-
-    try {
-      const history = page.navigationHistory;
-
-      return savedHistory(url, {
-        entries: history.getAllEntries(),
-        index: history.getActiveIndex(),
-      });
-    } catch {
-      return null;
-    }
+    return this.#tabs.get(id)?.captureHistory(url) ?? null;
   }
 
   create(id: TabId, url: string, history?: SavedHistory): void {

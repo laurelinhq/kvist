@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { Redacted } from "effect";
 import { expect, test, vi } from "vite-plus/test";
 import type { FindResult } from "../shared/schema/browser";
 import type { PageSenders } from "./links";
@@ -61,6 +62,9 @@ function createHost() {
     navigationHistory: {
       restore: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       getActiveIndex: () => state.index,
+      getAllEntries: vi
+        .fn<() => ReadonlyArray<{ url: string; title: string }>>()
+        .mockReturnValue([]),
       getEntryAtIndex: vi.fn<(index: number) => { url: string }>(),
       goToIndex: vi.fn(),
       canGoBack: () => state.canGoBack,
@@ -243,6 +247,66 @@ test("a rejected restore cannot overwrite a newer navigation", async () => {
     await flush();
     expect(host.loaded).toEqual([newer ? "https://new.example/" : url]);
   }
+});
+
+test("saving during a restore keeps the original history until Chromium confirms it", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+
+  const original = savedHistory(url, {
+    entries: [
+      { url, title: "Original", pageState: "YWJj" },
+      { url: "https://forward.example/", title: "Forward" },
+    ],
+    index: 0,
+  })!;
+
+  const live = [{ url, title: "Live" }];
+  const pending = Promise.withResolvers<void>();
+
+  host.webContents.navigationHistory.restore.mockReturnValue(pending.promise);
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(live);
+  tab.restore(original);
+
+  expect(tab.captureHistory(url)).toBe(original);
+  pending.resolve();
+  await flush();
+  expect(Redacted.value(tab.captureHistory(url)!)).toEqual({ entries: live, index: 0 });
+});
+
+test("a successful URL fallback does not replace the unrestored history", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+
+  const original = savedHistory(url, {
+    entries: [
+      { url: "https://back.example/", title: "Back" },
+      { url, title: "Current", pageState: "YWJj" },
+    ],
+    index: 1,
+  })!;
+
+  host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+  tab.restore(original);
+  await flush();
+  expect(host.loaded).toEqual([url]);
+
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([{ url, title: "Fallback" }]);
+  host.emit("did-navigate", EVENT);
+  expect(tab.captureHistory(url)).toBe(original);
+
+  const other = "https://new.example/";
+  tab.navigate(other);
+  const latest = [{ url: other, title: "New" }];
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(latest);
+  host.emit("did-navigate", EVENT);
+  expect(Redacted.value(tab.captureHistory(other)!)).toEqual({ entries: latest, index: 0 });
+
+  tab.navigate(url);
+  const revisited = [{ url, title: "Revisited" }];
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(revisited);
+  host.emit("did-navigate", EVENT);
+  expect(Redacted.value(tab.captureHistory(url)!)).toEqual({ entries: revisited, index: 0 });
 });
 
 test("the snapshot follows the page", () => {
