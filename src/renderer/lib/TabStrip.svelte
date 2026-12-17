@@ -87,8 +87,8 @@
       <Omnibox {region} integrated />
     {/if}
     {#each browser.tabs as tab (tab.id)}
-      <div class="kv-tab" class:is-active={tab.id === browser.activeId}>
-        <button class="kv-tab__label" onclick={() => browse.activateTab(tab.id)}>
+      <div class={["kv-tab", { "is-active": tab.id === browser.activeId, "is-dormant": tab.dormant }]}>
+        <button class="kv-tab__label" aria-label={tab.dormant ? `${tab.title} (dormant)` : undefined} onclick={() => browse.activateTab(tab.id)}>
           {#if tab.loading || !tab.favicon}
             <span class="kv-tab__marker" class:is-loading={tab.loading}
               >{#if tab.loading}<Icon role="loading" glyph="*" />{:else}<Icon role="page" glyph=">" />{/if}</span
