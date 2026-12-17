@@ -136,38 +136,76 @@ void client.then((rpc) =>
   ),
 );
 
-// Keep only the owners of edits, never field values. A submit can target another tab or fail.
-const dirtyOwners = new Map<EventTarget, number>();
+// A field can leave a form before it resets. Track the field without keeping detached nodes alive.
+const edits = new WeakMap<Element, number>();
 let editRevision = 0;
+let dirtyCount = 0;
 
 function reportEdits(): void {
-  store.dispatch(Msg.cases.EditsChanged.make({ dirty: dirtyOwners.size > 0 }));
+  store.dispatch(Msg.cases.EditsChanged.make({ dirty: dirtyCount > 0 }));
 }
 
 function changed(event: Event): void {
   const target = event.composedPath()[0];
 
   if (!(target instanceof Element)) return;
-  const owner = "form" in target && target.form instanceof HTMLFormElement ? target.form : target;
-  dirtyOwners.set(owner, ++editRevision);
+
+  if (!edits.has(target)) dirtyCount++;
+  edits.set(target, ++editRevision);
   reportEdits();
 }
 
+function atDefault(field: Element, form: HTMLFormElement): boolean {
+  if (field instanceof HTMLSelectElement) {
+    if (field.form !== form) return false;
+    const options = Array.from(field.options);
+
+    if (field.multiple)
+      return options.every((option) => option.selected === option.defaultSelected);
+    const selected = options.findLastIndex((option) => option.defaultSelected);
+
+    if (selected !== -1 || field.size > 1) return field.selectedIndex === selected;
+
+    return field.selectedIndex === options.findIndex((option) => !option.matches(":disabled"));
+  }
+
+  if (
+    !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) ||
+    field.form !== form
+  )
+    return false;
+
+  if (field.type === "checkbox" || field.type === "radio")
+    return field instanceof HTMLInputElement && field.checked === field.defaultChecked;
+
+  return field.value === field.defaultValue;
+}
+
 function reset(event: Event): void {
-  // A dispatched reset event does not reset the form.
-  if (!event.isTrusted) return;
-  const owner = event.target;
+  const form = event.target;
 
-  if (!(owner instanceof HTMLFormElement)) return;
-  const revision = dirtyOwners.get(owner);
+  if (!event.isTrusted || !(form instanceof HTMLFormElement)) return;
+  const revision = editRevision;
 
-  if (revision === undefined) return;
+  const fields = Array.from(form.elements).filter(
+    (field) => edits.has(field) && !atDefault(field, form),
+  );
+
+  if (fields.length === 0) return;
   Effect.runFork(
     nextTurn.pipe(
       Effect.andThen(
         Effect.sync(() => {
-          if (event.defaultPrevented || dirtyOwners.get(owner) !== revision) return;
-          dirtyOwners.delete(owner);
+          if (event.defaultPrevented) return;
+
+          for (const field of fields) {
+            const edited = edits.get(field);
+
+            if (edited === undefined || edited > revision || !atDefault(field, form)) continue;
+            edits.delete(field);
+            dirtyCount--;
+          }
+
           reportEdits();
         }),
       ),
