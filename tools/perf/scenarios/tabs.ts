@@ -84,7 +84,14 @@ export const restore50: Scenario = {
     const kvist = await launch();
 
     await kvist.settle();
+
+    const initial = Schema.decodeUnknownSync(BrowserState)(
+      await kvist.state("chrome", "main.browser"),
+    );
+
     await openPages(kvist, RESTORED);
+
+    for (const tab of initial.tabs) await kvist.closeTab(tab.id);
     await kvist.settle(120_000);
 
     const expected = Schema.decodeUnknownSync(BrowserState)(
@@ -110,7 +117,32 @@ export const restore50: Scenario = {
     await kvist.dispatch("main", { _tag: "PromptAnswered", id: prompt, allow: true });
     await kvist.settle(180_000);
     const restore = performance.now() - started;
-    const window = probeMetrics(await kvist.perf());
+    const probe = await kvist.perf();
+    const window = probeMetrics(probe);
+
+    const actual = Schema.decodeUnknownSync(BrowserState)(
+      await kvist.state("chrome", "main.browser"),
+    );
+
+    const roles = (await kvist.processes())
+      .flatMap((process) => process.roles)
+      .filter((role) => role.startsWith("tab:"));
+
+    if (
+      actual.tabs.length !== RESTORED ||
+      actual.tabs.filter((tab) => tab.dormant).length !== RESTORED - 1 ||
+      actual.tabs.some(
+        (tab, i) =>
+          tab.url !== expected.tabs[i]?.url ||
+          (tab.id === actual.activeId) !== (expected.tabs[i]?.id === expected.activeId),
+      ) ||
+      roles.length !== 1 ||
+      roles[0] !== `tab:${actual.activeId}` ||
+      probe.main.counters["tab.created"] !== 1
+    )
+      throw new Error(
+        "Lazy restore must create just the active tab view and preserve the other 49 tabs",
+      );
 
     return { "restore.load": restore, ...window, ...(await sampleMemory(kvist)) };
   },
