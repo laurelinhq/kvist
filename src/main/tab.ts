@@ -108,6 +108,7 @@ export class Tab {
   #on: TabCallbacks;
   #zoom: ZoomStoreAccess;
   #closed = false;
+  #pendingOpens = 0;
   #settingsLeft = false;
 
   #title: string;
@@ -159,6 +160,10 @@ export class Tab {
   /** Identity for the sender checks; a webContents is its own answer. */
   get contents(): PageContents {
     return this.#page;
+  }
+
+  get hasPendingOpen(): boolean {
+    return this.#pendingOpens > 0;
   }
 
   get editable(): boolean {
@@ -532,9 +537,14 @@ export class Tab {
       const origin = httpOrigin(webContents.getURL());
       // Denying is answered synchronously; the tab is not built until Chromium
       // has left window creation.
+      this.#pendingOpens++;
       setImmediate(() => {
-        if (!this.#closed)
-          this.#on.openRequest(details.url, details.disposition === "background-tab", origin);
+        try {
+          if (!this.#closed)
+            this.#on.openRequest(details.url, details.disposition === "background-tab", origin);
+        } finally {
+          this.#pendingOpens--;
+        }
       });
 
       return { action: "deny" };

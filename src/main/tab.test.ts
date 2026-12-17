@@ -421,6 +421,33 @@ test("window.open asks for a sibling once Chromium has left window creation, wit
   );
 });
 
+test("a tab stays protected until every deferred open reaches its handler", async () => {
+  const openRequest = vi.fn();
+  const { tab, host } = createTab({ openRequest });
+  host.openWindow("https://first.example/");
+
+  const between = new Promise<boolean>((resolve) =>
+    setImmediate(() => resolve(tab.hasPendingOpen)),
+  );
+
+  host.openWindow("https://second.example/");
+  expect(tab.hasPendingOpen).toBe(true);
+  expect(await between).toBe(true);
+  await flush();
+  expect(openRequest).toHaveBeenCalledTimes(2);
+  expect(tab.hasPendingOpen).toBe(false);
+});
+
+test("closing the tab still cancels a deferred open", async () => {
+  const openRequest = vi.fn();
+  const { tab, host } = createTab({ openRequest });
+  host.openWindow("https://opened.example/");
+  tab.close();
+  await flush();
+  expect(openRequest).not.toHaveBeenCalled();
+  expect(tab.hasPendingOpen).toBe(false);
+});
+
 test("window.open's origin is read before the deferral, not after the opener navigates away", async () => {
   // A page can call window.open and then navigate itself elsewhere in the
   // same tick; the deferred openRequest must still attribute the ask to

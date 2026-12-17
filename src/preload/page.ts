@@ -136,7 +136,7 @@ void client.then((rpc) =>
   ),
 );
 
-// Keep only the owners of edits, never field values. Blur and cancelled submits keep edits.
+// Keep only the owners of edits, never field values. A submit can target another tab or fail.
 const dirtyOwners = new Map<EventTarget, number>();
 let editRevision = 0;
 
@@ -153,7 +153,7 @@ function changed(event: Event): void {
   reportEdits();
 }
 
-function cleared(event: Event): void {
+function reset(event: Event): void {
   const owner = event.target;
 
   if (!owner) return;
@@ -205,9 +205,7 @@ document.addEventListener("input", changed, true);
 
 document.addEventListener("change", changed, true);
 
-document.addEventListener("submit", cleared, true);
-
-document.addEventListener("reset", cleared, true);
+document.addEventListener("reset", reset, true);
 
 window.addEventListener("pageshow", reportEdits);
 

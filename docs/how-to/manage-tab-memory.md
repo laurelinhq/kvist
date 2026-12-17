@@ -45,12 +45,15 @@ the next time you accept the prompt.
 ## Know what stays live
 
 Kvist never freezes or unloads the active tab. It skips pages that are
-loading, playing audio or video, downloading, waiting for permission or an
-external app prompt, or holding edits Kvist has detected. It also skips
-pages with DevTools open, settings
-previews and pages with frames where it cannot check for edits. After
-camera or microphone access, the page stays protected until you navigate
-away. Manual unloading follows the same rules.
+loading, opening another tab, playing audio or video, downloading, or
+waiting for permission or an external app prompt. It also skips pages
+with DevTools open, settings previews and pages with frames where it
+cannot check for edits. After camera or microphone access, the page stays
+protected until you navigate away. Manual unloading follows the same rules.
+
+Kvist also protects edits it detects. If you submit a form and stay on
+the same page, Kvist cannot tell whether the submission succeeded.
+It keeps the form protected until you reset it or leave the page.
 
 Some custom editors keep drafts in scripts without sending browser editing
 events. Kvist cannot detect those drafts. Use `:tab.keep-loaded` while

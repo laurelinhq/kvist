@@ -162,6 +162,10 @@ export class TabViews {
     );
   }
 
+  #canSleep(id: TabId, page: WebContents): boolean {
+    return this.#tabs.get(id)?.hasPendingOpen === false && this.#hooks.canSleep(id, page);
+  }
+
   setFrozen(id: TabId, frozen: boolean): void {
     const page = this.#views.get(id)?.webContents;
 
@@ -169,7 +173,7 @@ export class TabViews {
 
     const freezer = this.#freezers.get(id);
 
-    if (frozen && !this.#hooks.canSleep(id, page)) {
+    if (frozen && !this.#canSleep(id, page)) {
       this.#hooks.dispatch(Msg.cases.TabThawed.make({ id }));
 
       return;
@@ -183,7 +187,7 @@ export class TabViews {
       const tab = this.#tabs.get(id);
       const page = this.#views.get(id)?.webContents;
 
-      if (!tab || !page || page.isDestroyed() || !this.#hooks.canSleep(id, page)) continue;
+      if (!tab || !page || page.isDestroyed() || !this.#canSleep(id, page)) continue;
       const history = this.capture(id, tab.snapshot().url);
 
       if (!history) continue;
