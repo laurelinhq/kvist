@@ -1,0 +1,65 @@
+---
+title: Manage tab memory
+description: Unload background tabs, keep important pages running and tune session restore.
+order: 12
+---
+
+When you accept the restore prompt, Kvist loads only the selected tab.
+Dimmed tabs are **dormant**. They have no running page. Click one, switch to
+it with the keyboard or select it in the omnibox to load it again.
+
+## Free memory now
+
+- Run `:tab.unload 3` to unload the third tab, or `:tab.unload last` for the
+  last one. You stay on the current tab.
+- Run `:tab.unload-others` to unload all eligible background tabs.
+- To keep a page running, select it and run `:tab.keep-loaded`. Run the same
+  command again to remove protection. This choice ends when you close the
+  tab or window.
+
+Unloading does not close a tab or add it to the list of closed tabs.
+
+## Tune background tabs
+
+To pause scripts after five minutes and unload pages after an hour, edit
+the `[tabs]` section of `config.toml`:
+
+```toml
+[tabs]
+freeze-after = "5m"
+unload-after = "1h"
+unload-on-memory-pressure = true
+```
+
+A frozen page keeps its memory. Its timers pause until it wakes. Freezing
+is off by default. Kvist normally unloads idle tabs after 30 minutes.
+Low-memory unloading is separate and off by default. Turn it on to let
+Kvist unload the least recently used eligible tab before the timer expires.
+
+To keep every tab running, set both timers to `"off"`, leave memory-pressure
+unloading off and set `restore = "eager"`. The restore option takes effect
+the next time you accept the prompt.
+
+## Know what stays live
+
+Kvist never freezes or unloads the active tab. It skips pages that are
+loading, playing audio or video, downloading, waiting for permission or
+holding unsent edits. It also skips pages with DevTools open, settings
+previews and pages with frames where it cannot check for edits. After
+camera or microphone access, the page stays protected until you navigate
+away. Manual unloading follows the same rules.
+
+## What comes back
+
+Kvist restores back and forward history and the scroll positions and
+form values Chromium saved. Chromium updates this information periodically.
+The most recent changes may be missing, and scripts start over. Save
+important work before quitting.
+
+If Kvist cannot save a tab’s history or it exceeds 2 MiB, the tab stays
+live. On restart, a missing, invalid or oversized history falls back to the
+page URL. The [local database](../reference/file-locations.md) can contain
+form values.
+
+See [tab settings](../reference/config-toml.md#tabs) and
+[tab commands](../reference/commands.md#tabs).

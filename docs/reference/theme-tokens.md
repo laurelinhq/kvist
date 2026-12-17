@@ -98,6 +98,9 @@ Part tokens follow the element they style. Each group is declared together in
 | New tab          | `--kv-newtab-*`                   | Both new tab styles.                                                   |
 | Icons            | `--kv-icon-<role>`                | One picture per role, as a CSS image.                                  |
 
+The tab strip marks unloaded tabs with `.kv-tab.is-dormant`. Set
+`--kv-tab-dormant-opacity` (default `0.7`) to change how dim the label looks.
+
 `--kv-omnibox-integrated-width` is the URL field's width in a tab-strip row,
 `32ch` by default. `[layout.omnibox] size` overrides it. See
 [Configure the layout](../how-to/configure-layout.md#put-the-url-field-in-the-tab-strip).

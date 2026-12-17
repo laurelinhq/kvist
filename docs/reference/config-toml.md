@@ -47,9 +47,18 @@ adblock = true
 
 ## `[tabs]`
 
-| Key          | Type    | Default | Notes                                              |
-| ------------ | ------- | ------- | -------------------------------------------------- |
-| `focus-page` | boolean | `true`  | Hands the keyboard to the page after a tab action. |
+| Key                         | Type     | Default  | Notes                                                                                                            |
+| --------------------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `focus-page`                | boolean  | `true`   | Hands the keyboard to the page after a tab action.                                                               |
+| `restore`                   | string   | `"lazy"` | Load only the selected tab on session restore. Use `"eager"` to load all tabs.                                   |
+| `unload-after`              | duration | `"30m"`  | Unload eligible background tabs after this much inactivity.                                                      |
+| `freeze-after`              | duration | `"off"`  | Pause eligible background pages without releasing memory.                                                        |
+| `unload-on-memory-pressure` | boolean  | `false`  | Check available system memory every 15 seconds. Below 5%, unload one eligible least recently used tab per check. |
+
+Use `"off"` or a positive whole number followed by `s`, `m` or `h`, such as
+`"90s"`, `"5m"` or `"2h"`. Both timers start when a tab goes into the
+background. Unloading takes priority if both are due. Memory pressure works
+even if both timers are off. See [Manage tab memory](../how-to/manage-tab-memory.md).
 
 Vim keys reach main only from a focused webContents. With `focus-page = false`,
 a tab switch leaves the keyboard on the chrome.

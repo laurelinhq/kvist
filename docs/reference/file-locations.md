@@ -44,6 +44,11 @@ a fixed, hand-edited location, like the two config files.
 | `adblocker-engine.bin` | The cached filter engine.                                                                                                                                                     |
 | Chromium profile state | Cookies, cache, local storage, and service workers.                                                                                                                           |
 
+Saved sessions in `kvist.sqlite` include tab URLs, titles, icon URLs and
+navigation history. Chromium’s page state can include scroll positions and
+form values. These records are not encrypted by Kvist. Treat the database
+and its backups as private.
+
 Kvist points Electron's `userData` and `sessionData` at this directory. On
 Linux, Electron would otherwise put the Chromium profile under
 `$XDG_CONFIG_HOME`, among your hand-edited files.
