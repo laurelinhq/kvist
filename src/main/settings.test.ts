@@ -15,6 +15,25 @@ test("an empty file is the defaults, and says nothing about them", () => {
   expect(parseSettings("   \n\n  ")).toEqual({ settings: DEFAULT_SETTINGS, problems: [] });
 });
 
+test("tab timers default to lazy restore and 30 minutes idle", () => {
+  expect(settingsOf("")).toMatchObject({
+    tabRestore: "lazy",
+    tabTimers: { freezeAfter: null, unloadAfter: 1_800_000, pressure: false },
+  });
+  expect(
+    settingsOf(
+      "[tabs]\nrestore='eager'\nfreeze-after='3s'\nunload-after='off'\nunload-on-memory-pressure=true",
+    ),
+  ).toMatchObject({
+    tabRestore: "eager",
+    tabTimers: { freezeAfter: 3000, unloadAfter: null, pressure: true },
+  });
+  expect(settingsOf("[tabs]\nunload-after='1h'").tabTimers.unloadAfter).toBe(3_600_000);
+
+  for (const time of ["0s", "3", "-1m", "1.5h", "99999999999999h"])
+    expect(problemsOf(`[tabs]\nfreeze-after='${time}'`)).toEqual(["tabs.freeze-after"]);
+});
+
 test("every field is read", () => {
   const settings = settingsOf(`
     homepage = "https://example.com"

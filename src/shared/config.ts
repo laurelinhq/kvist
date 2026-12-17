@@ -30,6 +30,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   layout: DEFAULT_LAYOUT,
   tabFocusPage: true,
+  tabRestore: "lazy",
+  tabTimers: { freezeAfter: null, unloadAfter: 30 * 60_000, pressure: false },
   inputMode: "standard",
   // Only main can read the command registry; it fills these in before anything is applied.
   keymap: { name: "standard", bindings: [] },

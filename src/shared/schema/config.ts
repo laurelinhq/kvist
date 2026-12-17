@@ -21,7 +21,16 @@ export const RecipeName = Schema.String.check(
   Schema.makeFilter((name: string) => /^[a-z0-9][a-z0-9-]*$/.test(name)),
 );
 
+export const TabTimers = Schema.Struct({
+  freezeAfter: Schema.NullOr(Schema.Int),
+  unloadAfter: Schema.NullOr(Schema.Int),
+  pressure: Schema.Boolean,
+});
+
+export type TabTimers = typeof TabTimers.Type;
+
 export const Settings = Schema.Struct({
+  tabTimers: TabTimers,
   /** The recipe in force, named by `recipe` in config.toml: the base look and defaults. */
   recipe: Schema.String,
   /** The colorscheme in force: config.toml's, else the recipe's. Undefined leaves colours to the recipe. */
@@ -43,6 +52,7 @@ export const Settings = Schema.Struct({
    * switches leave the keyboard on the chrome.
    */
   tabFocusPage: Schema.Boolean,
+  tabRestore: Schema.Literals(["lazy", "eager"]),
   /** The engine of the preset `[input] mode` names. */
   inputMode: InputMode,
   /** That preset's keys, with config.toml's `[keys]` over them. */
