@@ -13,18 +13,25 @@ import { type Msg as MessagesMsg, say } from "../messages/messages.program";
 export interface Model {
   readonly bookmarked: ReadonlySet<string>;
   readonly zoom: ReadonlyMap<string, number>;
-  /** Each open tab's current load, so its title renames that load's visit only. */
   readonly visits: ReadonlyMap<TabId, Visit>;
+  /** A replacement view starts counting loads at one again, but an earlier write may still finish. */
+  readonly nextRequest: number;
+  readonly pendingTitles: ReadonlyMap<number, string>;
 }
 
-/** A null id is a visit still being written; its title waits for the row. */
 interface Visit {
   readonly load: number;
+  readonly request: number;
   readonly id: number | null;
-  readonly title: string | null;
 }
 
-export const init: Model = { bookmarked: new Set(), zoom: new Map(), visits: new Map() };
+export const init: Model = {
+  bookmarked: new Set(),
+  zoom: new Map(),
+  visits: new Map(),
+  nextRequest: 1,
+  pendingTitles: new Map(),
+};
 
 export const Msg = Schema.TaggedUnion({
   LibraryLoaded: {
@@ -34,8 +41,8 @@ export const Msg = Schema.TaggedUnion({
   BookmarksChanged: { bookmarked: Schema.Array(Schema.String) },
   /** A committed main-frame load. The title at commit time is still the last page's. */
   VisitCommitted: { tab: TabId, load: Schema.Int, url: Schema.String, at: Schema.Finite },
-  VisitRecorded: { tab: TabId, load: Schema.Int, id: Schema.Int },
-  VisitNotRecorded: { tab: TabId, load: Schema.Int },
+  VisitRecorded: { tab: TabId, request: Schema.Int, id: Schema.Int },
+  VisitNotRecorded: { tab: TabId, request: Schema.Int },
   /** The page's own title, which lands after its visit is committed. */
   TitleChanged: { tab: TabId, load: Schema.Int, title: Schema.String },
   TabGone: { tab: TabId },
@@ -53,7 +60,7 @@ export const Msg = Schema.TaggedUnion({
 export type Msg = typeof Msg.Type;
 
 export const Cmd = Schema.TaggedUnion({
-  RecordVisit: { tab: TabId, load: Schema.Int, url: Schema.String, at: Schema.Finite },
+  RecordVisit: { tab: TabId, request: Schema.Int, url: Schema.String, at: Schema.Finite },
   RetitleVisit: { id: Schema.Int, title: Schema.String },
   AddBookmark: { url: Schema.String, title: Schema.String },
   RemoveBookmarks: { url: Schema.String },
@@ -77,44 +84,51 @@ function withoutVisit(model: Model, tab: TabId): Model {
   return { ...model, visits };
 }
 
-/** The tab's visit, if it still belongs to this load: a newer load makes older replies stale. */
-function visitOf(model: Model, tab: TabId, load: number): Visit | undefined {
-  const visit = model.visits.get(tab);
+function finishVisit(model: Model, tab: TabId, request: number, id: number | null) {
+  const current = model.visits.get(tab);
+  const title = model.pendingTitles.get(request);
 
-  return visit?.load === load ? visit : undefined;
+  if (current?.request === request && current.id === null) {
+    model = id === null ? withoutVisit(model, tab) : withVisit(model, tab, { ...current, id });
+  }
+
+  if (title === undefined) return next(model);
+  const pendingTitles = new Map(model.pendingTitles);
+  pendingTitles.delete(request);
+
+  return next(
+    { ...model, pendingTitles },
+    id === null ? [] : [Cmd.cases.RetitleVisit.make({ id, title })],
+  );
 }
-
-const retitle = (visit: Visit): Cmd[] =>
-  visit.id === null || visit.title === null
-    ? []
-    : [Cmd.cases.RetitleVisit.make({ id: visit.id, title: visit.title })];
 
 export function update(msg: Msg, model: Model): Next<Model, MessagesMsg, Cmd> {
   return Msg.match(msg, {
     LibraryLoaded: ({ bookmarked, zoom }) =>
       next({ ...model, bookmarked: new Set(bookmarked), zoom: new Map(zoom) }),
     BookmarksChanged: ({ bookmarked }) => next({ ...model, bookmarked: new Set(bookmarked) }),
-    VisitCommitted: ({ tab, load, url, at }) =>
-      next(withVisit(model, tab, { load, id: null, title: null }), [
-        Cmd.cases.RecordVisit.make({ tab, load, url, at }),
-      ]),
-    VisitRecorded: ({ tab, load, id }) => {
-      const known = visitOf(model, tab, load);
+    VisitCommitted: ({ tab, load, url, at }) => {
+      const request = model.nextRequest;
 
-      if (known === undefined) return next(model);
-      const visit = { ...known, id };
-
-      return next(withVisit(model, tab, visit), retitle(visit));
+      return next(
+        withVisit({ ...model, nextRequest: request + 1 }, tab, { load, request, id: null }),
+        [Cmd.cases.RecordVisit.make({ tab, request, url, at })],
+      );
     },
-    VisitNotRecorded: ({ tab, load }) =>
-      visitOf(model, tab, load) === undefined ? next(model) : next(withoutVisit(model, tab)),
+    VisitRecorded: ({ tab, request, id }) => finishVisit(model, tab, request, id),
+    VisitNotRecorded: ({ tab, request }) => finishVisit(model, tab, request, null),
     TitleChanged: ({ tab, load, title }) => {
-      const known = visitOf(model, tab, load);
+      const visit = model.visits.get(tab);
 
-      if (known === undefined || title.trim() === "") return next(model);
-      const visit = { ...known, title };
+      if (visit?.load !== load || title.trim() === "") return next(model);
 
-      return next(withVisit(model, tab, visit), retitle(visit));
+      if (visit.id !== null)
+        return next(model, [Cmd.cases.RetitleVisit.make({ id: visit.id, title })]);
+
+      return next({
+        ...model,
+        pendingTitles: new Map(model.pendingTitles).set(visit.request, title),
+      });
     },
     TabGone: ({ tab }) => next(withoutVisit(model, tab)),
     BookmarkToggled: ({ url, title }) =>
