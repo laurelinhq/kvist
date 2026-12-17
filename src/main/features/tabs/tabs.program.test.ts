@@ -205,6 +205,27 @@ describe("session restore", () => {
     expect(savedHistory(url, { entries: [{ url, title: "Source" }], index: 0 })).toBeNull();
   });
 
+  test("the strip waits for the page to supply a fresh icon after restore", () => {
+    const saved = { ...tabs[1]!, favicon: "https://icons.example/stale" };
+
+    const { model } = run([
+      M.SessionTabsRestored.make({ tabs: [tabs[0]!, saved], activeIndex: 0, lazy: true }),
+    ]);
+
+    expect(strip(model).tabs[1]).toMatchObject({ dormant: true, favicon: null });
+    const awake = run([M.TabActivated.make({ id: 2 })], model).model;
+    expect(strip(awake).tabs[1]?.favicon).toBeNull();
+
+    const state = {
+      ...awake.snapshots.get(2)!,
+      loading: false,
+      favicon: "https://icons.example/new",
+    };
+
+    const loaded = run([M.TabChanged.make({ id: 2, state })], awake).model;
+    expect(strip(loaded).tabs[1]?.favicon).toBe(state.favicon);
+  });
+
   test("no unsafe saved URL is opened", () => {
     const { model } = run([
       M.SessionTabsRestored.make({

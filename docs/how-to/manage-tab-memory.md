@@ -7,6 +7,8 @@ order: 12
 When you accept the restore prompt, Kvist loads only the selected tab.
 Dimmed tabs are **dormant**. They have no running page. Click one, switch to
 it with the keyboard or select it in the omnibox to load it again.
+Kvist waits for the page to provide its icon instead of fetching the
+saved icon when you restore a session.
 
 ## Free memory now
 

@@ -333,12 +333,13 @@ function restore(model: Model, msg: Extract<Msg, { _tag: "SessionTabsRestored" }
     order.push(id);
 
     if (index === msg.activeIndex) active = id;
-    const { url, title, favicon, history } = tab;
+    const { url, title, history } = tab;
     snapshots.set(id, {
       id,
       url,
       title,
-      favicon,
+      // A saved icon URL can contact its host before the page loads.
+      favicon: null,
       loading: !msg.lazy,
       canGoBack: false,
       canGoForward: false,
