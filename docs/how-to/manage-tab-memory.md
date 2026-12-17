@@ -53,7 +53,9 @@ protected until you navigate away. Manual unloading follows the same rules.
 
 Kvist also protects edits it detects. If you submit a form and stay on
 the same page, Kvist cannot tell whether the submission succeeded.
-It keeps the form protected until you reset it or leave the page.
+It keeps the form protected until the form resets or you leave the page.
+A script that only sends a reset event without resetting the form does
+not clear this protection.
 
 Some custom editors keep drafts in scripts without sending browser editing
 events. Kvist cannot detect those drafts. Use `:tab.keep-loaded` while

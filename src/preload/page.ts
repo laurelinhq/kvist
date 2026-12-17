@@ -154,9 +154,11 @@ function changed(event: Event): void {
 }
 
 function reset(event: Event): void {
+  // A dispatched reset event does not reset the form.
+  if (!event.isTrusted) return;
   const owner = event.target;
 
-  if (!owner) return;
+  if (!(owner instanceof HTMLFormElement)) return;
   const revision = dirtyOwners.get(owner);
 
   if (revision === undefined) return;
