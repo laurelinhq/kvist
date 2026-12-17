@@ -137,7 +137,8 @@ void client.then((rpc) =>
 );
 
 // Keep only the owners of edits, never field values. Blur and cancelled submits keep edits.
-const dirtyOwners = new Set<EventTarget>();
+const dirtyOwners = new Map<EventTarget, number>();
+let editRevision = 0;
 
 function reportEdits(): void {
   store.dispatch(Msg.cases.EditsChanged.make({ dirty: dirtyOwners.size > 0 }));
@@ -148,7 +149,7 @@ function changed(event: Event): void {
 
   if (!(target instanceof Element)) return;
   const owner = "form" in target && target.form instanceof HTMLFormElement ? target.form : target;
-  dirtyOwners.add(owner);
+  dirtyOwners.set(owner, ++editRevision);
   reportEdits();
 }
 
@@ -156,16 +157,49 @@ function cleared(event: Event): void {
   const owner = event.target;
 
   if (!owner) return;
+  const revision = dirtyOwners.get(owner);
+
+  if (revision === undefined) return;
   Effect.runFork(
     nextTurn.pipe(
       Effect.andThen(
         Effect.sync(() => {
-          if (!event.defaultPrevented && dirtyOwners.delete(owner)) reportEdits();
+          if (event.defaultPrevented || dirtyOwners.get(owner) !== revision) return;
+          dirtyOwners.delete(owner);
+          reportEdits();
         }),
       ),
     ),
   );
 }
+
+// A custom editor can consume keystrokes or paste without changing the DOM.
+function editorInput(event: Event): void {
+  const target = event.composedPath()[0];
+
+  if (!(target instanceof Element)) return;
+
+  if (target.closest('canvas, [role="textbox"], [contenteditable="true"]')) changed(event);
+}
+
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+    if (event.key.length === 1 || ["Backspace", "Delete", "Enter"].includes(event.key))
+      editorInput(event);
+  },
+  true,
+);
+
+document.addEventListener("paste", editorInput, true);
+
+document.addEventListener("cut", editorInput, true);
+
+document.addEventListener("drop", editorInput, true);
+
+document.addEventListener("beforeinput", changed, true);
 
 document.addEventListener("input", changed, true);
 
