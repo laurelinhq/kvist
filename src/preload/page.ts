@@ -175,10 +175,25 @@ function atDefault(field: Element, form: HTMLFormElement): boolean {
   )
     return false;
 
-  if (field.type === "checkbox" || field.type === "radio")
-    return field instanceof HTMLInputElement && field.checked === field.defaultChecked;
+  if (field instanceof HTMLTextAreaElement)
+    return field.value === field.defaultValue.replace(/\r\n?/g, "\n");
 
-  return field.value === field.defaultValue;
+  if (field.type === "checkbox" || field.type === "radio")
+    return field.checked === field.defaultChecked;
+
+  // A fresh input lets Chromium apply the same type rules as a reset.
+  const baseline = document.createElement("input");
+  baseline.type = field.type;
+
+  for (const name of ["min", "max", "step", "multiple"]) {
+    const value = field.getAttribute(name);
+
+    if (value !== null) baseline.setAttribute(name, value);
+  }
+
+  baseline.defaultValue = field.defaultValue;
+
+  return field.value === baseline.value;
 }
 
 function reset(event: Event): void {
@@ -187,9 +202,7 @@ function reset(event: Event): void {
   if (!event.isTrusted || !(form instanceof HTMLFormElement)) return;
   const revision = editRevision;
 
-  const fields = Array.from(form.elements).filter(
-    (field) => edits.has(field) && !atDefault(field, form),
-  );
+  const fields = Array.from(form.elements).filter((field) => edits.has(field));
 
   if (fields.length === 0) return;
   Effect.runFork(
