@@ -67,6 +67,19 @@ const COMMANDS = {
     description: "Go to the previous tab",
     keys: { vim: { normal: ["gT"] }, standard: ["Ctrl+Shift+Tab"] },
   },
+  "tab.unload": {
+    run: (a) => a.tabs.unload,
+    description: "Unload a background tab",
+    arg: "<n|last>",
+  },
+  "tab.unload-others": {
+    run: (a) => a.tabs.unloadOthers,
+    description: "Unload eligible background tabs",
+  },
+  "tab.keep-loaded": {
+    run: (a) => a.tabs.toggleKeep,
+    description: "Toggle keeping this tab loaded",
+  },
   "tab.select": {
     run: (a) => a.tabs.select,
     description: "Go to tab n, or the last tab",

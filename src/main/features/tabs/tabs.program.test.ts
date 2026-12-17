@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+import { readTab, savedHistory } from "../../session-state";
 import { warn } from "../messages/messages.program";
 import { Msg as VimMsg } from "../vim/vim.program";
 import {
@@ -161,8 +162,67 @@ describe("the collection", () => {
       ready,
     );
 
-    expect(sessionTabs(model)).toEqual({ urls: ["https://a/", "https://b/"], activeIndex: 0 });
-    expect(sessionTabs(init)).toBeNull();
+    expect(sessionTabs(model, () => null)).toMatchObject({
+      tabs: [{ url: "https://a/" }, { url: "https://b/" }],
+      activeIndex: 0,
+    });
+    expect(sessionTabs(init, () => null)).toBeNull();
+  });
+});
+
+describe("session restore", () => {
+  const tabs = Array.from({ length: 50 }, (_, i) => readTab("https://example.org/" + i));
+
+  const restore = (lazy: boolean) =>
+    run([M.SessionTabsRestored.make({ tabs, activeIndex: 17, lazy })]);
+
+  test("only the chosen view exists until activation", () => {
+    const { model, cmds } = restore(true);
+    expect(model.activeId).toBe(18);
+    expect(model.dormant.size).toBe(49);
+    expect(cmds.filter(Cmd.guards.CreateTabView)).toEqual([
+      C.CreateTabView.make({ id: 18, url: tabs[17]!.url }),
+    ]);
+    expect(strip(model).tabs.map((tab) => tab.url)).toEqual(tabs.map((tab) => tab.url));
+    const handoff = run([M.TabCloseRequested.make({ id: 18 })], model);
+    expect(handoff.model.activeId).toBe(19);
+    expect(handoff.cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(1);
+    expect(restore(false).cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(50);
+  });
+
+  test("no unsafe saved URL is opened", () => {
+    const { model } = run([
+      M.SessionTabsRestored.make({
+        tabs: [readTab("mailto:test"), tabs[0]!],
+        activeIndex: 0,
+        lazy: true,
+      }),
+    ]);
+
+    expect(model.order).toEqual([1]);
+    expect(model.activeId).toBe(1);
+    expect(model.snapshots.get(1)?.url).toBe(tabs[0]!.url);
+  });
+
+  test("repeated sleep and wake preserves the stack, order and closed stack", () => {
+    let model = restore(true).model;
+    const url = tabs[17]!.url;
+    const history = savedHistory(url, { entries: [{ url, title: "page" }], index: 0 });
+
+    for (let i = 0; i < 5; i++) {
+      model = run(
+        [
+          M.TabChanged.make({ id: 18, state: { ...model.snapshots.get(18)!, loading: false } }),
+          M.TabActivated.make({ id: 1 }),
+          M.TabSleepPrepared.make({ id: 18, history, manual: true }),
+        ],
+        model,
+      ).model;
+      expect(sessionTabs(model, () => null)?.tabs[17]?.history).toEqual(history);
+      model = run([M.TabActivated.make({ id: 18 })], model).model;
+      expect(model.order).toHaveLength(50);
+      expect(model.closed).toEqual([]);
+    }
   });
 });
 

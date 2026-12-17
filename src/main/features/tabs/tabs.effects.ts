@@ -1,17 +1,52 @@
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import type { Interpret } from "../../../shared/tea/store";
 import { LegacyWindow } from "../../services/legacy-window";
 import type { TabViews } from "../../tab-views";
-import { Cmd } from "./tabs.program";
+import type { TabTimers } from "../../../shared/schema/config";
+import { lowMemory } from "./lifecycle";
+import { Cmd, Msg } from "./tabs.program";
+
+export function monitor(
+  timers: TabTimers,
+  dispatch: (msg: Msg) => void,
+  pressure = () => lowMemory(process.getSystemMemoryInfo(), process.platform),
+) {
+  if (timers.freezeAfter === null && timers.unloadAfter === null && !timers.pressure)
+    return Effect.void;
+  const interval = Math.min(15_000, timers.freezeAfter ?? Infinity, timers.unloadAfter ?? Infinity);
+
+  return Effect.gen(function* () {
+    let sampleAt = (yield* Clock.currentTimeMillis) + 15_000;
+
+    while (true) {
+      const now = yield* Clock.currentTimeMillis;
+      yield* Effect.sleep(
+        timers.pressure ? Math.min(interval, Math.max(1, sampleAt - now)) : interval,
+      );
+      const at = yield* Clock.currentTimeMillis;
+      const sample = timers.pressure && at >= sampleAt;
+
+      if (sample) sampleAt = at + 15_000;
+      dispatch(Msg.cases.TabTimersChecked.make({ at, pressure: sample && pressure() }));
+    }
+  });
+}
 
 const onViews = (act: (views: TabViews) => void) =>
   Effect.map(Effect.service(LegacyWindow), (window) => {
     if (window.current !== undefined) act(window.current.tabs);
   });
 
-export const interpret: Interpret<never, Cmd, never, LegacyWindow> = (cmd) =>
+export const interpret: Interpret<Msg, Cmd, never, LegacyWindow> = (cmd, dispatch) =>
   Cmd.match(cmd, {
-    CreateTabView: ({ id, url }) => onViews((views) => views.create(id, url)),
+    CreateTabView: ({ id, url, history }) => onViews((views) => views.create(id, url, history)),
+    StampBackground: ({ id }) =>
+      Effect.map(Clock.currentTimeMillis, (at) =>
+        dispatch(Msg.cases.TabBackgrounded.make({ id, at })),
+      ),
+    SetFrozen: ({ id, frozen }) => onViews((views) => views.setFrozen(id, frozen)),
+    CaptureTab: ({ candidates, manual }) =>
+      onViews((views) => views.prepareSleep(candidates, manual)),
     DestroyTabView: ({ id }) => onViews((views) => views.destroy(id)),
     FocusTab: ({ id }) => onViews((views) => views.focus(id)),
     SyncTabZoom: ({ id }) => onViews((views) => views.syncZoom(id)),

@@ -49,6 +49,8 @@ export interface TabsAccess {
   reopen(): void;
   step(offset: number): void;
   select(position: TabPosition): void;
+  unload(position: TabPosition | null): void;
+  toggleKeep(): void;
 }
 
 import { clamp, STEP, type ZoomStoreAccess } from "./zoom";
@@ -113,6 +115,9 @@ export interface Actions {
     prev: Action;
     /** A 1-based position, or `last`. */
     select: Action;
+    unload: Action;
+    unloadOthers: Action;
+    toggleKeep: Action;
   };
   nav: {
     back: Action;
@@ -317,6 +322,15 @@ export function createActions(
   /** Level 0 is 100%, and each ±1 is a 20% step (factor = 1.2^level). */
   const zoomPercent = (level: number): string => `${Math.round(100 * 1.2 ** level)}%`;
 
+  const atPosition =
+    (act: (position: TabPosition) => void): Action =>
+    (arg) => {
+      const position = arg === "last" ? arg : Number(arg);
+
+      if (position === "last" || (Number.isSafeInteger(position) && position > 0)) act(position);
+      else messages.warn(`not a tab position: ${arg ?? ""}`);
+    };
+
   return {
     tabs: {
       create: (arg) => {
@@ -329,12 +343,10 @@ export function createActions(
       reopen: () => tabs.reopen(),
       next: () => tabs.step(1),
       prev: () => tabs.step(-1),
-      select: (arg) => {
-        const position = arg === "last" ? arg : Number(arg);
-
-        if (position === "last" || Number.isInteger(position)) tabs.select(position);
-        else messages.warn(`not a tab position: ${arg ?? ""}`);
-      },
+      select: atPosition((position) => tabs.select(position)),
+      unload: atPosition((position) => tabs.unload(position)),
+      unloadOthers: () => tabs.unload(null),
+      toggleKeep: () => tabs.toggleKeep(),
     },
     nav: {
       back: () => tabs.active?.goBack(),

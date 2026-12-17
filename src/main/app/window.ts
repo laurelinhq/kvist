@@ -14,7 +14,7 @@ import { omniboxSuggestions } from "../omnibox";
 import { bookmarkRows } from "../bookmark-rows";
 import { BookmarksRepo } from "../services/bookmarks-repo";
 import { SessionRepo, type SessionState } from "../services/session-repo";
-import type { TabId, WindowControl } from "../../shared/schema/browser";
+import type { WindowControl } from "../../shared/schema/browser";
 import { type CommandName, completeCommand, createCommands, keyMode, modeAfter } from "../commands";
 import { Msg as DownloadsMsg } from "../features/downloads/downloads.program";
 import { project, projectThrottled } from "./store";
@@ -53,7 +53,10 @@ import {
 } from "../features/vim/vim.program";
 import { UserStyles } from "../user-styles";
 import type { ZoomStoreAccess } from "../zoom";
-import { Effect, Stream } from "effect";
+import { Effect, Exit, Scope, Stream } from "effect";
+import { TabActivity } from "../services/tab-activity";
+import { monitor } from "../features/tabs/tabs.effects";
+import { eligible } from "../features/tabs/lifecycle";
 import type { Fiber } from "effect";
 import { RpcServer } from "effect/rpc";
 import { ChromeIntent, ChromeRpcs } from "../../shared/rpc/chrome";
@@ -166,6 +169,9 @@ export function createWindow(saved: SessionState | null): void {
 
   const views = new ViewStack(win.contentView);
 
+  const activity = runtime.runSync(Effect.service(TabActivity));
+  const windowScope = Scope.makeUnsafe();
+
   const connectPage = (contents: PageContents): PageSenders => {
     const page = pageLink();
 
@@ -180,6 +186,7 @@ export function createWindow(saved: SessionState | null): void {
             Dispatch: (message) =>
               Effect.sync(() =>
                 PageIntent.match(message, {
+                  EditsChanged: ({ dirty }) => activity.current(contents)?.edits(dirty),
                   EditableChanged: ({ editable }) => tabViews.setEditable(contents, editable),
                   HintClicked: ({ point }) => tabViews.tabFor(contents)?.click(point),
                   HintsEnded: () => vim.dispatch(VimMsgs.cases.HintsEnded.make({})),
@@ -195,6 +202,42 @@ export function createWindow(saved: SessionState | null): void {
   };
 
   const tabViews = new TabViews(win, views, pagePreload, zoom, {
+    watch: (id, contents, retire) => {
+      const scope = Scope.forkUnsafe(windowScope);
+      runtime.runSync(
+        Scope.provide(scope)(
+          activity.watch(contents, (busy) => {
+            if (tabViews.tab(id)?.contents === contents)
+              mainStore().dispatch(TabsMsg.cases.TabActivityChanged.make({ id, busy }));
+          }),
+        ),
+      );
+      // Chromium can destroy remaining views after the app runtime has shut down.
+      const close = () => Effect.runSync(Scope.close(scope, Exit.void));
+      Effect.runSync(
+        Scope.addFinalizer(
+          scope,
+          Effect.sync(() => {
+            contents.off("destroyed", close);
+            retire();
+          }),
+        ),
+      );
+      contents.once("destroyed", close);
+    },
+    canSleep: (id, contents) => {
+      const model = mainStore().get();
+
+      return (
+        eligible(model.tabs, id) &&
+        activity.current(contents)?.busy === false &&
+        !contents.isLoading() &&
+        !contents.isCurrentlyAudible() &&
+        !contents.isDevToolsOpened() &&
+        contents.mainFrame.frames.length === 0 &&
+        !(isSettingsUrl(contents.getURL()) && model.config.preview?.owner === "settings")
+      );
+    },
     dispatch: (msg) => mainStore().dispatch(msg),
     key: (input, source) => onKey(input, source),
     isBookmarked: (url) => mainStore().get().library.bookmarked.has(url),
@@ -251,6 +294,8 @@ export function createWindow(saved: SessionState | null): void {
     },
     reopen: () => mainStore().dispatch(TabsMsg.cases.TabReopenRequested.make({})),
     step: (offset) => mainStore().dispatch(TabsMsg.cases.TabStepped.make({ offset })),
+    unload: (position) => mainStore().dispatch(TabsMsg.cases.TabUnloadRequested.make({ position })),
+    toggleKeep: () => mainStore().dispatch(TabsMsg.cases.TabKeepToggled.make({})),
     select: (position) => mainStore().dispatch(TabsMsg.cases.TabSelected.make({ position })),
   };
 
@@ -376,12 +421,19 @@ export function createWindow(saved: SessionState | null): void {
 
   void loadDocument(win.webContents, "index");
 
+  let idleFiber: Fiber.Fiber<void, unknown> | undefined;
+
   const configureTabs = (config: UserConfig): void => {
+    idleFiber?.interruptUnsafe();
+    idleFiber = runtime.runFork(
+      monitor(config.settings.tabTimers, (msg) => mainStore().dispatch(msg)),
+    );
     tabViews.applyCss(themeCss(config));
     mainStore().dispatch(
       TabsMsg.cases.TabsConfigured.make({
         homepage: config.settings.homepage,
         focusPage: config.settings.tabFocusPage,
+        timers: config.settings.tabTimers,
       }),
     );
   };
@@ -685,7 +737,7 @@ export function createWindow(saved: SessionState | null): void {
 
     mainStore().dispatch(PromptsMsg.cases.SessionRestoreAbandoned.make({}));
 
-    const snapshot = sessionTabs(mainStore().get().tabs);
+    const snapshot = sessionTabs(mainStore().get().tabs, (id, url) => tabViews.capture(id, url));
 
     if (snapshot === null) {
       // No tabs at close time has two meanings now: the user closed
@@ -710,7 +762,7 @@ export function createWindow(saved: SessionState | null): void {
     library(
       LibraryMsg.cases.SessionClosed.make({
         state: {
-          tabs: snapshot.urls,
+          tabs: snapshot.tabs,
           activeIndex: snapshot.activeIndex,
           width: bounds.width,
           height: bounds.height,
@@ -737,10 +789,13 @@ export function createWindow(saved: SessionState | null): void {
 
   win.on("closed", () => {
     configFiber?.interruptUnsafe();
+    idleFiber?.interruptUnsafe();
+    Effect.runSync(Scope.close(windowScope, Exit.void));
     tabManagers.delete(tabViews);
     tabsFiber.interruptUnsafe();
     completionFiber.interruptUnsafe();
     paletteFiber.interruptUnsafe();
+    mainStore().dispatch(TabsMsg.cases.TabWindowClosed.make({}));
   });
 
   // The window follows the config in force: now, and after every save.
@@ -769,6 +824,8 @@ export function createWindow(saved: SessionState | null): void {
       // last session. Permission prompts go through the same queue, so the
       // chrome line is one component and y/n/Escape one keybind set.
       const restore = (allow: boolean): void => {
+        windowHooks.restoreSession = () => {};
+
         if (!allow) {
           // Same path as a fresh launch: one homepage tab.
           tabs.create();
@@ -776,34 +833,13 @@ export function createWindow(saved: SessionState | null): void {
           return;
         }
 
-        // Main owns the tab restore: the URL list and bounds never need to
-        // leave main.
-        // `background: true` keeps the chrome on whatever tab it already
-        // shows; the final `activate` is what lands on the saved one.
-        let activeId: TabId | null = null;
-        let firstCreatedId: TabId | null = null;
-
-        for (let i = 0; i < saved.tabs.length; i++) {
-          const url = saved.tabs[i]!;
-          const id = mainStore().get().tabs.nextId;
-
-          tabs.create(url, true);
-
-          if (!mainStore().get().tabs.snapshots.has(id)) continue;
-
-          if (firstCreatedId === null) firstCreatedId = id;
-
-          if (i === saved.activeIndex) activeId = id;
-        }
-
-        // An external-protocol URL at the saved active index (a
-        // hand-edited or partially corrupt row) leaves no activated tab
-        // and every view hidden — a window of chrome over nothing. Fall
-        // back to the first created tab so something is on screen.
-        if (activeId === null) activeId = firstCreatedId;
-
-        if (activeId !== null)
-          mainStore().dispatch(TabsMsg.cases.TabActivated.make({ id: activeId }));
+        mainStore().dispatch(
+          TabsMsg.cases.SessionTabsRestored.make({
+            tabs: saved.tabs,
+            activeIndex: saved.activeIndex,
+            lazy: currentConfig().settings.tabRestore === "lazy",
+          }),
+        );
       };
 
       windowHooks.restoreSession = restore;

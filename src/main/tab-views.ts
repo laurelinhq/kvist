@@ -1,6 +1,9 @@
 import { type BaseWindow, clipboard, type WebContents, WebContentsView } from "electron";
+import { savedHistory, type SavedHistory } from "./session-state";
 import type { Rect, TabId } from "../shared/schema/browser";
-import { agentPagePreferences } from "./agent/mode";
+import { count } from "./agent/perf";
+import { TabFreeze } from "./tab-freeze";
+import { agentMode, perfMode, agentPagePreferences } from "./agent/mode";
 import { composeContextMenuCss } from "./context-menu";
 import type { KeyInput, KeySource } from "./features/vim/vim.program";
 import { type Layout, Msg } from "./features/tabs/tabs.program";
@@ -14,6 +17,8 @@ import type { ZoomStoreAccess } from "./zoom";
 /** What the tab views report to, and ask of, the rest of the window. */
 export interface TabViewHooks {
   dispatch(msg: Msg): void;
+  watch(id: TabId, contents: WebContents, retire: () => void): void;
+  canSleep(id: TabId, contents: WebContents): boolean;
   key(input: KeyInput, source: KeySource): boolean;
   isBookmarked(url: string): boolean;
   connectPage(page: PageContents): PageSenders;
@@ -70,6 +75,7 @@ export class TabViews {
   readonly #preload: string;
   readonly #zoom: ZoomStoreAccess;
   readonly #hooks: TabViewHooks;
+  readonly #freezers = new Map<TabId, TabFreeze>();
   readonly #tabs = new Map<TabId, Tab>();
   /**
    * The views, kept beside the tabs. A page that dies takes its webContents
@@ -107,6 +113,10 @@ export class TabViews {
   /** The context menu is themed like the chrome, from the same `themeCss`. */
   applyCss(themeCss: string): void {
     this.#menuCss = composeContextMenuCss(themeCss);
+  }
+
+  liveIds(): TabId[] {
+    return [...this.#views.keys()];
   }
 
   tab(id: TabId | null): Tab | undefined {
@@ -151,18 +161,81 @@ export class TabViews {
     );
   }
 
-  create(id: TabId, url: string): void {
+  setFrozen(id: TabId, frozen: boolean): void {
+    const page = this.#views.get(id)?.webContents;
+
+    if (!page || page.isDestroyed()) return;
+
+    const thawed = () => {
+      if (this.#tabs.get(id)?.contents === page)
+        this.#hooks.dispatch(Msg.cases.TabThawed.make({ id }));
+    };
+
+    if (frozen && !this.#hooks.canSleep(id, page)) {
+      thawed();
+
+      return;
+    }
+
+    const freezer = this.#freezers.get(id) ?? new TabFreeze(page, agentMode && !perfMode, thawed);
+    this.#freezers.set(id, freezer);
+    void freezer.set(frozen);
+  }
+
+  prepareSleep(ids: ReadonlyArray<TabId>, manual: boolean): void {
+    for (const id of ids) {
+      const tab = this.#tabs.get(id);
+      const page = this.#views.get(id)?.webContents;
+
+      if (!tab || !page || page.isDestroyed() || !this.#hooks.canSleep(id, page)) continue;
+      const history = this.capture(id, tab.snapshot().url);
+
+      if (!history) continue;
+      this.#hooks.dispatch(Msg.cases.TabSleepPrepared.make({ id, history, manual }));
+
+      return;
+    }
+
+    if (manual && ids.length > 0)
+      this.#hooks.dispatch(Msg.cases.TabSleepPrepared.make({ id: ids[0]!, history: null, manual }));
+  }
+
+  capture(id: TabId, url: string): SavedHistory | null {
+    const page = this.#tabs.get(id)?.contents;
+
+    if (!page || page.isDestroyed()) return null;
+
+    try {
+      const history = page.navigationHistory;
+
+      return savedHistory(url, {
+        entries: history.getAllEntries(),
+        index: history.getActiveIndex(),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  create(id: TabId, url: string, history?: SavedHistory): void {
+    count("tab.created");
+
     const view = new WebContentsView({
       webPreferences: { preload: this.#preload, ...agentPagePreferences },
     });
 
-    const tab = new Tab(id, view, this.#callbacks(id), this.#zoom, url);
+    const tab = new Tab(id, view, this.#callbacks(id, view), this.#zoom, url);
 
     this.#views.set(id, view);
     this.#tabs.set(id, tab);
+    this.#hooks.watch(id, view.webContents, () => {
+      if (this.#views.get(id) === view) this.#releaseFreezer(id);
+    });
     this.#stack.addPage(view);
     this.#layout.place(id, tab);
-    tab.navigate(url);
+
+    if (history) tab.restore(history);
+    else tab.navigate(url);
   }
 
   destroy(id: TabId): void {
@@ -228,16 +301,22 @@ export class TabViews {
     this.#hooks.dispatch(Msg.cases.TabChanged.make({ id: tab.id, state: tab.snapshot() }));
   }
 
+  #releaseFreezer(id: TabId): void {
+    this.#freezers.get(id)?.dispose();
+    this.#freezers.delete(id);
+  }
+
   #forget(id: TabId): void {
+    this.#releaseFreezer(id);
     this.#tabs.get(id)?.markDead();
     this.#tabs.delete(id);
     this.#views.delete(id);
     this.#hooks.gone(id);
   }
 
-  #callbacks(id: TabId) {
+  #callbacks(id: TabId, view: WebContentsView) {
     const hooks = this.#hooks;
-    const tab = () => this.#tabs.get(id);
+    const tab = () => (this.#views.get(id) === view ? this.#tabs.get(id) : undefined);
 
     return {
       changed: () => {
@@ -246,21 +325,25 @@ export class TabViews {
         if (current !== undefined) this.#changed(current);
       },
       died: () => {
-        if (this.#window.isDestroyed()) return;
+        if (this.#window.isDestroyed() || !tab()) return;
         this.#forget(id);
         hooks.dispatch(Msg.cases.TabDied.make({ id }));
       },
       openRequest: (url: string, background: boolean, origin: string | null) =>
+        tab() &&
         hooks.dispatch(
           Msg.cases.TabOpenRequested.make({ url, after: id, background, origin, opener: id }),
         ),
       found: (result: Parameters<typeof Msg.cases.TabFindChanged.make>[0]["result"]) =>
-        hooks.dispatch(Msg.cases.TabFindChanged.make({ id, result })),
+        tab() && hooks.dispatch(Msg.cases.TabFindChanged.make({ id, result })),
       editable: (editable: boolean) =>
-        hooks.dispatch(Msg.cases.TabEditableChanged.make({ id, editable, focused: true })),
-      inPageNavigation: (page: PageContents, url: string) => hooks.inPageNavigation(page, url),
-      titled: (load: number, title: string) => hooks.titled(id, load, title),
+        tab() && hooks.dispatch(Msg.cases.TabEditableChanged.make({ id, editable, focused: true })),
+      inPageNavigation: (page: PageContents, url: string) =>
+        tab() && hooks.inPageNavigation(page, url),
+      titled: (load: number, title: string) => tab() && hooks.titled(id, load, title),
       navigated: (page: PageContents, url: string, load: number) => {
+        if (!tab()) return;
+
         const allowed =
           !isSettingsUrl(url) ||
           allowSettingsNavigation(
@@ -286,13 +369,13 @@ export class TabViews {
       isBookmarked: (url: string) => hooks.isBookmarked(url),
       connect: (page: PageContents) => hooks.connectPage(page),
       fullscreenChange: (entering: boolean) =>
-        hooks.dispatch(Msg.cases.TabFullscreenRequested.make({ id, entering })),
+        tab() && hooks.dispatch(Msg.cases.TabFullscreenRequested.make({ id, entering })),
       externalRequest: (
         url: string,
         scheme: string,
         origin: string | null,
         selfInitiated: boolean,
-      ) => hooks.external(url, scheme, origin, selfInitiated, tab()?.contents ?? null),
+      ) => tab() && hooks.external(url, scheme, origin, selfInitiated, tab()?.contents ?? null),
     };
   }
 }

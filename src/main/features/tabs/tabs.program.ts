@@ -1,10 +1,13 @@
 import { Schema } from "effect";
 import { FindResult, Rect, TabId, TabState } from "../../../shared/schema/browser";
 import type { BrowserState } from "../../../shared/schema/browser";
+import { SavedHistory, SessionTab, safeTabUrl } from "../../session-state";
 import { DEFAULT_SETTINGS } from "../../../shared/config";
 import { next, type Next } from "../../../shared/tea/program";
 import { externalProtocolTarget, looksLikeHostPort } from "../../external";
-import { type Msg as MessagesMsg, warn } from "../messages/messages.program";
+import { TabTimers } from "../../../shared/schema/config";
+import { due, eligible, membership } from "./lifecycle";
+import { type Msg as MessagesMsg, say, warn } from "../messages/messages.program";
 import { type Msg as VimMsg, Msg as VimMsgs } from "../vim/vim.program";
 
 /** A tab the user closed, kept so it can be reopened where it was. */
@@ -30,6 +33,12 @@ export interface Model {
   readonly activeId: TabId | null;
   readonly nextId: number;
   readonly snapshots: ReadonlyMap<TabId, TabState>;
+  readonly timers: TabTimers;
+  readonly background: ReadonlyMap<TabId, number>;
+  readonly frozen: ReadonlySet<TabId>;
+  readonly kept: ReadonlySet<TabId>;
+  readonly busy: ReadonlySet<TabId>;
+  readonly dormant: ReadonlyMap<TabId, SavedHistory | null>;
   readonly editable: ReadonlyMap<TabId, boolean>;
   readonly finds: ReadonlyMap<TabId, FindResult | null>;
   readonly contentRect: Rect;
@@ -52,6 +61,12 @@ export const init: Model = {
   activeId: null,
   nextId: 1,
   snapshots: new Map(),
+  timers: DEFAULT_SETTINGS.tabTimers,
+  background: new Map(),
+  frozen: new Set(),
+  kept: new Set(),
+  busy: new Set(),
+  dormant: new Map(),
   editable: new Map(),
   finds: new Map(),
   contentRect: NOWHERE,
@@ -77,6 +92,19 @@ export const Msg = Schema.TaggedUnion({
     origin: Schema.NullOr(Schema.String),
     opener: Schema.NullOr(TabId),
   },
+  SessionTabsRestored: {
+    tabs: Schema.Array(SessionTab),
+    activeIndex: Schema.Int,
+    lazy: Schema.Boolean,
+  },
+  TabWindowClosed: {},
+  TabBackgrounded: { id: TabId, at: Schema.Finite },
+  TabTimersChecked: { at: Schema.Finite, pressure: Schema.Boolean },
+  TabThawed: { id: TabId },
+  TabActivityChanged: { id: TabId, busy: Schema.Boolean },
+  TabKeepToggled: {},
+  TabUnloadRequested: { position: Schema.NullOr(TabPosition) },
+  TabSleepPrepared: { id: TabId, history: Schema.NullOr(SavedHistory), manual: Schema.Boolean },
   TabCloseRequested: { id: TabId },
   /** Closed for the user, not by them, so it is not offered for reopening. */
   TabDiscarded: { id: TabId },
@@ -96,13 +124,16 @@ export const Msg = Schema.TaggedUnion({
   ContentRectMeasured: { rect: Rect, radius: Schema.Number },
   WindowResized: { rect: Rect },
   WindowFullscreenChanged: { fullscreen: Schema.Boolean },
-  TabsConfigured: { homepage: Schema.String, focusPage: Schema.Boolean },
+  TabsConfigured: { homepage: Schema.String, focusPage: Schema.Boolean, timers: TabTimers },
 });
 
 export type Msg = typeof Msg.Type;
 
 export const Cmd = Schema.TaggedUnion({
-  CreateTabView: { id: TabId, url: Schema.String },
+  CreateTabView: { id: TabId, url: Schema.String, history: Schema.optionalKey(SavedHistory) },
+  StampBackground: { id: TabId },
+  SetFrozen: { id: TabId, frozen: Schema.Boolean },
+  CaptureTab: { candidates: Schema.Array(TabId), manual: Schema.Boolean },
   DestroyTabView: { id: TabId },
   FocusTab: { id: TabId },
   /** Re-read the zoom the session applied while the tab was hidden. */
@@ -136,18 +167,37 @@ function without<K, V>(map: ReadonlyMap<K, V>, key: K): Map<K, V> {
   return copy;
 }
 
+function createView(id: TabId, url: string, history: SavedHistory | null | undefined): Cmd {
+  return C.CreateTabView.make(history ? { id, url, history } : { id, url });
+}
+
 function activate(model: Model, id: TabId): Result {
   if (!model.snapshots.has(id)) return next(model);
   const cmds: Cmd[] = [];
 
   if (model.activeId !== null && model.activeId !== id) {
-    cmds.push(C.HideTabContextMenu.make({ id: model.activeId }));
+    cmds.push(
+      C.HideTabContextMenu.make({ id: model.activeId }),
+      C.StampBackground.make({ id: model.activeId }),
+    );
   }
 
   if (model.fullscreenId !== null && model.fullscreenId !== id) {
     cmds.push(C.SetWindowFullscreen.make({ fullscreen: false }));
   }
 
+  if (model.dormant.has(id)) {
+    const history = model.dormant.get(id);
+    const snapshot = model.snapshots.get(id)!;
+    cmds.push(createView(id, snapshot.url, history));
+    model = {
+      ...model,
+      dormant: without(model.dormant, id),
+      snapshots: new Map(model.snapshots).set(id, { ...snapshot, loading: true }),
+    };
+  }
+
+  if (model.frozen.has(id)) cmds.push(C.SetFrozen.make({ id, frozen: false }));
   cmds.push(C.SyncTabZoom.make({ id }));
   const msgs: Array<Msg | MessagesMsg | VimMsg> = [];
 
@@ -156,7 +206,16 @@ function activate(model: Model, id: TabId): Result {
     msgs.push(VimMsgs.cases.EditableChanged.make({ editable: model.editable.get(id) ?? false }));
   }
 
-  return next({ ...model, activeId: id }, cmds, msgs);
+  return next(
+    {
+      ...model,
+      activeId: id,
+      background: without(model.background, id),
+      frozen: membership(model.frozen, id, false),
+    },
+    cmds,
+    msgs,
+  );
 }
 
 /** A tab leaves the collection; the active one hands over to its neighbour. */
@@ -170,6 +229,11 @@ function forget(model: Model, id: TabId, cmds: ReadonlyArray<Cmd>): Result {
     ...model,
     order,
     snapshots: without(model.snapshots, id),
+    dormant: without(model.dormant, id),
+    busy: membership(model.busy, id, false),
+    kept: membership(model.kept, id, false),
+    frozen: membership(model.frozen, id, false),
+    background: without(model.background, id),
     editable: without(model.editable, id),
     finds: without(model.finds, id),
     activeId: model.activeId === id ? null : model.activeId,
@@ -249,10 +313,66 @@ function open(model: Model, msg: Extract<Msg, { _tag: "TabOpenRequested" }>, at?
 
   const create = C.CreateTabView.make({ id, url });
 
-  if (msg.background) return next(opened, [create]);
+  if (msg.background) return next(opened, [create, C.StampBackground.make({ id })]);
   const activated = activate(opened, id);
 
   return next(activated.model, [create, ...activated.cmds], activated.msgs);
+}
+
+function restore(model: Model, msg: Extract<Msg, { _tag: "SessionTabsRestored" }>): Result {
+  const snapshots = new Map(model.snapshots);
+  const dormant = new Map(model.dormant);
+  const order = [...model.order];
+  const cmds: Cmd[] = [];
+  let nextId = model.nextId;
+  let active: TabId | undefined;
+
+  for (const [index, tab] of msg.tabs.entries()) {
+    if (!safeTabUrl(tab.url)) continue;
+    const id = nextId++;
+    order.push(id);
+
+    if (index === msg.activeIndex) active = id;
+    const { url, title, favicon, history } = tab;
+    snapshots.set(id, {
+      id,
+      url,
+      title,
+      favicon,
+      loading: !msg.lazy,
+      canGoBack: false,
+      canGoForward: false,
+      zoomLevel: 0,
+      bookmarked: false,
+    });
+
+    if (msg.lazy) dormant.set(id, history);
+    else cmds.push(createView(id, url, history));
+  }
+
+  const selected = active ?? order[model.order.length];
+
+  if (selected === undefined)
+    return next(
+      model,
+      [],
+      [
+        Msg.cases.TabOpenRequested.make({
+          url: undefined,
+          after: undefined,
+          background: false,
+          origin: null,
+          opener: null,
+        }),
+      ],
+    );
+
+  if (!msg.lazy)
+    for (const id of order.slice(model.order.length))
+      if (id !== selected) cmds.push(C.StampBackground.make({ id }));
+  const result = activate({ ...model, order, nextId, snapshots, dormant }, selected);
+
+  return next(result.model, [...cmds, ...result.cmds], result.msgs);
 }
 
 function fullscreen(model: Model, id: TabId, entering: boolean): Result {
@@ -278,8 +398,89 @@ function fullscreen(model: Model, id: TabId, entering: boolean): Result {
   );
 }
 
+function unload(model: Model, position: TabPosition | null): Result {
+  const ids =
+    position === null
+      ? model.order
+      : [model.order[position === "last" ? model.order.length - 1 : position - 1]];
+
+  const cmds = ids.flatMap((id) =>
+    id !== undefined && eligible(model, id)
+      ? [C.CaptureTab.make({ candidates: [id], manual: true })]
+      : [],
+  );
+
+  return cmds.length > 0
+    ? next(model, cmds)
+    : next(model, [], [warn("no eligible background tab to unload")]);
+}
+
+function sleep(model: Model, id: TabId, history: SavedHistory | null, manual: boolean): Result {
+  if (!eligible(model, id) || !history)
+    return next(model, [], manual ? [warn("could not safely unload tab")] : []);
+
+  return next(
+    {
+      ...model,
+      dormant: new Map(model.dormant).set(id, history),
+      frozen: membership(model.frozen, id, false),
+      background: without(model.background, id),
+      editable: without(model.editable, id),
+      finds: without(model.finds, id),
+    },
+    [C.DestroyTabView.make({ id })],
+  );
+}
+
 export function update(msg: Msg, model: Model): Result {
   return Msg.match(msg, {
+    SessionTabsRestored: (request) => restore(model, request),
+    TabWindowClosed: () => next({ ...init, nextId: model.nextId }),
+    TabBackgrounded: ({ id, at }) =>
+      id === model.activeId || !model.snapshots.has(id) || model.dormant.has(id)
+        ? next(model)
+        : next({ ...model, background: new Map(model.background).set(id, at) }),
+    TabTimersChecked: ({ at, pressure }) => {
+      const { unload, freeze, candidates } = due(model, at, pressure);
+
+      const cmds: Cmd[] = Array.from(unload, (id) =>
+        C.CaptureTab.make({ candidates: [id], manual: false }),
+      );
+
+      if (candidates.length > 0) cmds.push(C.CaptureTab.make({ candidates, manual: false }));
+
+      if (freeze.size === 0) return next(model, cmds);
+
+      for (const id of freeze) cmds.push(C.SetFrozen.make({ id, frozen: true }));
+
+      return next({ ...model, frozen: new Set([...model.frozen, ...freeze]) }, cmds);
+    },
+    TabThawed: ({ id }) => next({ ...model, frozen: membership(model.frozen, id, false) }),
+    TabActivityChanged: ({ id, busy }) => {
+      if (!model.snapshots.has(id) || model.dormant.has(id)) return next(model);
+      const updated = membership(model.busy, id, busy);
+
+      if (busy && model.frozen.has(id))
+        return next({ ...model, busy: updated, frozen: membership(model.frozen, id, false) }, [
+          C.SetFrozen.make({ id, frozen: false }),
+        ]);
+
+      return next(updated === model.busy ? model : { ...model, busy: updated });
+    },
+    TabKeepToggled: () => {
+      const id = model.activeId;
+
+      if (id === null) return next(model);
+      const keep = !model.kept.has(id);
+
+      return next(
+        { ...model, kept: membership(model.kept, id, keep) },
+        [],
+        [say(keep ? "keeping tab loaded" : "tab can unload again")],
+      );
+    },
+    TabUnloadRequested: ({ position }) => unload(model, position),
+    TabSleepPrepared: ({ id, history, manual }) => sleep(model, id, history, manual),
     TabOpenRequested: (request) => open(model, request),
     TabCloseRequested: ({ id }) => close(model, id, true),
     TabDiscarded: ({ id }) => close(model, id, false),
@@ -299,7 +500,7 @@ export function update(msg: Msg, model: Model): Result {
 
       return open(popped, request, Math.min(last.index, popped.order.length));
     },
-    TabDied: ({ id }) => forget(model, id, []),
+    TabDied: ({ id }) => (model.dormant.has(id) ? next(model) : forget(model, id, [])),
     TabActivated: ({ id }) => activate(model, id),
     TabStepped: ({ offset }) => {
       if (model.activeId === null || model.order.length < 2) return next(model);
@@ -314,11 +515,11 @@ export function update(msg: Msg, model: Model): Result {
       return id === undefined ? next(model) : activate(model, id);
     },
     TabChanged: ({ id, state }) =>
-      model.snapshots.has(id)
+      model.snapshots.has(id) && !model.dormant.has(id)
         ? next({ ...model, snapshots: new Map(model.snapshots).set(id, state) })
         : next(model),
     TabEditableChanged: ({ id, editable, focused }) => {
-      if (!model.snapshots.has(id)) return next(model);
+      if (!model.snapshots.has(id) || model.dormant.has(id)) return next(model);
       const updated = { ...model, editable: new Map(model.editable).set(id, editable) };
 
       // A background tab losing focus to the chrome must not drag mode with it.
@@ -327,7 +528,7 @@ export function update(msg: Msg, model: Model): Result {
         : next(updated);
     },
     TabFindChanged: ({ id, result }) =>
-      model.snapshots.has(id)
+      model.snapshots.has(id) && !model.dormant.has(id)
         ? next({ ...model, finds: new Map(model.finds).set(id, result) })
         : next(model),
     TabFullscreenRequested: ({ id, entering }) => fullscreen(model, id, entering),
@@ -342,7 +543,16 @@ export function update(msg: Msg, model: Model): Result {
     // However fullscreen ended (the page, Escape, the window manager), this is where it resets.
     WindowFullscreenChanged: ({ fullscreen: on }) =>
       next({ ...model, windowFullscreen: on, fullscreenId: on ? model.fullscreenId : null }),
-    TabsConfigured: ({ homepage, focusPage }) => next({ ...model, homepage, focusPage }),
+    TabsConfigured: ({ homepage, focusPage, timers }) => {
+      const updated = { ...model, homepage, focusPage, timers };
+
+      if (timers.freezeAfter !== null) return next(updated);
+
+      return next(
+        { ...updated, frozen: new Set<TabId>() },
+        Array.from(model.frozen, (id) => C.SetFrozen.make({ id, frozen: false })),
+      );
+    },
   });
 }
 
@@ -371,7 +581,9 @@ export const strip = (model: Model): BrowserState => ({
   tabs: model.order.flatMap((id) => {
     const snapshot = model.snapshots.get(id);
 
-    return snapshot === undefined ? [] : [snapshot];
+    if (snapshot === undefined) return [];
+
+    return [model.dormant.has(id) ? { ...snapshot, dormant: true, loading: false } : snapshot];
   }),
   activeId: model.activeId,
 });
@@ -380,10 +592,20 @@ export const activeFind = (model: Model): FindResult | null =>
   model.activeId === null ? null : (model.finds.get(model.activeId) ?? null);
 
 /** What a relaunch restores, or null when there are no tabs. */
-export function sessionTabs(model: Model): { urls: string[]; activeIndex: number } | null {
+export function sessionTabs(
+  model: Model,
+  capture: (id: TabId, url: string) => SavedHistory | null,
+) {
   if (model.order.length === 0) return null;
-  const urls = model.order.map((id) => model.snapshots.get(id)?.url ?? "");
+
+  const tabs = model.order.map((id): SessionTab => {
+    const { url, title, favicon } = model.snapshots.get(id)!;
+    const history = model.dormant.has(id) ? model.dormant.get(id)! : capture(id, url);
+
+    return { url, title, favicon, history };
+  });
+
   const activeIndex = model.activeId === null ? 0 : model.order.indexOf(model.activeId);
 
-  return { urls, activeIndex };
+  return { tabs, activeIndex };
 }

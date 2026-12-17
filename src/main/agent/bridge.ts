@@ -179,7 +179,11 @@ function callLoop(
 function loopNames(surfaces: Surfaces): ReadonlyArray<string> {
   const documents = DOCUMENT_NAMES.filter((name) => documentContents(surfaces, name) !== undefined);
 
-  return ["main", ...documents, ...surfaces.tabIds().map((id) => `page:${id}`)];
+  return [
+    "main",
+    ...documents,
+    ...surfaces.tabIds().flatMap((id) => (surfaces.frozen(id) ? [] : [`page:${id}`])),
+  ];
 }
 
 interface Activity {

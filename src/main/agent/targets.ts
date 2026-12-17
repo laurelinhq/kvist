@@ -7,6 +7,7 @@ export interface Surfaces {
   /** A tab's webContents: the active tab's when `id` is undefined. */
   readonly tab: (id?: number) => WebContents | undefined;
   readonly tabIds: () => ReadonlyArray<number>;
+  readonly frozen: (id: number) => boolean;
 }
 
 export type DocumentName = "chrome" | "overlay" | "palette" | "setup";

@@ -4,6 +4,7 @@ import type { FindResult } from "../shared/schema/browser";
 import type { PageSenders } from "./links";
 import { errorPageTarget, formatErrorPageUrl } from "./error-page";
 import type { PageHost } from "./page-host";
+import { savedHistory } from "./session-state";
 import { Tab, type TabCallbacks } from "./tab";
 import { clamp, type ZoomStoreAccess } from "./zoom";
 
@@ -56,6 +57,7 @@ function createHost() {
     getURL: () => state.url,
     reload: () => {},
     navigationHistory: {
+      restore: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       canGoBack: () => state.canGoBack,
       canGoForward: () => state.canGoForward,
       goBack: () => {},
@@ -205,6 +207,38 @@ const menuParams = (overrides: Record<string, unknown> = {}): Record<string, unk
 });
 
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+test("restoring uses the exact history and does not also navigate", async () => {
+  const { tab, host } = createTab();
+  const url = "https://a.example/";
+
+  const raw = {
+    entries: [
+      { url, title: "A" },
+      { url: "https://b.example/", title: "B" },
+    ],
+    index: 0,
+  };
+
+  tab.restore(savedHistory(url, raw)!);
+  await flush();
+  expect(host.webContents.navigationHistory.restore).toHaveBeenCalledWith(raw);
+  expect(host.loaded).toEqual([]);
+});
+
+test("a rejected restore cannot overwrite a newer navigation", async () => {
+  for (const newer of [false, true]) {
+    const { tab, host } = createTab();
+    const url = "https://a.example";
+
+    host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+    tab.restore(savedHistory(url, { entries: [{ url, title: "A" }], index: 0 })!);
+
+    if (newer) tab.navigate("https://new.example/");
+    await flush();
+    expect(host.loaded).toEqual([newer ? "https://new.example/" : url]);
+  }
+});
 
 test("the snapshot follows the page", () => {
   const { tab, host } = createTab();

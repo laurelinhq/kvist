@@ -1,3 +1,5 @@
+import { Redacted } from "effect";
+import type { SavedHistory } from "./session-state";
 import type { ContextMenuParams } from "electron";
 import type {
   FindResult,
@@ -301,8 +303,33 @@ export class Tab {
     this.#page.sendInputEvent({ ...event, type: "mouseUp" });
   }
 
+  #navigation = 0;
+
+  restore(history: SavedHistory): void {
+    const { entries, index } = Redacted.value(history);
+    const url = this.#url;
+    const navigation = this.#navigation;
+
+    const fallback = () => {
+      if (
+        !this.#closed &&
+        this.#load === 0 &&
+        this.#navigation === navigation &&
+        this.#failedUrl === null
+      )
+        this.navigate(url);
+    };
+
+    try {
+      void this.#page.navigationHistory.restore({ entries: [...entries], index }).catch(fallback);
+    } catch {
+      fallback();
+    }
+  }
+
   navigate(url: string): void {
     if (this.#closed) return;
+    this.#navigation++;
     // will-navigate does not fire for loadURL, so a scheme the desktop owns
     // has to be intercepted here — an omnibox-typed mailto: would otherwise
     // fail as a navigation. Typed directly by the user, not a page, so no
