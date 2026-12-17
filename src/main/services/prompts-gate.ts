@@ -4,7 +4,8 @@ import { httpOrigin } from "../../shared/url";
 import { MainStore } from "../app/store";
 import { checkPermission, Msg, rulePermission } from "../features/prompts/prompts.program";
 import { TabActivity } from "./tab-activity";
-import { Requesters, type Watchable } from "./requesters";
+import { Requesters } from "./requesters";
+import type { PageContents } from "../page-host";
 
 /**
  * Where questions enter the loop: Chromium's permission handlers, and a tab
@@ -21,7 +22,7 @@ export class PromptsGate extends Context.Service<
       scheme: string,
       origin: string | null,
       selfInitiated: boolean,
-      contents: Watchable | null,
+      contents: PageContents | null,
     ) => void;
   }
 >()("kvist/PromptsGate") {
@@ -75,7 +76,10 @@ export class PromptsGate extends Context.Service<
           );
         },
         requestExternal: (url, scheme, origin, selfInitiated, contents) => {
-          const requester = requesters.register(contents);
+          const requester =
+            contents === null
+              ? 0
+              : requesters.register(contents, activity.current(contents)?.permission(false));
 
           store.dispatch(
             Msg.cases.ExternalProtocolRequested.make({

@@ -88,6 +88,19 @@ test("activity blocks manual unload, pressure, idle unloading and freezing", () 
   protectedNow();
 });
 
+test("a late grant releases the prompt without marking the next document as capturing", () => {
+  const activity = new Activity(() => {});
+  const answer = activity.permission(true);
+
+  activity.documentChanged();
+  activity.edits(false);
+  expect(activity.busy).toBe(true);
+  answer(true);
+  expect(activity.busy).toBe(false);
+  activity.permission(true)(true);
+  expect(activity.busy).toBe(true);
+});
+
 test("active, loading and stale targets are never destroyed", () => {
   const model = ready();
   const history = savedHistory(tabs[0]!.url, { entries: [tabs[0]], index: 0 });

@@ -148,6 +148,7 @@ describe("external protocols", () => {
       C.OpenExternal.make({ url: "bankid:///?r=2" }),
     ]);
     expect(run([external(3)], model).cmds).toEqual([
+      C.SettleRequesters.make({ requesters: [3], allow: true }),
       C.OpenExternal.make({ url: "bankid:///?r=3" }),
     ]);
   });
@@ -156,7 +157,7 @@ describe("external protocols", () => {
     const { model } = run([external(1), M.PromptAnswered.make({ id: 1, allow: false })]);
     const again = run([external(2)], model);
 
-    expect(again.cmds).toEqual([]);
+    expect(again.cmds).toEqual([C.SettleRequesters.make({ requesters: [2], allow: false })]);
     expect(again.follow).toHaveLength(1);
   });
 

@@ -169,12 +169,16 @@ function requestExternal(
   const { requester, url, scheme, origin, selfInitiated, watched } = msg;
   const known = model.externals.get(externalKey(origin, scheme, selfInitiated));
 
-  if (known === true) return next(model, [Cmd.cases.OpenExternal.make({ url })]);
+  if (known !== undefined) {
+    const cmds: Cmd[] = watched
+      ? [Cmd.cases.SettleRequesters.make({ requesters: [requester], allow: known })]
+      : [];
 
-  if (known === false) {
+    if (known) return next(model, [...cmds, Cmd.cases.OpenExternal.make({ url })]);
+
     const site = origin === null ? "" : ` for ${new URL(origin).host}`;
 
-    return next(model, [], [warn(`${scheme}: is blocked${site} — restart kvist to ask again`)]);
+    return next(model, cmds, [warn(`${scheme}: is blocked${site} — restart kvist to ask again`)]);
   }
 
   const waiting = model.queue.find(

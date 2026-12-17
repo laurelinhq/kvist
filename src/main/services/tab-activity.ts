@@ -5,6 +5,7 @@ import type { PageContents } from "../page-host";
 export class Activity {
   #downloads = 0;
   #permissions = 0;
+  #document = 0;
   #media = 0;
   #capture = false;
   #dirty = false;
@@ -29,6 +30,7 @@ export class Activity {
   }
 
   documentChanged(): void {
+    this.#document++;
     this.#capture = false;
     this.#dirty = false;
     this.#ready = false;
@@ -63,6 +65,8 @@ export class Activity {
   }
 
   permission(media: boolean): (allow: boolean) => void {
+    const document = this.#document;
+
     this.#permissions++;
     this.#changed(true);
 
@@ -70,7 +74,7 @@ export class Activity {
       this.#permissions--;
 
       // Electron reports grants, not when the last microphone or camera track stops.
-      if (media && allow) this.#capture = true;
+      if (media && allow && document === this.#document) this.#capture = true;
       this.#changed(this.busy);
     };
   }
