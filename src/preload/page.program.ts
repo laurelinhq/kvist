@@ -16,6 +16,7 @@ export interface Model {
   readonly hints: { readonly labels: ReadonlyArray<string>; readonly typed: string } | null;
   /** Whether the focused element takes typing, as last reported to main. */
   readonly editable: boolean | null;
+  readonly dirty: boolean | null;
 }
 
 export const Msg = Schema.TaggedUnion({
@@ -30,6 +31,7 @@ export const Msg = Schema.TaggedUnion({
   /** Anything that moves the page leaves the markers pointing at the wrong things. */
   PageScrolled: {},
   FocusChanged: { editable: Schema.Boolean },
+  EditsChanged: { dirty: Schema.Boolean },
   /**
    * focusout fires before the next element takes focus, so focus is read a
    * turn later, or every tab between two fields would look like a blur.
@@ -103,6 +105,10 @@ function update(msg: Msg, model: Model): Result {
         : next({ ...model, hints: null }, [C.HideHints.make({}), ended]),
     ContextMenuChanged: ({ menu }) =>
       next(model, [menu === null ? C.HideMenu.make({}) : C.ShowMenu.make({ menu })]),
+    EditsChanged: ({ dirty }) =>
+      dirty === model.dirty
+        ? next(model)
+        : next({ ...model, dirty }, [send(PageIntent.cases.EditsChanged.make({ dirty }))]),
     FocusChanged: ({ editable }) =>
       editable === model.editable
         ? next(model)
@@ -113,7 +119,7 @@ function update(msg: Msg, model: Model): Result {
 }
 
 export const program: Program<Model, Msg, Cmd> = {
-  init: next({ hints: null, editable: null }),
+  init: next({ hints: null, editable: null, dirty: null }),
   update,
   keyOf: (cmd) => (Cmd.guards.ReadFocusSoon(cmd) ? "focus" : undefined),
 };

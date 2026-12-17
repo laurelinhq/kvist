@@ -8,6 +8,7 @@ import { MainStore } from "../app/store";
 import { warn } from "../features/messages/messages.program";
 import { Msg } from "../features/downloads/downloads.program";
 import { LegacyWindow } from "./legacy-window";
+import { TabActivity } from "./tab-activity";
 import { LiveDownloads } from "./live-downloads";
 import { resolveDownloadDir, uniqueSavePath } from "./downloads-path";
 
@@ -29,6 +30,7 @@ export class DownloadsGate extends Context.Service<
     DownloadsGate,
     Effect.gen(function* () {
       const store = yield* MainStore;
+      const activity = yield* TabActivity;
       const legacy = yield* LegacyWindow;
       const live = (yield* LiveDownloads).items;
       const reserved = new Set<string>();
@@ -63,7 +65,7 @@ export class DownloadsGate extends Context.Service<
        * Both exits release the reservation and the listeners: `done`, and a
        * setup that throws before the transfer could be tracked.
        */
-      const adopt = (item: DownloadItem): void => {
+      const adopt = (item: DownloadItem, contents: Electron.WebContents | null): void => {
         const savePath = uniqueSavePath(
           directory(),
           item.getFilename(),
@@ -73,6 +75,7 @@ export class DownloadsGate extends Context.Service<
         const id = nextId++;
 
         reserved.add(savePath);
+        const finish = contents === null ? undefined : activity.current(contents)?.download();
 
         const onUpdated = (_event: Electron.Event, state: "progressing" | "interrupted"): void => {
           const status: DownloadStatus =
@@ -85,6 +88,7 @@ export class DownloadsGate extends Context.Service<
           _event: Electron.Event,
           status: Exclude<DownloadStatus, "paused">,
         ): void => {
+          finish?.();
           item.removeListener("updated", onUpdated);
           reserved.delete(savePath);
           live.delete(id);
@@ -115,6 +119,7 @@ export class DownloadsGate extends Context.Service<
           item.removeListener("done", onDone);
           live.delete(id);
           reserved.delete(savePath);
+          finish?.();
           item.cancel();
           store.dispatch(Msg.cases.DownloadAbandoned.make({ id }));
           throw error;
@@ -124,7 +129,7 @@ export class DownloadsGate extends Context.Service<
       return {
         attach: (session) => {
           session.on("will-download", (_event, item, contents) => {
-            adopt(item);
+            adopt(item, contents);
 
             // A download that opened a fresh tab leaves that tab empty.
             if (contents !== null && !contents.isDestroyed())

@@ -18,6 +18,16 @@ function run(msgs: ReadonlyArray<Msg>, model: Model = program.init.model) {
   return { model, cmds };
 }
 
+test("edits survive blur and only a flag reaches main", () => {
+  const edited = Msg.cases.EditsChanged.make({ dirty: true });
+  const result = run([edited, Msg.cases.FocusChanged.make({ editable: false })]);
+  expect(result.model.dirty).toBe(true);
+  expect(result.cmds[0]).toEqual(
+    C.SendToMain.make({ intent: PageIntent.cases.EditsChanged.make({ dirty: true }) }),
+  );
+  expect(run([edited], result.model).cmds).toEqual([]);
+});
+
 const up = run([Msg.cases.HintsRendered.make({ labels: ["aa", "as", "ad"] })]).model;
 
 test("showing hints renders markers; nothing to hint ends hint mode at once", () => {

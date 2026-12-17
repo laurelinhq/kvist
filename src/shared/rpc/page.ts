@@ -20,6 +20,7 @@ export type PageEvent = typeof PageEvent.Type;
 export const PageIntent = Schema.TaggedUnion({
   /** Whether the focused element accepts typing. */
   EditableChanged: { editable: Schema.Boolean },
+  EditsChanged: { dirty: Schema.Boolean },
   /**
    * Where the page wants a real click. A scripted `.click()` has no user
    * activation, so Chromium would mark the history entry skippable.

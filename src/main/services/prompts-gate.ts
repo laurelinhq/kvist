@@ -3,6 +3,7 @@ import { Context, Effect, Layer, Stream } from "effect";
 import { httpOrigin } from "../../shared/url";
 import { MainStore } from "../app/store";
 import { checkPermission, Msg, rulePermission } from "../features/prompts/prompts.program";
+import { TabActivity } from "./tab-activity";
 import { Requesters, type Watchable } from "./requesters";
 
 /**
@@ -28,6 +29,7 @@ export class PromptsGate extends Context.Service<
     PromptsGate,
     Effect.gen(function* () {
       const store = yield* MainStore;
+      const activity = yield* TabActivity;
       const requesters = yield* Requesters;
 
       yield* requesters.gone.pipe(
@@ -44,8 +46,15 @@ export class PromptsGate extends Context.Service<
             const mediaTypes = "mediaTypes" in details ? details.mediaTypes : undefined;
             const ruling = rulePermission(store.get().prompts, permission, origin, mediaTypes);
 
-            if (ruling.kind !== "ask" || origin === null) return callback(ruling.kind === "grant");
-            const requester = requesters.register(contents, callback);
+            const settled = activity.current(contents)?.permission(permission === "media");
+
+            const answer = (allow: boolean) => {
+              settled?.(allow);
+              callback(allow);
+            };
+
+            if (ruling.kind !== "ask" || origin === null) return answer(ruling.kind === "grant");
+            const requester = requesters.register(contents, answer);
 
             store.dispatch(
               Msg.cases.PermissionRequested.make({

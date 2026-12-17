@@ -136,6 +136,47 @@ void client.then((rpc) =>
   ),
 );
 
+// Keep only the owners of edits, never field values. Blur and cancelled submits keep edits.
+const dirtyOwners = new Set<EventTarget>();
+
+function reportEdits(): void {
+  store.dispatch(Msg.cases.EditsChanged.make({ dirty: dirtyOwners.size > 0 }));
+}
+
+function changed(event: Event): void {
+  const target = event.composedPath()[0];
+
+  if (!(target instanceof Element)) return;
+  const owner = "form" in target && target.form instanceof HTMLFormElement ? target.form : target;
+  dirtyOwners.add(owner);
+  reportEdits();
+}
+
+function cleared(event: Event): void {
+  const owner = event.target;
+
+  if (!owner) return;
+  Effect.runFork(
+    nextTurn.pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          if (!event.defaultPrevented && dirtyOwners.delete(owner)) reportEdits();
+        }),
+      ),
+    ),
+  );
+}
+
+document.addEventListener("input", changed, true);
+
+document.addEventListener("change", changed, true);
+
+document.addEventListener("submit", cleared, true);
+
+document.addEventListener("reset", cleared, true);
+
+window.addEventListener("pageshow", reportEdits);
+
 menu.onClose((id) => store.dispatch(Msg.cases.MenuClosed.make({ id })));
 
 function reportFocus(): void {
