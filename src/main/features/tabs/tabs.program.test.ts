@@ -190,10 +190,30 @@ describe("session restore", () => {
     expect(restore(false).cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(50);
   });
 
+  test.each([true, false])("preserves browser URLs and selection with lazy=%s", (lazy) => {
+    const url = "view-source:https://example.org/";
+    const urls = ["https://a/", url, "blob:https://example.org/id", "chrome://settings/"];
+
+    const { model, cmds } = run([
+      M.SessionTabsRestored.make({ tabs: urls.map(readTab), activeIndex: 1, lazy }),
+    ]);
+
+    expect(strip(model).tabs.map((tab) => tab.url)).toEqual(urls);
+    expect(model.activeId).toBe(2);
+    expect(cmds).toContainEqual(C.CreateTabView.make({ id: 2, url }));
+    expect(cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(lazy ? 1 : urls.length);
+    expect(savedHistory(url, { entries: [{ url, title: "Source" }], index: 0 })).toBeNull();
+  });
+
   test("no unsafe saved URL is opened", () => {
     const { model } = run([
       M.SessionTabsRestored.make({
-        tabs: [readTab("mailto:test"), tabs[0]!],
+        tabs: [
+          readTab("mailto:test"),
+          readTab("JaVaScRiPt:void(0)"),
+          readTab("not a URL"),
+          tabs[0]!,
+        ],
         activeIndex: 0,
         lazy: true,
       }),

@@ -1,10 +1,10 @@
 import { Schema } from "effect";
 import { FindResult, Rect, TabId, TabState } from "../../../shared/schema/browser";
 import type { BrowserState } from "../../../shared/schema/browser";
-import { SavedHistory, SessionTab, safeTabUrl } from "../../session-state";
+import { SavedHistory, SessionTab } from "../../session-state";
 import { DEFAULT_SETTINGS } from "../../../shared/config";
 import { next, type Next } from "../../../shared/tea/program";
-import { externalProtocolTarget, looksLikeHostPort } from "../../external";
+import { canRestoreTab, externalProtocolTarget, looksLikeHostPort } from "../../external";
 import { TabTimers } from "../../../shared/schema/config";
 import { due, eligible, membership } from "./lifecycle";
 import { type Msg as MessagesMsg, say, warn } from "../messages/messages.program";
@@ -328,7 +328,7 @@ function restore(model: Model, msg: Extract<Msg, { _tag: "SessionTabsRestored" }
   let active: TabId | undefined;
 
   for (const [index, tab] of msg.tabs.entries()) {
-    if (!safeTabUrl(tab.url)) continue;
+    if (!canRestoreTab(tab.url)) continue;
     const id = nextId++;
     order.push(id);
 

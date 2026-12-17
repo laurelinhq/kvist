@@ -20,6 +20,15 @@ const NATIVE_SCHEMES = new Set([
   "view-source",
 ]);
 
+/** Restore a browser navigation, never a script or a request to open a desktop app. */
+export function canRestoreTab(raw: string): boolean {
+  const url = URL.parse(raw);
+
+  return (
+    url !== null && url.protocol !== "javascript:" && NATIVE_SCHEMES.has(url.protocol.slice(0, -1))
+  );
+}
+
 /**
  * The scheme a URL hands to the desktop instead of the tab, or null for a
  * scheme the browser loads itself. Every other scheme is a candidate,

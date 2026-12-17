@@ -1,15 +1,15 @@
 import { Option, Redacted, Schema } from "effect";
 
-const restorable = new Set(["http:", "https:", "kvist:", "file:", "about:", "data:"]);
+const historySchemes = new Set(["http:", "https:", "kvist:", "file:", "about:", "data:"]);
 
-export function safeTabUrl(url: string): boolean {
+function safeHistoryUrl(url: string): boolean {
   const parsed = URL.parse(url);
 
-  return parsed !== null && restorable.has(parsed.protocol);
+  return parsed !== null && historySchemes.has(parsed.protocol);
 }
 
 const Entry = Schema.Struct({
-  url: Schema.String.check(Schema.makeFilter(safeTabUrl)),
+  url: Schema.String.check(Schema.makeFilter(safeHistoryUrl)),
   title: Schema.String,
   pageState: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/))),
 });

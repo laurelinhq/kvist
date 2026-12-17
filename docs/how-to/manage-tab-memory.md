@@ -63,8 +63,9 @@ important work before quitting.
 
 If Kvist cannot save a tab’s history or it exceeds 2 MiB, the tab stays
 live. On restart, a missing, invalid or oversized history falls back to the
-page URL. The [local database](../reference/file-locations.md) can contain
-form values.
+page URL. Kvist also reopens browser pages such as `view-source:` by URL.
+It skips invalid URLs, `javascript:` URLs and links that open external apps.
+The [local database](../reference/file-locations.md) can contain form values.
 
 See [tab settings](../reference/config-toml.md#tabs) and
 [tab commands](../reference/commands.md#tabs).
