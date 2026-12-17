@@ -33,8 +33,9 @@ unload-after = "1h"
 unload-on-memory-pressure = true
 ```
 
-A frozen page keeps its memory. Its timers pause until it wakes. Freezing
-is off by default. Kvist normally unloads idle tabs after 30 minutes.
+A frozen page keeps its memory. Its timers pause until it wakes. If Kvist
+cannot resume a tab, select it again to retry. Freezing is off by default.
+Kvist normally unloads idle tabs after 30 minutes.
 Low-memory unloading is separate and off by default. Turn it on to let
 Kvist unload the least recently used eligible tab before the timer expires.
 

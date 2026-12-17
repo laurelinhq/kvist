@@ -101,6 +101,7 @@ export const Msg = Schema.TaggedUnion({
   TabBackgrounded: { id: TabId, at: Schema.Finite },
   TabTimersChecked: { at: Schema.Finite, pressure: Schema.Boolean },
   TabThawed: { id: TabId },
+  TabThawFailed: { id: TabId },
   TabActivityChanged: { id: TabId, busy: Schema.Boolean },
   TabKeepToggled: {},
   TabUnloadRequested: { position: Schema.NullOr(TabPosition) },
@@ -211,7 +212,6 @@ function activate(model: Model, id: TabId): Result {
       ...model,
       activeId: id,
       background: without(model.background, id),
-      frozen: membership(model.frozen, id, false),
     },
     cmds,
     msgs,
@@ -465,14 +465,20 @@ export function update(msg: Msg, model: Model): Result {
       return next({ ...model, frozen: new Set([...model.frozen, ...freeze]) }, cmds);
     },
     TabThawed: ({ id }) => next({ ...model, frozen: membership(model.frozen, id, false) }),
+    TabThawFailed: ({ id }) =>
+      next(
+        model,
+        [],
+        id === model.activeId && model.frozen.has(id)
+          ? [warn("could not resume tab; select it again to retry")]
+          : [],
+      ),
     TabActivityChanged: ({ id, busy }) => {
       if (!model.snapshots.has(id) || model.dormant.has(id)) return next(model);
       const updated = membership(model.busy, id, busy);
 
       if (busy && model.frozen.has(id))
-        return next({ ...model, busy: updated, frozen: membership(model.frozen, id, false) }, [
-          C.SetFrozen.make({ id, frozen: false }),
-        ]);
+        return next({ ...model, busy: updated }, [C.SetFrozen.make({ id, frozen: false })]);
 
       return next(updated === model.busy ? model : { ...model, busy: updated });
     },
@@ -558,7 +564,7 @@ export function update(msg: Msg, model: Model): Result {
       if (timers.freezeAfter !== null) return next(updated);
 
       return next(
-        { ...updated, frozen: new Set<TabId>() },
+        updated,
         Array.from(model.frozen, (id) => C.SetFrozen.make({ id, frozen: false })),
       );
     },

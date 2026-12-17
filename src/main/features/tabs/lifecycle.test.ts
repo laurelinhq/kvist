@@ -135,7 +135,25 @@ test("reactivation, protection and disabling freeze thaw a frozen view", () => {
     M.TabsConfigured.make({ homepage: "https://a/", focusPage: true, timers: init.timers }),
   ]) {
     const result = update(msg, model);
-    expect(result.model.frozen.has(2)).toBe(false);
+    expect(result.model.frozen.has(2)).toBe(true);
     expect(result.cmds).toContainEqual(Cmd.cases.SetFrozen.make({ id: 2, frozen: false }));
+    const thawed = update(M.TabThawed.make({ id: 2 }), result.model);
+    expect(thawed.model.frozen.has(2)).toBe(false);
   }
+});
+
+test("a failed resume leaves the active tab marked so selecting it retries", () => {
+  const { model } = update(M.TabTimersChecked.make({ at: 2050, pressure: false }), ready());
+  const select = M.TabActivated.make({ id: 2 });
+  const activated = update(select, model);
+  const failed = update(M.TabThawFailed.make({ id: 2 }), activated.model);
+  const retried = update(select, failed.model);
+
+  expect(failed.model.frozen.has(2)).toBe(true);
+  expect(failed.msgs).toHaveLength(1);
+  expect(retried.cmds).toContainEqual(Cmd.cases.SetFrozen.make({ id: 2, frozen: false }));
+  const thawed = update(M.TabThawed.make({ id: 2 }), retried.model);
+  expect(update(select, thawed.model).cmds).not.toContainEqual(
+    Cmd.cases.SetFrozen.make({ id: 2, frozen: false }),
+  );
 });

@@ -158,14 +158,7 @@ export class TabViews {
     if (!page || page.isDestroyed()) return;
 
     const freezer = this.#freezers.get(id);
-
-    if (frozen && !this.#canSleep(id, page)) {
-      this.#hooks.dispatch(Msg.cases.TabThawed.make({ id }));
-
-      return;
-    }
-
-    void freezer?.set(frozen);
+    void freezer?.set(frozen && this.#canSleep(id, page));
   }
 
   prepareSleep(ids: ReadonlyArray<TabId>, manual: boolean): void {
@@ -216,8 +209,11 @@ export class TabViews {
     this.#tabs.set(id, tab);
     const scope = this.#hooks.watch(id, view.webContents);
 
-    const thawed = () => {
-      if (this.#views.get(id) === view) this.#hooks.dispatch(Msg.cases.TabThawed.make({ id }));
+    const thawed = (resumed: boolean) => {
+      if (this.#views.get(id) !== view) return;
+      this.#hooks.dispatch(
+        resumed ? Msg.cases.TabThawed.make({ id }) : Msg.cases.TabThawFailed.make({ id }),
+      );
     };
 
     this.#freezers.set(id, new TabFreeze(view.webContents, agentMode && !perfMode, thawed, scope));

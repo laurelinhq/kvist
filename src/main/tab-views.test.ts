@@ -72,9 +72,49 @@ test("a debugger attached after an unexpected detach remains untouched", async (
   client.attach();
   await freezer.set(false);
   retire();
-  expect(thawed).toHaveBeenCalled();
+  expect(thawed).toHaveBeenLastCalledWith(false);
   expect(client.sendCommand).toHaveBeenCalledTimes(1);
   expect(client.isAttached()).toBe(true);
+});
+
+test.each([false, true])(
+  "a rejected resume can be retried with shared debugger=%s",
+  async (shared) => {
+    const { client, freezer, page, thawed, retire } = fixture(shared);
+
+    if (shared) client.attach();
+    await freezer.set(true);
+    client.sendCommand
+      .mockRejectedValueOnce(new Error("first"))
+      .mockRejectedValueOnce(new Error("second"));
+    await freezer.set(false);
+
+    expect(thawed.mock.calls).toEqual([[false]]);
+    expect(client.sendCommand).toHaveBeenCalledTimes(3);
+    expect(client.isAttached()).toBe(true);
+    expect(client.listenerCount("detach")).toBe(1);
+
+    await freezer.set(false);
+    expect(thawed.mock.calls).toEqual([[false], [true]]);
+    expect(client.sendCommand).toHaveBeenLastCalledWith("Page.setWebLifecycleState", {
+      state: "active",
+    });
+    expect(client.isAttached()).toBe(shared);
+    expect(client.listenerCount("detach")).toBe(0);
+
+    if (shared) expect(page.setBackgroundThrottling).toHaveBeenLastCalledWith(false);
+    retire();
+  },
+);
+
+test("canceling a queued freeze acknowledges thaw without touching Chromium", async () => {
+  const { client, freezer, thawed, retire } = fixture();
+  const queued = freezer.set(true);
+  await freezer.set(false);
+  await queued;
+  expect(thawed.mock.calls).toEqual([[true]]);
+  expect(client.sendCommand).not.toHaveBeenCalled();
+  retire();
 });
 
 test("a view retired before a queued freeze never attaches", async () => {
