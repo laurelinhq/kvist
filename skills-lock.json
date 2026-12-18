@@ -1,5 +1,33 @@
 {
   "skills": {
+    "coderabbit-autofix": {
+      "commit": "049134b886992864a8e398221b3d6a43df093698",
+      "computedHash": "4be998d0259611a5a9b3d9943477f4c858b38384dd8a01245b995e0f22f2d6e9",
+      "skillPath": "skills/coderabbit-autofix/SKILL.md",
+      "source": "coderabbitai/skills",
+      "sourceType": "github"
+    },
+    "coderabbit-config": {
+      "commit": "049134b886992864a8e398221b3d6a43df093698",
+      "computedHash": "a488386a65b1d8d4d94c1fb41011bf6c6e6196a1dac281e37e621c206f0531a5",
+      "skillPath": "skills/coderabbit-config/SKILL.md",
+      "source": "coderabbitai/skills",
+      "sourceType": "github"
+    },
+    "coderabbit-review": {
+      "commit": "049134b886992864a8e398221b3d6a43df093698",
+      "computedHash": "0794bddb923392f39eacbbb442502523e39339ca0d2517fad5b74cf54b2efb73",
+      "skillPath": "skills/coderabbit-review/SKILL.md",
+      "source": "coderabbitai/skills",
+      "sourceType": "github"
+    },
+    "coderabbit-secure": {
+      "commit": "049134b886992864a8e398221b3d6a43df093698",
+      "computedHash": "0cf743b84a2373e7909b7d783ebbe604c8d7193a3b6853ac2bec1958ba650bbd",
+      "skillPath": "skills/coderabbit-secure/SKILL.md",
+      "source": "coderabbitai/skills",
+      "sourceType": "github"
+    },
     "install-anti-slop": {
       "commit": "63dbb09f73438e550a6991dc6d778f979ffbf183",
       "computedHash": "3d0294ca7cca885e1c676fe52ca49f127089ec7aa6e6e3e5fb2d9a38333ad1b3",

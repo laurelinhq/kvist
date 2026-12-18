@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# Early-stage setup: report real problems only. When the project is stable,
+# switch `profile` to `assertive`, turn `auto_incremental_review` on, and
+# relax the path instructions.
+language: en-US
+tone_instructions: "Be brief and calm. Report only issues that matter. No nitpicks."
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: false
+  path_filters:
+    - "!dist/**"
+    - "!release/**"
+    - "!pnpm-lock.yaml"
+    - "!src/shared/styles/icons.css"
+  path_instructions:
+    - path: "**"
+      instructions: |
+        Report only bugs, security problems, data loss, race conditions,
+        resource leaks and broken behaviour. Skip style, naming, comment
+        wording and refactoring suggestions. Oxlint and the tests cover those.
+    - path: "docs/**"
+      instructions: |
+        Report only factual errors, or docs that no longer match behaviour.
+  tools:
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false
+
+knowledge_base:
+  code_guidelines:
+    enabled: false
