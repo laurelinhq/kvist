@@ -1,0 +1,198 @@
+import { writeFileSync } from "node:fs";
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { SqlClient, Statement } from "effect/sql";
+import { expect, test } from "vite-plus/test";
+import { BUDGETS } from "../../../tools/perf/budgets";
+import {
+  evaluate,
+  failed,
+  measured,
+  type Reading,
+  withQueryDefaults,
+} from "../../../tools/perf/check";
+import { readTab } from "../session-state";
+import { BookmarksRepo } from "../services/bookmarks-repo";
+import { HistoryRepo } from "../services/history-repo";
+import { SessionRepo } from "../services/session-repo";
+import { ZoomRepo } from "../services/zoom-repo";
+import { testDatabase } from "./database";
+
+type Repos = {
+  readonly history: HistoryRepo["Service"];
+  readonly bookmarks: BookmarksRepo["Service"];
+  readonly session: SessionRepo["Service"];
+  readonly zoom: ZoomRepo["Service"];
+};
+
+const NEEDLE = "example";
+
+/** One call per repository member. A member that returns a stream runs no statement. */
+const CALLS: Readonly<Record<string, (repos: Repos) => Effect.Effect<unknown>>> = {
+  "history.record": ({ history }) =>
+    history.record({ url: "https://new.example/", title: "New", visitedAt: 10 }),
+  "history.retitle": ({ history }) => history.retitle(1, "Renamed"),
+  "history.search": ({ history }) => history.search(NEEDLE),
+  "history.recent": ({ history }) => history.recent(),
+  "bookmarks.add": ({ bookmarks }) =>
+    bookmarks.add({ url: "https://new.example/", title: "New", createdAt: 10 }),
+  "bookmarks.remove": ({ bookmarks }) => bookmarks.remove(1),
+  "bookmarks.removeUrl": ({ bookmarks }) => bookmarks.removeUrl("https://a.example/"),
+  "bookmarks.get": ({ bookmarks }) => bookmarks.get(1),
+  "bookmarks.has": ({ bookmarks }) => bookmarks.has("https://a.example/"),
+  "bookmarks.urls": ({ bookmarks }) => bookmarks.urls,
+  "bookmarks.search": ({ bookmarks }) => bookmarks.search(NEEDLE),
+  "bookmarks.list": ({ bookmarks }) => bookmarks.list(),
+  "bookmarks.changes": () => Effect.void,
+  "session.save": ({ session }) =>
+    session.save(
+      {
+        tabs: ["https://a.example/"].map(readTab),
+        activeIndex: 0,
+        width: 800,
+        height: 600,
+        x: null,
+        y: null,
+      },
+      1,
+    ),
+  "session.clear": ({ session }) => session.clear,
+  "session.load": ({ session }) => session.load,
+  "zoom.get": ({ zoom }) => zoom.get("https://a.example"),
+  "zoom.set": ({ zoom }) => zoom.set("https://a.example", 1),
+  "zoom.all": ({ zoom }) => zoom.all,
+};
+
+const layer = Layer.mergeAll(
+  HistoryRepo.layer,
+  BookmarksRepo.layer,
+  SessionRepo.layer,
+  ZoomRepo.layer,
+).pipe(Layer.provideMerge(testDatabase));
+
+const isFullScan = (detail: string): boolean =>
+  detail.startsWith("SCAN ") &&
+  !detail.includes(" USING ") &&
+  !detail.startsWith("SCAN CONSTANT") &&
+  !detail.startsWith("SCAN SUBQUERY");
+
+const FIRST_WORD = /^\s*(\w+)/;
+const READS_OR_WRITES = new Set(["SELECT", "UPDATE", "DELETE", "INSERT", "WITH", "REPLACE"]);
+
+const runPlans = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const repos: Repos = {
+    history: yield* HistoryRepo,
+    bookmarks: yield* BookmarksRepo,
+    session: yield* SessionRepo,
+    zoom: yield* ZoomRepo,
+  };
+
+  for (const n of [1, 2, 3, 4]) {
+    yield* repos.history.record({
+      url: `https://${NEEDLE}${n}.test/`,
+      title: `Page ${n}`,
+      visitedAt: n,
+    });
+    yield* repos.bookmarks.add({
+      url: `https://a${n}.example/`,
+      title: `Mark ${n}`,
+      createdAt: n,
+    });
+  }
+
+  yield* repos.zoom.set("https://a.example", 1);
+
+  const found: Record<string, { scans: number; plans: string[] }> = {};
+
+  for (const [name, call] of Object.entries(CALLS)) {
+    const seen: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+
+    yield* call(repos).pipe(
+      Effect.provideService(Statement.CurrentTransformer, (statement) =>
+        Effect.sync(() => {
+          seen.push(statement.compile());
+
+          return statement;
+        }),
+      ),
+    );
+
+    const planned: string[] = [];
+    let scans = 0;
+
+    for (const [text, params] of seen) {
+      if (!READS_OR_WRITES.has(FIRST_WORD.exec(text)?.[1]?.toUpperCase() ?? "")) continue;
+
+      const rows = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params);
+
+      for (const { detail } of rows) {
+        planned.push(detail);
+
+        if (isFullScan(detail)) scans++;
+      }
+    }
+
+    found[name] = { scans, plans: planned };
+  }
+
+  return found;
+});
+
+const plans = async () => {
+  const runtime = ManagedRuntime.make(layer);
+
+  try {
+    return await runtime.runPromise(runPlans);
+  } finally {
+    await runtime.dispose();
+  }
+};
+
+test("every repository member has a call here, so a new query cannot skip the gate", async () => {
+  const runtime = ManagedRuntime.make(layer);
+
+  try {
+    const members = await runtime.runPromise(
+      Effect.gen(function* () {
+        const services = {
+          history: yield* HistoryRepo,
+          bookmarks: yield* BookmarksRepo,
+          session: yield* SessionRepo,
+          zoom: yield* ZoomRepo,
+        };
+
+        return Object.entries(services).flatMap(([service, repo]) =>
+          Object.keys(repo).map((member) => `${service}.${member}`),
+        );
+      }),
+    );
+
+    expect(members.toSorted()).toEqual(Object.keys(CALLS).toSorted());
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("no repository statement scans a whole table beyond its budget", async () => {
+  const found = await plans();
+  const out = process.env.KVIST_QUERY_PLANS_OUT;
+
+  if (out !== undefined) writeFileSync(out, `${JSON.stringify(found, null, 2)}\n`);
+
+  const budgets = withQueryDefaults(BUDGETS, Object.keys(found));
+
+  const reading = (statement: string): Reading => {
+    const entry = found[statement];
+
+    return entry === undefined ? { state: "missing" } : measured(entry.scans);
+  };
+
+  const verdicts = evaluate(
+    budgets.filter((budget) => budget.kind === "query"),
+    { platform: process.platform },
+    (budget) => (budget.kind === "query" ? reading(budget.statement) : { state: "not run" }),
+  );
+
+  expect(failed(verdicts).map((verdict) => verdict.detail)).toEqual([]);
+});
