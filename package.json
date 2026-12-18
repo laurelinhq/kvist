@@ -19,6 +19,7 @@
     "build": "vp build",
     "check": "effect-tsgo vp check",
     "test": "vp test",
+    "bench": "vp test bench --reporter verbose",
     "package": "vp build && electron-builder --dir --publish never",
     "package:dist": "vp build && node tools/package/dist.ts",
     "postinstall": "install-electron",
