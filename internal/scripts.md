@@ -16,8 +16,9 @@ package manager is pnpm.
 | `pnpm package`      | build, then electron-builder        | Unpacked app under `release/`, for a quick try.                |
 | `pnpm package:dist` | build, then `tools/package/dist.ts` | Installers for this platform under `release/`.                 |
 | `pnpm icons`        | `node tools/icons/generate.ts`      | Regenerate `src/shared/styles/icons.css` from `lucide-static`. |
+| `pnpm bench`        | `vp test bench`                     | Vitest benchmarks of pure code. A trend, never a gate.         |
 | `pnpm drive`        | `node tools/drive/drive.ts`         | Run and drive an isolated Kvist in the background.             |
-| `pnpm perf`         | `node tools/perf/perf.ts`           | Measure memory and responsiveness; compare two results files.  |
+| `pnpm perf`         | `node tools/perf/perf.ts`           | Measure memory and responsiveness; `check` fails on a budget.  |
 
 `pnpm install` also runs `install-electron` after the install finishes.
 
