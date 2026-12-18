@@ -603,6 +603,47 @@ export class Tab {
 
   #track(): void {
     const webContents = this.#page;
+    let navigation = 0;
+    let lastEntry: number | undefined;
+    let waitingForNavigation = false;
+    let recoveryQueued = false;
+
+    let rejectedSettings: {
+      history: SavedHistory | null;
+      priorIndex: number | undefined;
+      triedReturn: boolean;
+    } | null = null;
+
+    const recoverSettings = (): void => {
+      if (!rejectedSettings || recoveryQueued) return;
+      recoveryQueued = true;
+
+      setImmediate(() => {
+        recoveryQueued = false;
+        const rejected = rejectedSettings;
+
+        if (this.#closed || !rejected || waitingForNavigation) return;
+        const index = rejected.priorIndex;
+        const history = webContents.navigationHistory;
+
+        // The size limit applies to saved history, not to Chromium's live entries.
+        if (
+          !rejected.history &&
+          !rejected.triedReturn &&
+          index !== undefined &&
+          history.getActiveIndex() !== index &&
+          history.getEntryAtIndex(index)?.url === this.#url
+        ) {
+          rejected.triedReturn = true;
+          history.goToIndex(index);
+          recoverSettings();
+
+          return;
+        }
+
+        this.#on.settingsViewRejected(rejected.history);
+      });
+    };
 
     webContents.on("page-title-updated", (_event, title) => {
       this.#update({ title });
@@ -610,7 +651,11 @@ export class Tab {
       if (!this.#routedAway) this.#on.titled(this.#load, title);
     });
     webContents.on("did-start-loading", () => this.#update({ loading: true }));
-    webContents.on("did-stop-loading", () => this.#update({ loading: false }));
+    webContents.on("did-stop-loading", () => {
+      this.#update({ loading: false });
+      waitingForNavigation = false;
+      recoverSettings();
+    });
     webContents.on("page-favicon-updated", (_event, favicons) => {
       this.#update({ favicon: favicons[0] ?? null });
     });
@@ -699,15 +744,11 @@ export class Tab {
       failLoad(code, description, url, isMainFrame);
     });
 
-    let navigation = 0;
-    let lastEntry: number | undefined;
-    let rejectedSettings = false;
-
     // A fresh main-frame navigation ends the previous failure's dedupe, so a
     // retry of the same URL renders a new error page rather than a blank
     // view. Our own error page load must not clear it: the second of the two
     // fail events above may not have fired yet, and it must stay deduped.
-    webContents.on("did-start-navigation", (event, url, _isInPlace, isMainFrame) => {
+    webContents.on("did-start-navigation", (event, url, isInPlace, isMainFrame) => {
       if (!isMainFrame) return;
       const started = ++navigation;
 
@@ -723,6 +764,8 @@ export class Tab {
 
         return;
       }
+
+      if (rejectedSettings && !isInPlace) waitingForNavigation = true;
 
       if (errorPageTarget(url) === null) this.#failedUrl = null;
     });
@@ -761,22 +804,31 @@ export class Tab {
       const committed = webContents.getURL();
       ++navigation;
 
-      // A cached traversal can commit past the stop. Retire that view instead of navigating it again.
+      waitingForNavigation = false;
+
+      // A cached traversal can commit past the deferred stop.
       if (isSettingsUrl(committed) && !this.#on.settingsNavigation(this.#load > 0)) {
-        if (this.#closed || rejectedSettings) return;
-        rejectedSettings = true;
+        if (this.#closed) return;
 
-        const history =
-          lastEntry === undefined ? null : this.#captureLiveHistory(this.#url, lastEntry);
+        if (!rejectedSettings) {
+          const recovery = this.#recovery?.history ?? null;
+          const saved = activeEntry(recovery)?.url === this.#url ? recovery : null;
 
-        setImmediate(() => {
-          if (!this.#closed && rejectedSettings) this.#on.settingsViewRejected(history);
-        });
+          rejectedSettings = {
+            history:
+              (lastEntry === undefined ? null : this.#captureLiveHistory(this.#url, lastEntry)) ??
+              saved,
+            priorIndex: lastEntry,
+            triedReturn: false,
+          };
+        }
+
+        recoverSettings();
 
         return;
       }
 
-      rejectedSettings = false;
+      rejectedSettings = null;
 
       if (this.#recovery && (this.#load > 0 || this.#navigation !== this.#recovery.navigation))
         this.#recovery = null;

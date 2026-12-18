@@ -21,7 +21,8 @@ both the command and the URL take you to that tab, even if it is dormant.
 If Back or Forward would open a second Settings page, Kvist switches to
 the existing one and keeps the original tab. If Chromium finishes
 opening the second Settings page before Kvist can stop it, Kvist
-reopens the previous page and restores its history when available.
+returns the tab to its previous page and keeps its history when possible.
+If Kvist has to reopen the URL without its history, it warns you.
 
 The page has four sections:
 

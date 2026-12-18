@@ -229,6 +229,18 @@ describe("session restore", () => {
     ]);
   });
 
+  test("reopening a tab by URL after a Settings conflict reports lost history", () => {
+    const url = "https://source.example/";
+    const { model } = run([open(url), open("kvist://settings/")], ready);
+    const result = run([M.TabSettingsViewRejected.make({ id: 1, history: null })], model);
+
+    expect(result.cmds).toEqual([
+      C.DestroyTabView.make({ id: 1 }),
+      C.CreateTabView.make({ id: 1, url, restored: true }),
+    ]);
+    expect(result.follow).toContainEqual(warn("reopened tab without its navigation history"));
+  });
+
   test("the strip waits for the page to supply a fresh icon after restore", () => {
     const saved = { ...tabs[1]!, favicon: "https://icons.example/stale" };
 

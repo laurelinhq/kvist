@@ -65,6 +65,7 @@ function createHost() {
       getActiveIndex: () => state.index,
       getAllEntries: vi.fn<() => ReadonlyArray<Electron.NavigationEntry>>().mockReturnValue([]),
       getEntryAtIndex: vi.fn<(index: number) => { url: string; pageState?: string }>(),
+      goToIndex: vi.fn<(index: number) => void>(),
       canGoBack: () => state.canGoBack,
       canGoForward: () => state.canGoForward,
       goBack: () => {},
@@ -790,7 +791,7 @@ test("a competing Settings commit replaces the view at its prior entry", async (
   expect(tab.snapshot().url).toBe(url);
 });
 
-test("a missing prior entry still replaces a competing Settings view", async () => {
+test("a competing Settings view waits for a newer navigation to settle before replacement", async () => {
   const settingsViewRejected = vi.fn();
   const { host } = createTab({ settingsNavigation: () => false, settingsViewRejected });
   host.state.url = "https://example.com/";
@@ -799,7 +800,46 @@ test("a missing prior entry still replaces a competing Settings view", async () 
   host.emit("did-navigate", EVENT);
   host.emit("did-start-navigation", EVENT, "https://next.example/", false, true);
   await flush();
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+
+  host.emit("did-stop-loading", EVENT);
+  await flush();
   expect(settingsViewRejected).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+test("oversized history stays in the live view when it can return to the prior entry", async () => {
+  const settingsViewRejected = vi.fn();
+  const { host, tab } = createTab({ settingsNavigation: () => false, settingsViewRejected });
+  const url = "https://example.com/";
+  const settings = "kvist://settings/";
+  const previous = { url, title: "Previous", pageState: "a".repeat(2 * 1024 * 1024) };
+
+  host.state.url = url;
+  host.state.index = 1;
+  host.emit("did-navigate", EVENT);
+  host.state.url = settings;
+  host.state.index = 0;
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([
+    { url: settings, title: "Settings" },
+    previous,
+  ]);
+  host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue(previous);
+  host.webContents.navigationHistory.goToIndex.mockImplementation(() => {
+    host.emit("did-start-navigation", EVENT, url, false, true);
+  });
+  host.emit("did-navigate", EVENT);
+  await flush();
+  await flush();
+  expect(host.webContents.navigationHistory.goToIndex).toHaveBeenCalledExactlyOnceWith(1);
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+
+  host.state.url = url;
+  host.state.index = 1;
+  host.emit("did-navigate", EVENT);
+  host.emit("did-stop-loading", EVENT);
+  await flush();
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+  expect(tab.snapshot().url).toBe(url);
 });
 
 test("a newer commit can clear a Settings conflict before replacing the view", async () => {
@@ -809,6 +849,10 @@ test("a newer commit can clear a Settings conflict before replacing the view", a
   host.emit("did-navigate", EVENT);
   host.state.url = "kvist://settings/";
   host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", EVENT, "https://next.example/", false, true);
+  await flush();
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+
   host.state.url = "https://next.example/";
   host.emit("did-navigate", EVENT);
   await flush();

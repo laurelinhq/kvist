@@ -481,10 +481,12 @@ function replaceSettingsView(model: Model, id: TabId, history: SavedHistory | nu
     restoreView(id, snapshot.url, history),
   ];
 
-  if (model.activeId !== id) return next(updated, cmds);
+  const loss = history === null ? [warn("reopened tab without its navigation history")] : [];
+
+  if (model.activeId !== id) return next(updated, cmds, loss);
   const focused = activate(updated, id);
 
-  return next(focused.model, [...cmds, ...focused.cmds], focused.msgs);
+  return next(focused.model, [...cmds, ...focused.cmds], [...focused.msgs, ...loss]);
 }
 
 export function update(msg: Msg, model: Model): Result {
