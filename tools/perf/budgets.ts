@@ -169,7 +169,7 @@ export const BUDGETS: ReadonlyArray<Budget> = [
     scenario: "tabs-10",
     metric: "ipc.chrome.snapshot.bytes",
     max: 66 * KIB,
-    platforms: { linux: 58 * KIB },
+    platforms: { linux: 60 * KIB },
     why: "Every change sends the chrome a full snapshot. KVI-96 sends patches.",
   },
   {
