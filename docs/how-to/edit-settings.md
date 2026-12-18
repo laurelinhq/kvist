@@ -39,6 +39,11 @@ Edit a field and the chrome updates at once. The page does not write until you
 press **Save**. **Revert** throws the draft away. Leaving or reloading the
 Settings page also discards its unsaved preview.
 
+After pressing **Save**, keep Settings open until Kvist confirms the result.
+Leaving early can cancel the save. If Kvist has already started writing, the
+save can still finish. Once Kvist accepts the save request, it reports the
+result in the browser’s message area even if you leave Settings.
+
 ## Know what a save writes
 
 **Save** patches `config.toml`. It changes only the fields that differ from the

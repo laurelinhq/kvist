@@ -330,7 +330,8 @@ async function previewCurrent(
   return snapshot(result, request.draft, catalog, request.revision);
 }
 
-async function save(request: SettingsSaveRequest, generation: number): Promise<SettingsSnapshot> {
+async function writeSettings(input: Request, generation: number) {
+  const request = Schema.decodeUnknownSync(SettingsSaveRequest)(await input.json());
   const base = checkRequest(generation, request.revision, true);
   const catalog = await loadCatalog();
 
@@ -355,14 +356,31 @@ async function save(request: SettingsSaveRequest, generation: number): Promise<S
       }),
     ),
   );
-  const latest = mainStore().get();
 
-  if (generation !== latest.settings.generation || request.revision !== latest.settings.revision)
-    return state();
-  mainStore().dispatch(SettingsMsg.cases.SettingsSaved.make({}));
+  return { request, catalog };
+}
+
+async function save(input: Request, generation: number): Promise<SettingsSnapshot> {
+  let written: Awaited<ReturnType<typeof writeSettings>>;
+
+  try {
+    written = await writeSettings(input, generation);
+  } catch (error) {
+    mainStore().dispatch(SettingsMsg.cases.SettingsSaveFailed.make({}));
+    throw error;
+  }
+
+  const { request, catalog } = written;
+
+  mainStore().dispatch(
+    SettingsMsg.cases.SettingsSaved.make({ generation, revision: request.revision }),
+  );
 
   const model = mainStore().get();
   const config = model.config.current;
+
+  if (generation !== model.settings.generation || request.revision !== model.settings.revision)
+    return state();
 
   if (config === null) throw new Error("settings are still loading");
 
@@ -446,6 +464,8 @@ export async function handleSettingsRequest(request: Request): Promise<Response>
     if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
       return json({ error: "application/json required" }, 415);
 
+    if (path === "/save" && request.method === "POST") return json(await save(request, generation));
+
     const input = await request.json();
 
     if (mainStore().get().settings.generation !== generation)
@@ -455,9 +475,6 @@ export async function handleSettingsRequest(request: Request): Promise<Response>
       return json(
         await previewCurrent(Schema.decodeUnknownSync(SettingsPreviewRequest)(input), generation),
       );
-
-    if (path === "/save" && request.method === "POST")
-      return json(await save(Schema.decodeUnknownSync(SettingsSaveRequest)(input), generation));
 
     if (path === "/revert" && request.method === "POST")
       return json(await revert(Schema.decodeUnknownSync(SettingsRevertRequest)(input)));

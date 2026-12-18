@@ -461,7 +461,7 @@ function lockEditing(locked) {
 
 async function save() {
   clearTimeout(previewTimer);
-  setState("Saving…");
+  setState("Saving… Keep Settings open until it finishes.");
   lockEditing(true);
 
   try {

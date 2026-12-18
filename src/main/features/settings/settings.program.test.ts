@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import { DEFAULT_CONFIG, DEFAULT_SETTINGS } from "../../../shared/config";
 import { Msg as ConfigMsg } from "../config/config.program";
+import { say, warn } from "../messages/messages.program";
 import { init, Msg, update } from "./settings.program";
 
 const draft = {
@@ -70,12 +71,35 @@ describe("settings preview", () => {
       init,
     ).model;
 
-    expect(update(Msg.cases.SettingsSaved.make({}), shown).msgs).toEqual([
+    expect(
+      update(Msg.cases.SettingsSaved.make({ generation: 0, revision: 1 }), shown).msgs,
+    ).toEqual([
       ConfigMsg.cases.PreviewEnded.make({ owner: "settings", saved: true }),
+      say("Settings saved"),
     ]);
     expect(update(Msg.cases.SettingsReverted.make({ revision: 3 }), shown).msgs).toEqual([
       ConfigMsg.cases.PreviewEnded.make({ owner: "settings", saved: false }),
     ]);
+  });
+
+  test("a departed Settings page still reports both save outcomes without ending the new preview", () => {
+    const left = update(Msg.cases.SettingsPageLeft.make({}), init).model;
+
+    const reopened = update(
+      Msg.cases.SettingsPreviewLoaded.make({
+        generation: 1,
+        revision: 2,
+        draft,
+        config: DEFAULT_CONFIG,
+      }),
+      left,
+    ).model;
+
+    const saved = update(Msg.cases.SettingsSaved.make({ generation: 0, revision: 2 }), reopened);
+    const failed = update(Msg.cases.SettingsSaveFailed.make({}), reopened);
+
+    expect(saved).toEqual({ model: reopened, cmds: [], msgs: [say("Settings saved")] });
+    expect(failed).toEqual({ model: reopened, cmds: [], msgs: [warn("Settings not saved")] });
   });
 
   test("leaving Settings revokes even higher revisions from its old document", () => {
