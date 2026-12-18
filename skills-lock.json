@@ -1,25 +1,27 @@
 {
-  "version": 2,
   "skills": {
     "install-anti-slop": {
-      "source": "dmmulroy/anti-slop",
-      "commit": "13909c9e07590f5a85d93c62712259fe14a883f7",
-      "sourceType": "github",
+      "commit": "63dbb09f73438e550a6991dc6d778f979ffbf183",
+      "computedHash": "3d0294ca7cca885e1c676fe52ca49f127089ec7aa6e6e3e5fb2d9a38333ad1b3",
+      "installMode": "copy",
       "skillPath": "skills/install-anti-slop/SKILL.md",
-      "computedHash": "72309811a88f92e56b6041960b7bd6f187deea251486982fd457378460b38d8a",
-      "installMode": "copy"
+      "source": "dmmulroy/anti-slop",
+      "sourceType": "github"
     },
     "svelte-code-writer": {
-      "source": "sveltejs/ai-tools",
-      "sourceType": "github",
+      "commit": "32e081d9b0e5f444bbdfda1cdad6a67a57275692",
+      "computedHash": "8eccb2e23091d482aeaca1c95db6c5aa34d055ac2d0c9797efbbecbe5a8e4fd0",
       "skillPath": "plugins/claude/svelte/skills/svelte-code-writer/SKILL.md",
-      "computedHash": "663cabf66d45cbacc551bf682910dcadf21ac2c77da8bf58629aa7952007cead"
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
     },
     "svelte-core-bestpractices": {
-      "source": "sveltejs/ai-tools",
-      "sourceType": "github",
+      "commit": "32e081d9b0e5f444bbdfda1cdad6a67a57275692",
+      "computedHash": "32070b91f54f92dba3f6e1739d82bf944c14e7a4a75cfe609a59bf1117c34338",
       "skillPath": "plugins/claude/svelte/skills/svelte-core-bestpractices/SKILL.md",
-      "computedHash": "ac48809146a3307c906b8172df4be0a3df21eccf35582414e9c41b410d3c4db4"
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
