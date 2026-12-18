@@ -265,11 +265,11 @@ export class TabViews {
       webPreferences: { preload: this.#preload, ...agentPagePreferences },
     });
 
-    const tab = new Tab(id, view, this.#callbacks(id, view), this.#zoom, url, restored);
+    const scope = this.#hooks.watch(id, view.webContents);
+    const tab = new Tab(id, view, this.#callbacks(id, view), this.#zoom, url, scope, restored);
 
     this.#views.set(id, view);
     this.#tabs.set(id, tab);
-    const scope = this.#hooks.watch(id, view.webContents);
 
     const thawed = (resumed: boolean) => {
       if (this.#views.get(id) !== view) return;

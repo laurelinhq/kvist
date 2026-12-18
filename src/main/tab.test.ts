@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { Deferred, Effect, Redacted, Stream } from "effect";
+import { Deferred, Effect, Exit, Redacted, Scope, Stream } from "effect";
 import { expect, test, vi } from "vite-plus/test";
 import type { FindResult } from "../shared/schema/browser";
 import { PageEvent } from "../shared/rpc/page";
@@ -197,8 +197,19 @@ function createTab(
     ...overrides,
   };
 
+  const scope = Scope.makeUnsafe();
+
   return {
-    tab: new Tab(1, host.host, callbacks, zoom ?? memoryZoom(), "https://a.example", restored),
+    tab: new Tab(
+      1,
+      host.host,
+      callbacks,
+      zoom ?? memoryZoom(),
+      "https://a.example",
+      scope,
+      restored,
+    ),
+    scope,
     host,
     callbacks,
   };
@@ -807,7 +818,7 @@ test("a competing Settings view waits for a newer navigation to settle before re
   expect(settingsViewRejected).toHaveBeenCalledExactlyOnceWith(null);
 });
 
-test("oversized history stays in the live view when it can return to the prior entry", async () => {
+test("oversized history stays in the live view while Chromium prepares to return", async () => {
   const settingsViewRejected = vi.fn();
   const { host, tab } = createTab({ settingsNavigation: () => false, settingsViewRejected });
   const url = "https://example.com/";
@@ -824,15 +835,14 @@ test("oversized history stays in the live view when it can return to the prior e
     previous,
   ]);
   host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue(previous);
-  host.webContents.navigationHistory.goToIndex.mockImplementation(() => {
-    host.emit("did-start-navigation", EVENT, url, false, true);
-  });
   host.emit("did-navigate", EVENT);
   await flush();
+  host.emit("did-stop-loading", EVENT);
   await flush();
   expect(host.webContents.navigationHistory.goToIndex).toHaveBeenCalledExactlyOnceWith(1);
   expect(settingsViewRejected).not.toHaveBeenCalled();
 
+  host.emit("did-start-navigation", EVENT, url, false, true);
   host.state.url = url;
   host.state.index = 1;
   host.emit("did-navigate", EVENT);
@@ -841,6 +851,39 @@ test("oversized history stays in the live view when it can return to the prior e
   expect(settingsViewRejected).not.toHaveBeenCalled();
   expect(tab.snapshot().url).toBe(url);
 });
+
+test.each([false, true])(
+  "a silent Settings return times out only if the tab scope is open (%s)",
+  async (retire) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const settingsViewRejected = vi.fn();
+    const { host, scope } = createTab({ settingsNavigation: () => false, settingsViewRejected });
+    const url = "https://example.com/";
+
+    try {
+      host.state.url = url;
+      host.state.index = 1;
+      host.emit("did-navigate", EVENT);
+      host.state.url = "kvist://settings/";
+      host.state.index = 0;
+      host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue({ url });
+      host.emit("did-navigate", EVENT);
+      await flush();
+      expect(host.webContents.navigationHistory.goToIndex).toHaveBeenCalledExactlyOnceWith(1);
+      expect(settingsViewRejected).not.toHaveBeenCalled();
+
+      if (retire) Effect.runSync(Scope.close(scope, Exit.void));
+      await vi.advanceTimersByTimeAsync(5000);
+      await flush();
+
+      if (retire) expect(settingsViewRejected).not.toHaveBeenCalled();
+      else expect(settingsViewRejected).toHaveBeenCalledExactlyOnceWith(null);
+    } finally {
+      Effect.runSync(Scope.close(scope, Exit.void));
+      vi.useRealTimers();
+    }
+  },
+);
 
 test("a newer commit can clear a Settings conflict before replacing the view", async () => {
   const settingsViewRejected = vi.fn();

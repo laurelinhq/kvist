@@ -1,4 +1,4 @@
-import { Effect, Redacted } from "effect";
+import { Effect, type Fiber, Redacted, type Scope } from "effect";
 import { savedHistory, type SavedHistory } from "./session-state";
 import type { ContextMenuParams } from "electron";
 import type {
@@ -154,6 +154,7 @@ export class Tab {
     callbacks: TabCallbacks,
     zoom: ZoomStoreAccess,
     url: string,
+    scope: Scope.Scope,
     restored = false,
   ) {
     this.id = id;
@@ -166,7 +167,7 @@ export class Tab {
     this.#title = url;
     this.#url = url;
     this.#documentUrl = url;
-    this.#track();
+    this.#track(scope);
   }
 
   /** Identity for the sender checks; a webContents is its own answer. */
@@ -601,12 +602,18 @@ export class Tab {
     this.#page.stopFindInPage("clearSelection");
   }
 
-  #track(): void {
+  #track(scope: Scope.Scope): void {
     const webContents = this.#page;
     let navigation = 0;
     let lastEntry: number | undefined;
     let waitingForNavigation = false;
     let recoveryQueued = false;
+    let returnStartTimeout: Fiber.Fiber<void> | undefined;
+
+    const clearReturnStartTimeout = (): void => {
+      returnStartTimeout?.interruptUnsafe();
+      returnStartTimeout = undefined;
+    };
 
     let rejectedSettings: {
       history: SavedHistory | null;
@@ -622,7 +629,7 @@ export class Tab {
         recoveryQueued = false;
         const rejected = rejectedSettings;
 
-        if (this.#closed || !rejected || waitingForNavigation) return;
+        if (this.#closed || !rejected || waitingForNavigation || returnStartTimeout) return;
         const index = rejected.priorIndex;
         const history = webContents.navigationHistory;
 
@@ -635,8 +642,20 @@ export class Tab {
           history.getEntryAtIndex(index)?.url === this.#url
         ) {
           rejected.triedReturn = true;
+
+          // Beforeunload can delay did-start-navigation past the next main-process turn.
+          returnStartTimeout = Effect.runSync(
+            Effect.sleep("5 seconds").pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  returnStartTimeout = undefined;
+                  recoverSettings();
+                }),
+              ),
+              Effect.forkIn(scope, { startImmediately: true }),
+            ),
+          );
           history.goToIndex(index);
-          recoverSettings();
 
           return;
         }
@@ -765,7 +784,10 @@ export class Tab {
         return;
       }
 
-      if (rejectedSettings && !isInPlace) waitingForNavigation = true;
+      if (rejectedSettings && !isInPlace) {
+        waitingForNavigation = true;
+        clearReturnStartTimeout();
+      }
 
       if (errorPageTarget(url) === null) this.#failedUrl = null;
     });
@@ -804,6 +826,7 @@ export class Tab {
       const committed = webContents.getURL();
       ++navigation;
 
+      clearReturnStartTimeout();
       waitingForNavigation = false;
 
       // A cached traversal can commit past the deferred stop.

@@ -22,7 +22,8 @@ If Back or Forward would open a second Settings page, Kvist switches to
 the existing one and keeps the original tab. If Chromium finishes
 opening the second Settings page before Kvist can stop it, Kvist
 returns the tab to its previous page and keeps its history when possible.
-If Kvist has to reopen the URL without its history, it warns you.
+Returning may take a moment. If Kvist has to reopen the URL without its
+history, it warns you.
 
 The page has four sections:
 
