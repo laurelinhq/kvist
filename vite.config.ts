@@ -23,6 +23,21 @@ function preload(name: string) {
   };
 }
 
+const restrictedImportPaths = [
+  { name: "node:fs", message: "Use FileSystem from effect." },
+  { name: "node:fs/promises", message: "Use FileSystem from effect." },
+  {
+    name: "@effect/platform-node",
+    message:
+      "Import the module, like @effect/platform-node/NodeServices. The index loads NodeRedis, and the packaged app has no redis.",
+  },
+];
+
+const sqliteImportPaths = [
+  { name: "node:sqlite", message: "Query through a repository in src/main/services." },
+  { name: "@effect/sql-sqlite-node", message: "Only src/main/db opens the database." },
+];
+
 export default defineConfig({
   fmt: {
     ignorePatterns: [
@@ -188,18 +203,18 @@ export default defineConfig({
           ],
           "no-restricted-imports": [
             "error",
-            {
-              paths: [
-                { name: "node:fs", message: "Use FileSystem from effect." },
-                { name: "node:fs/promises", message: "Use FileSystem from effect." },
-                {
-                  name: "@effect/platform-node",
-                  message:
-                    "Import the module, like @effect/platform-node/NodeServices. The index loads NodeRedis, and the packaged app has no redis.",
-                },
-              ],
-            },
+            { paths: [...restrictedImportPaths, ...sqliteImportPaths] },
           ],
+        },
+      },
+      {
+        // The database layer owns the SQLite driver. Everything else asks a
+        // repository, so a query cannot slip past the plan checks in
+        // src/main/db/query-plans.test.ts.
+        files: ["src/main/db/**/*.ts"],
+        excludeFiles: ["**/*.test.ts"],
+        rules: {
+          "no-restricted-imports": ["error", { paths: restrictedImportPaths }],
         },
       },
       {
