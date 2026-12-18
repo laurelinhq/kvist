@@ -107,6 +107,7 @@ export const Msg = Schema.TaggedUnion({
   TabUnloadRequested: { position: Schema.NullOr(TabPosition) },
   TabSleepPrepared: { id: TabId, history: Schema.NullOr(SavedHistory), manual: Schema.Boolean },
   TabCloseRequested: { id: TabId },
+  TabSettingsViewRejected: { id: TabId, history: Schema.NullOr(SavedHistory) },
   /** Closed for the user, not by them, so it is not offered for reopening. */
   TabDiscarded: { id: TabId, activate: Schema.optionalKey(TabId) },
   /** The page closed itself or its view is gone; there is nothing left to destroy. */
@@ -448,6 +449,34 @@ function sleep(model: Model, id: TabId, history: SavedHistory | null, manual: bo
   );
 }
 
+function replaceSettingsView(model: Model, id: TabId, history: SavedHistory | null): Result {
+  const snapshot = model.snapshots.get(id);
+
+  if (!snapshot || model.dormant.has(id)) return next(model);
+  const leavingFullscreen = model.fullscreenId === id;
+
+  const updated = {
+    ...model,
+    fullscreenId: leavingFullscreen ? null : model.fullscreenId,
+    snapshots: new Map(model.snapshots).set(id, { ...snapshot, loading: true }),
+    busy: membership(model.busy, id, false),
+    frozen: membership(model.frozen, id, false),
+    editable: without(model.editable, id),
+    finds: without(model.finds, id),
+  };
+
+  const cmds = [
+    ...(leavingFullscreen ? [C.SetWindowFullscreen.make({ fullscreen: false })] : []),
+    C.DestroyTabView.make({ id }),
+    restoreView(id, snapshot.url, history),
+  ];
+
+  if (model.activeId !== id) return next(updated, cmds);
+  const focused = activate(updated, id);
+
+  return next(focused.model, [...cmds, ...focused.cmds], focused.msgs);
+}
+
 export function update(msg: Msg, model: Model): Result {
   return Msg.match(msg, {
     SessionTabsRestored: (request) => restore(model, request),
@@ -506,6 +535,7 @@ export function update(msg: Msg, model: Model): Result {
     TabOpenRequested: (request) => open(model, request),
     TabCloseRequested: ({ id }) => close(model, id, true),
     TabDiscarded: ({ id, activate }) => close(model, id, false, activate),
+    TabSettingsViewRejected: ({ id, history }) => replaceSettingsView(model, id, history),
     TabReopenRequested: () => {
       const last = model.closed.at(-1);
 

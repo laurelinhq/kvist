@@ -51,6 +51,7 @@ export interface TabCallbacks {
   fullscreenChange(entering: boolean): void;
   /** False when another tab already owns the one settings document. */
   settingsNavigation(established: boolean): boolean;
+  settingsViewRejected(history: SavedHistory | null): void;
   /** A settings document stopped owning any possible preview. */
   leftSettings(): void;
   /** History-API navigation; anything keyed to the URL has to be reapplied. */
@@ -325,13 +326,13 @@ export class Tab {
     initial: { pageState: string | undefined } | null;
   } | null = null;
 
-  #captureLiveHistory(url: string): SavedHistory | null {
+  #captureLiveHistory(url: string, index?: number): SavedHistory | null {
     try {
       const history = this.#page.navigationHistory;
 
       return savedHistory(url, {
         entries: history.getAllEntries(),
-        index: history.getActiveIndex(),
+        index: index ?? history.getActiveIndex(),
       });
     } catch {
       return null;
@@ -686,7 +687,8 @@ export class Tab {
     });
 
     let navigation = 0;
-    let lastEntry: { index: number; url: string } | undefined;
+    let lastEntry: number | undefined;
+    let rejectedSettings = false;
 
     // A fresh main-frame navigation ends the previous failure's dedupe, so a
     // retry of the same URL renders a new error page rather than a blank
@@ -737,33 +739,31 @@ export class Tab {
     // address — the failure is what the user was navigating to.
     const trackUrl = (): void => {
       const current = webContents.getURL();
-      lastEntry = { index: webContents.navigationHistory.getActiveIndex(), url: current };
+      lastEntry = webContents.navigationHistory.getActiveIndex();
       this.#update({ url: errorPageTarget(current)?.url ?? current });
     };
 
     webContents.on("did-navigate", () => {
       const previous = this.#documentUrl;
       const committed = webContents.getURL();
-      const finished = ++navigation;
+      ++navigation;
 
-      // A cached traversal may commit before the deferred stop. Return to the exact entry.
+      // A cached traversal can commit past the stop. Retire that view instead of navigating it again.
       if (isSettingsUrl(committed) && !this.#on.settingsNavigation(this.#load > 0)) {
-        const entry = lastEntry;
+        if (this.#closed || rejectedSettings) return;
+        rejectedSettings = true;
 
-        if (entry)
-          setImmediate(() => {
-            if (this.#closed || navigation !== finished) return;
-            const history = webContents.navigationHistory;
+        const history =
+          lastEntry === undefined ? null : this.#captureLiveHistory(this.#url, lastEntry);
 
-            if (
-              history.getEntryAtIndex(entry.index)?.url === entry.url &&
-              history.getActiveIndex() !== entry.index
-            )
-              history.goToIndex(entry.index);
-          });
+        setImmediate(() => {
+          if (!this.#closed && rejectedSettings) this.#on.settingsViewRejected(history);
+        });
 
         return;
       }
+
+      rejectedSettings = false;
 
       if (this.#recovery && (this.#load > 0 || this.#navigation !== this.#recovery.navigation))
         this.#recovery = null;
@@ -800,6 +800,8 @@ export class Tab {
       this.#on.navigated(webContents, webContents.getURL(), this.#load);
     });
     webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+      if (rejectedSettings) return;
+
       if (isMainFrame && url !== this.#documentUrl) {
         if (this.#load > 0) this.#recovery = null;
         this.#routedAway = true;

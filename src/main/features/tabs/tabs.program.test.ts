@@ -205,6 +205,30 @@ describe("session restore", () => {
     expect(savedHistory(url, { entries: [{ url, title: "Source" }], index: 0 })).toBeNull();
   });
 
+  test("replacing a competing Settings view keeps its tab and restores the previous history", () => {
+    const url = "https://source.example/";
+    const settings = "kvist://settings/";
+
+    const history = savedHistory(url, {
+      entries: [
+        { url: settings, title: "Settings" },
+        { url, title: "Previous", pageState: "YWJj" },
+      ],
+      index: 1,
+    });
+
+    const { model } = run([open(url), open(settings)], ready);
+    const result = run([M.TabSettingsViewRejected.make({ id: 1, history })], model);
+
+    expect(result.model.order).toEqual([1, 2]);
+    expect(result.model.activeId).toBe(2);
+    expect(result.model.closed).toEqual([]);
+    expect(result.cmds).toEqual([
+      C.DestroyTabView.make({ id: 1 }),
+      C.CreateTabView.make({ id: 1, url, history: history!, restored: true }),
+    ]);
+  });
+
   test("the strip waits for the page to supply a fresh icon after restore", () => {
     const saved = { ...tabs[1]!, favicon: "https://icons.example/stale" };
 

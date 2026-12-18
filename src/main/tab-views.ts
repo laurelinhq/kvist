@@ -331,6 +331,8 @@ export class TabViews {
       navigated: (page: PageContents, url: string, load: number) =>
         tab() && hooks.navigated(page, url, id, load),
       settingsNavigation,
+      settingsViewRejected: (history: SavedHistory | null) =>
+        tab() && hooks.dispatch(Msg.cases.TabSettingsViewRejected.make({ id, history })),
       leftSettings: () => hooks.leftSettings(),
       key: (input: KeyInput, source: KeySource) => hooks.key(input, source),
       copyText: (text: string) => void clipboard.writeText(text),

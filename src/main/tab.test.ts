@@ -64,7 +64,6 @@ function createHost() {
       getActiveIndex: () => state.index,
       getAllEntries: vi.fn<() => ReadonlyArray<Electron.NavigationEntry>>().mockReturnValue([]),
       getEntryAtIndex: vi.fn<(index: number) => { url: string; pageState?: string }>(),
-      goToIndex: vi.fn(),
       canGoBack: () => state.canGoBack,
       canGoForward: () => state.canGoForward,
       goBack: () => {},
@@ -189,6 +188,7 @@ function createTab(
     externalRequest: vi.fn(),
     fullscreenChange: vi.fn(),
     settingsNavigation: () => true,
+    settingsViewRejected: vi.fn(),
     leftSettings: vi.fn(),
     connect: () => recordSends(host.sent),
     ...overrides,
@@ -718,21 +718,59 @@ test("a deferred settings stop leaves a newer navigation alone", async () => {
   expect(host.webContents.stop).not.toHaveBeenCalled();
 });
 
-test("a settings traversal that commits before stop returns to the previous entry", async () => {
-  const { host, tab } = createTab({ settingsNavigation: () => false });
+test("a competing Settings commit replaces the view at its prior entry", async () => {
+  const settingsViewRejected = vi.fn();
+  const { host, tab } = createTab({ settingsNavigation: () => false, settingsViewRejected });
   const url = "https://example.com/";
+  const settings = "kvist://settings/";
+
+  const entries = [
+    { url: settings, title: "Settings" },
+    { url, title: "Previous", pageState: "YWJj" },
+  ];
+
   host.state.url = url;
-  host.state.index = 2;
-  host.emit("did-navigate", EVENT);
-  host.emit("did-start-navigation", { preventDefault: vi.fn() }, "kvist://settings/", false, true);
-  host.state.url = "kvist://settings/";
   host.state.index = 1;
-  host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue({ url });
   host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", { preventDefault: vi.fn() }, settings, false, true);
+  host.state.url = settings;
+  host.state.index = 0;
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(entries);
+  host.emit("did-navigate", EVENT);
+  host.emit("did-navigate-in-page", EVENT, settings, true);
+
+  expect(settingsViewRejected).not.toHaveBeenCalled();
   await flush();
   expect(host.webContents.stop).not.toHaveBeenCalled();
-  expect(host.webContents.navigationHistory.goToIndex).toHaveBeenCalledWith(2);
+  expect(settingsViewRejected).toHaveBeenCalledOnce();
+  expect(Redacted.value(settingsViewRejected.mock.calls[0]![0])).toEqual({ entries, index: 1 });
   expect(tab.snapshot().url).toBe(url);
+});
+
+test("a missing prior entry still replaces a competing Settings view", async () => {
+  const settingsViewRejected = vi.fn();
+  const { host } = createTab({ settingsNavigation: () => false, settingsViewRejected });
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.state.url = "kvist://settings/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", EVENT, "https://next.example/", false, true);
+  await flush();
+  expect(settingsViewRejected).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+test("a newer commit can clear a Settings conflict before replacing the view", async () => {
+  const settingsViewRejected = vi.fn();
+  const { host, tab } = createTab({ settingsNavigation: () => false, settingsViewRejected });
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.state.url = "kvist://settings/";
+  host.emit("did-navigate", EVENT);
+  host.state.url = "https://next.example/";
+  host.emit("did-navigate", EVENT);
+  await flush();
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+  expect(tab.snapshot().url).toBe("https://next.example/");
 });
 
 test("leaving or closing settings ends its preview once", () => {
