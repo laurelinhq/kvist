@@ -1,5 +1,5 @@
 import { type BaseWindow, clipboard, type WebContents, WebContentsView } from "electron";
-import type { Scope } from "effect";
+import { Effect, type Scope } from "effect";
 import type { SavedHistory } from "./session-state";
 import type { Rect, TabId } from "../shared/schema/browser";
 import { count } from "./agent/perf";
@@ -64,6 +64,7 @@ export class TabViews {
   readonly #hooks: TabViewHooks;
   readonly #freezers = new Map<TabId, TabFreeze>();
   readonly #tabs = new Map<TabId, Tab>();
+  readonly #checkingEdits = new Set<Tab>();
   /**
    * The views, kept beside the tabs. A page that dies takes its webContents
    * first; unparenting afterwards hangs the process, so a dead tab's view is
@@ -153,29 +154,81 @@ export class TabViews {
 
   setFrozen(id: TabId, frozen: boolean): void {
     const page = this.#views.get(id)?.webContents;
+    const tab = this.#tabs.get(id);
 
-    if (!page || page.isDestroyed()) return;
+    if (!tab || !page || page.isDestroyed()) return;
 
     const freezer = this.#freezers.get(id);
-    void freezer?.set(frozen && this.#canSleep(id, page));
+    void freezer?.set(frozen && !this.#checkingEdits.has(tab) && this.#canSleep(id, page));
   }
 
-  prepareSleep(ids: ReadonlyArray<TabId>, manual: boolean): void {
-    for (const id of ids) {
-      const tab = this.#tabs.get(id);
-      const page = this.#views.get(id)?.webContents;
+  #checkAndSleep(tab: Tab, page: WebContents, manual: boolean): Effect.Effect<boolean> {
+    const id = tab.id;
 
-      if (!tab || !page || page.isDestroyed() || !this.#canSleep(id, page)) continue;
-      const history = this.capture(id, tab.snapshot().url);
+    const eligible = () =>
+      this.#tabs.get(id) === tab && !page.isDestroyed() && this.#canSleep(id, page);
 
-      if (!history) continue;
+    return Effect.gen({ self: this }, function* () {
+      const freezer = this.#freezers.get(id);
+
+      // A frozen renderer cannot answer the edit check.
+      if (freezer?.suspended) {
+        const resumed = yield* Effect.tryPromise(async () => {
+          await freezer.set(false);
+
+          return !freezer.suspended;
+        }).pipe(
+          Effect.orElseSucceed(() => false),
+          Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(false) }),
+        );
+
+        if (!resumed || !eligible()) return false;
+      }
+
+      if (!(yield* tab.checkEdits()) || !eligible()) return false;
+      const history = tab.captureHistory(tab.snapshot().url);
+
+      if (!history) return false;
       this.#hooks.dispatch(Msg.cases.TabSleepPrepared.make({ id, history, manual }));
 
-      return;
-    }
+      return true;
+    });
+  }
 
-    if (manual && ids.length > 0)
-      this.#hooks.dispatch(Msg.cases.TabSleepPrepared.make({ id: ids[0]!, history: null, manual }));
+  prepareSleep(ids: ReadonlyArray<TabId>, manual: boolean): Effect.Effect<void> {
+    return Effect.gen({ self: this }, function* () {
+      for (const id of ids) {
+        const tab = this.#tabs.get(id);
+        const page = this.#views.get(id)?.webContents;
+
+        if (
+          !tab ||
+          !page ||
+          page.isDestroyed() ||
+          this.#checkingEdits.has(tab) ||
+          !this.#canSleep(id, page)
+        )
+          continue;
+
+        const slept = yield* Effect.acquireUseRelease(
+          Effect.sync(() => {
+            this.#checkingEdits.add(tab);
+          }),
+          () => this.#checkAndSleep(tab, page, manual),
+          () =>
+            Effect.sync(() => {
+              this.#checkingEdits.delete(tab);
+            }),
+        );
+
+        if (slept) return;
+      }
+
+      if (manual && ids.length > 0)
+        this.#hooks.dispatch(
+          Msg.cases.TabSleepPrepared.make({ id: ids[0]!, history: null, manual }),
+        );
+    });
   }
 
   capture(id: TabId, url: string): SavedHistory | null {

@@ -21,6 +21,7 @@ export interface Model {
 
 export const Msg = Schema.TaggedUnion({
   BlurRequested: {},
+  TabUnloadCheckRequested: { request: Schema.Int },
   ScrollRequested: { command: ScrollCommand },
   HintsShown: {},
   HintKeyPressed: { key: Schema.String },
@@ -91,6 +92,10 @@ function hintKey(model: Model, key: string): Result {
 function update(msg: Msg, model: Model): Result {
   return Msg.match(msg, {
     BlurRequested: () => next(model, [C.BlurFocused.make({})]),
+    TabUnloadCheckRequested: ({ request }) =>
+      next(model, [
+        send(PageIntent.cases.TabUnloadChecked.make({ request, clean: model.dirty === false })),
+      ]),
     ScrollRequested: ({ command }) => next(model, [C.Scroll.make({ command })]),
     HintsShown: () => next(model, [C.RenderHints.make({})]),
     HintsRendered: ({ labels }) =>

@@ -7,6 +7,7 @@ import { ContextMenuState } from "../schema/context-menu";
 export const PageEvent = Schema.TaggedUnion({
   /** Blur whatever the page has focused, so normal mode regains the keyboard. */
   BlurRequested: {},
+  TabUnloadCheckRequested: { request: Schema.Int },
   ScrollRequested: { command: ScrollCommand },
   HintsShown: {},
   HintKeyPressed: { key: Schema.String },
@@ -21,6 +22,7 @@ export const PageIntent = Schema.TaggedUnion({
   /** Whether the focused element accepts typing. */
   EditableChanged: { editable: Schema.Boolean },
   EditsChanged: { dirty: Schema.Boolean },
+  TabUnloadChecked: { request: Schema.Int, clean: Schema.Boolean },
   /**
    * Where the page wants a real click. A scripted `.click()` has no user
    * activation, so Chromium would mark the history entry skippable.

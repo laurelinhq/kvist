@@ -28,6 +28,20 @@ test("edits survive blur and only a flag reaches main", () => {
   expect(run([edited], result.model).cmds).toEqual([]);
 });
 
+test("an unload check uses the page's current edit state, not the last report main received", () => {
+  const request = PageEvent.cases.TabUnloadCheckRequested.make({ request: 17 });
+
+  for (const [dirty, clean] of [
+    [null, false],
+    [true, false],
+    [false, true],
+  ] as const) {
+    expect(run([request], { ...program.init.model, dirty }).cmds).toEqual([
+      C.SendToMain.make({ intent: PageIntent.cases.TabUnloadChecked.make({ request: 17, clean }) }),
+    ]);
+  }
+});
+
 const up = run([Msg.cases.HintsRendered.make({ labels: ["aa", "as", "ad"] })]).model;
 
 test("showing hints renders markers; nothing to hint ends hint mode at once", () => {

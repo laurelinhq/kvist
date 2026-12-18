@@ -125,6 +125,10 @@ export class TabFreeze {
     else if (!frozen) this.#thawed(false);
   }
 
+  get suspended(): boolean {
+    return this.#wanted || this.#frozen;
+  }
+
   set(frozen: boolean): Promise<void> {
     this.#wanted = frozen;
     this.#pending = this.#pending.then(() => this.#apply(frozen));

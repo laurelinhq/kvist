@@ -187,6 +187,7 @@ export function createWindow(saved: SessionState | null): void {
               Effect.sync(() =>
                 PageIntent.match(message, {
                   EditsChanged: ({ dirty }) => activity.current(contents)?.edits(dirty),
+                  TabUnloadChecked: ({ request, clean }) => page.checkedEdits(request, clean),
                   EditableChanged: ({ editable }) => tabViews.setEditable(contents, editable),
                   HintClicked: ({ point }) => tabViews.tabFor(contents)?.click(point),
                   HintsEnded: () => vim.dispatch(VimMsgs.cases.HintsEnded.make({})),

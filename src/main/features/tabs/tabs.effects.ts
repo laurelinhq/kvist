@@ -46,7 +46,10 @@ export const interpret: Interpret<Msg, Cmd, never, LegacyWindow> = (cmd, dispatc
       ),
     SetFrozen: ({ id, frozen }) => onViews((views) => views.setFrozen(id, frozen)),
     CaptureTab: ({ candidates, manual }) =>
-      onViews((views) => views.prepareSleep(candidates, manual)),
+      Effect.flatMap(
+        Effect.service(LegacyWindow),
+        (window) => window.current?.tabs.prepareSleep(candidates, manual) ?? Effect.void,
+      ),
     DestroyTabView: ({ id }) => onViews((views) => views.destroy(id)),
     FocusTab: ({ id }) => onViews((views) => views.focus(id)),
     SyncTabZoom: ({ id }) => onViews((views) => views.syncZoom(id)),

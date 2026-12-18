@@ -1,4 +1,4 @@
-import { Redacted } from "effect";
+import { Effect, Redacted } from "effect";
 import { savedHistory, type SavedHistory } from "./session-state";
 import type { ContextMenuParams } from "electron";
 import type {
@@ -93,6 +93,7 @@ export const isSettingsUrl = (url: string): boolean =>
  */
 function unlessClosed(link: PageSenders, closed: () => boolean): PageSenders {
   return {
+    checkEdits: () => Effect.suspend(() => (closed() ? Effect.succeed(false) : link.checkEdits())),
     pageBlur: () => closed() || link.pageBlur(),
     pageScroll: (command) => closed() || link.pageScroll(command),
     hintsShow: () => closed() || link.hintsShow(),
@@ -337,6 +338,18 @@ export class Tab {
     } catch {
       return null;
     }
+  }
+
+  checkEdits(): Effect.Effect<boolean> {
+    return Effect.suspend(() => {
+      const load = this.#load;
+      const url = this.#url;
+
+      return Effect.map(
+        this.#toPage.checkEdits(),
+        (clean) => clean && !this.#closed && load === this.#load && url === this.#url,
+      );
+    });
   }
 
   captureHistory(url: string): SavedHistory | null {

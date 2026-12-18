@@ -1,8 +1,9 @@
 import { EventEmitter } from "node:events";
-import { Redacted } from "effect";
+import { Deferred, Effect, Redacted, Stream } from "effect";
 import { expect, test, vi } from "vite-plus/test";
 import type { FindResult } from "../shared/schema/browser";
-import type { PageSenders } from "./links";
+import { PageEvent } from "../shared/rpc/page";
+import { pageLink, type PageSenders } from "./links";
 import { errorPageTarget, formatErrorPageUrl } from "./error-page";
 import type { PageHost } from "./page-host";
 import { savedHistory } from "./session-state";
@@ -156,6 +157,7 @@ function recordSends(sent: { channel: string; payload?: unknown }[]): PageSender
       void sent.push(payload === undefined ? { channel } : { channel, payload });
 
   return {
+    checkEdits: () => Effect.succeed(false),
     pageBlur: record("pageBlur"),
     pageScroll: record("pageScroll"),
     hintsShow: record("hintsShow"),
@@ -420,6 +422,47 @@ test("same-URL replaceState keeps Back and Forward alongside new fallback state"
   host.webContents.navigationHistory.getAllEntries.mockReturnValue([{ url: route, title: "Next" }]);
   host.emit("did-navigate-in-page", EVENT, route, true);
   expect(Redacted.value(tab.captureHistory(route)!).entries.map(({ url }) => url)).toEqual([route]);
+});
+
+test("the unload check waits for a reply with the same request ID", async () => {
+  const page = pageLink();
+
+  const clean = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* page.events.stream.pipe(
+          Stream.runForEach((event) =>
+            Effect.sync(() => {
+              if (!PageEvent.guards.TabUnloadCheckRequested(event)) return;
+              page.checkedEdits(event.request - 1, false);
+              page.checkedEdits(event.request, true);
+            }),
+          ),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+
+        return yield* page.send.checkEdits();
+      }),
+    ),
+  );
+
+  expect(clean).toBe(true);
+});
+
+test("a clean acknowledgment for a previous document cannot approve unloading", async () => {
+  const reply = Deferred.makeUnsafe<boolean>();
+
+  const { host, tab } = createTab({
+    connect: () => ({ ...recordSends([]), checkEdits: () => Deferred.await(reply) }),
+  });
+
+  host.state.url = "https://a.example";
+  host.emit("did-navigate", EVENT);
+  const pending = Effect.runPromise(tab.checkEdits());
+  host.emit("did-navigate", EVENT);
+  await Effect.runPromise(Deferred.succeed(reply, true));
+
+  expect(await pending).toBe(false);
 });
 
 test("downloads close only new tabs that have not committed a page", () => {
