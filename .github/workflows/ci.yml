@@ -22,3 +22,67 @@ jobs:
       - run: vp run build
 
       - run: vp run test
+
+  perf:
+    name: Performance budgets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: voidzero-dev/setup-vp@v1.22.1
+        with:
+          node-version-file: ".node-version"
+          cache: true
+
+      # Ubuntu 24.04 blocks the user namespaces that Chromium's sandbox needs.
+      - name: Install xvfb and allow the sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - run: vp run build
+
+      - name: Check the budgets
+        id: check
+        continue-on-error: true
+        env:
+          BASE: origin/${{ github.base_ref || 'main' }}
+        run: xvfb-run -a node tools/perf/perf.ts check --no-adblock --json perf-check.json --base "$BASE"
+
+      - name: Save the main branch's numbers
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: perf-check
+          path: perf-check.json
+          if-no-files-found: ignore
+
+      - name: Compare with main
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          [ -f perf-check.json ] || exit 0
+          main=()
+          run_id=$(gh run list --workflow ci.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run_id" ] && gh run download "$run_id" --name perf-check --dir main-perf; then
+            main=(main-perf/perf-check.json)
+          fi
+          node tools/perf/perf.ts check-report perf-check.json "${main[@]}" > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$SAME_REPO" = true ]; then
+            gh pr comment "$PR" --edit-last --create-if-none --body-file comment.md
+          fi
+
+      - name: Fail when a budget is broken
+        if: steps.check.outcome == 'failure'
+        run: exit 1
