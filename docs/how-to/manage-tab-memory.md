@@ -62,9 +62,10 @@ A form reset clears protection only for fields that still belong to that
 form and return to their defaults. If a field moves or disappears, Kvist
 may keep the page loaded until you navigate away.
 
-Some custom editors keep drafts in scripts without sending browser editing
-events. Kvist cannot detect those drafts. Use `:tab.keep-loaded` while
-working in those editors, and save before closing the window.
+Kvist uses browser-generated editing events. Some custom editors keep
+drafts in scripts without those events. Kvist cannot detect those drafts.
+Use `:tab.keep-loaded` while working in those editors, and save before
+closing the window.
 
 ## What comes back
 

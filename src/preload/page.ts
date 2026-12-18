@@ -146,6 +146,7 @@ function reportEdits(): void {
 }
 
 function changed(event: Event): void {
+  if (!event.isTrusted) return;
   const target = event.composedPath()[0];
 
   if (!(target instanceof Element)) return;
