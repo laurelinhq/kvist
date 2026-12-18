@@ -1,4 +1,10 @@
-import { type BaseWindow, clipboard, type WebContents, WebContentsView } from "electron";
+import {
+  type BaseWindow,
+  clipboard,
+  type WebContents,
+  WebContentsView,
+  type WebFrameMain,
+} from "electron";
 import { Effect, type Scope, Semaphore } from "effect";
 import type { SavedHistory } from "./session-state";
 import type { Rect, TabId } from "../shared/schema/browser";
@@ -29,7 +35,7 @@ export interface TabViewHooks {
   titled(tab: TabId, load: number, title: string): void;
   /** The tab is closed or dead. */
   gone(tab: TabId): void;
-  settingsOwner(except: TabId): TabId | undefined;
+  settingsOwner(except?: TabId): TabId | undefined;
   leftSettings(): void;
   inPageNavigation(page: PageContents, url: string): void;
   external(
@@ -117,6 +123,15 @@ export class TabViews {
   /** The tab's whole webContents, for agent tooling that needs more than `PageContents`. */
   webContentsOf(id: TabId): WebContents | undefined {
     return this.#views.get(id)?.webContents;
+  }
+
+  settingsFrame(): WebFrameMain | undefined {
+    const owner = this.#hooks.settingsOwner();
+
+    if (owner === undefined || !this.#tabs.get(owner)?.hasSettingsDocument) return undefined;
+    const contents = this.webContentsOf(owner);
+
+    return contents && !contents.isDestroyed() ? contents.mainFrame : undefined;
   }
 
   tabFor(contents: PageContents): Tab | undefined {

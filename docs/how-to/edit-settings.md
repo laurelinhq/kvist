@@ -109,8 +109,8 @@ The page checks what it is sent and refuses:
   layout table. Both sections write the same fields, so they must agree.
 
 The page also refuses to save while a setup preview is active. Finish or cancel
-the wizard first. Only requests from the `kvist://settings` frame are accepted,
-so a web page cannot drive it.
+the wizard first. Only the Settings tab can send changes. Other web pages
+and duplicate Settings pages cannot make changes.
 
 ## Limits
 

@@ -187,6 +187,10 @@ export class Tab {
     return this.#findResult;
   }
 
+  get hasSettingsDocument(): boolean {
+    return !this.#closed && this.#load > 0 && isSettingsUrl(this.#documentUrl);
+  }
+
   get shouldDiscardAfterDownload(): boolean {
     return !this.#closed && !this.#restored && this.#page.getURL() === "";
   }

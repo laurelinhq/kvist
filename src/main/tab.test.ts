@@ -903,6 +903,22 @@ test("a newer commit can clear a Settings conflict before replacing the view", a
   expect(tab.snapshot().url).toBe("https://next.example/");
 });
 
+test("a Settings document qualifies only after an admitted commit and while open", () => {
+  const settingsNavigation = vi.fn(() => false);
+  const { host, tab } = createTab({ settingsNavigation });
+
+  tab.navigate("kvist://settings/");
+  expect(tab.hasSettingsDocument).toBe(false);
+  host.emit("did-navigate", EVENT);
+  expect(tab.hasSettingsDocument).toBe(false);
+
+  settingsNavigation.mockReturnValue(true);
+  host.emit("did-navigate", EVENT);
+  expect(tab.hasSettingsDocument).toBe(true);
+  tab.close();
+  expect(tab.hasSettingsDocument).toBe(false);
+});
+
 test("leaving or closing settings ends its preview once", () => {
   const leftSettings = vi.fn();
   const { tab, host } = createTab({ leftSettings });

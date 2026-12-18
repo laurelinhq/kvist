@@ -1,5 +1,5 @@
 import { extname, join, normalize, sep } from "node:path";
-import { app, protocol, session } from "electron";
+import { app, protocol, session, type WebFrameMain } from "electron";
 import { readText } from "./platform";
 import {
   DEFAULT_SETTINGS,
@@ -109,8 +109,8 @@ function isLocalPage(hostname: string): hostname is LocalPage {
 }
 
 /** Must be called after app.whenReady(). */
-export function registerKvistProtocol(): void {
-  stampSettingsRequests(session.defaultSession);
+export function registerKvistProtocol(settingsFrame: () => WebFrameMain | undefined): void {
+  stampSettingsRequests(session.defaultSession, settingsFrame);
   protocol.handle("kvist", async (request) => {
     const url = new URL(request.url);
 

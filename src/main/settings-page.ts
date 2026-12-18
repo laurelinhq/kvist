@@ -392,18 +392,33 @@ export function stampFrameOrigin(
   return origin === undefined ? stamped : { ...stamped, [FRAME_ORIGIN_HEADER]: origin };
 }
 
-const originOf = (frame: WebFrameMain | null | undefined): string | undefined => {
+const originOf = (frame: Pick<WebFrameMain, "origin">): string | undefined => {
   try {
-    return frame?.origin;
+    return frame.origin;
   } catch {
     // A frame disposed mid-request throws on access; unnamed means refused.
     return undefined;
   }
 };
 
-export function stampSettingsRequests(session: Session): void {
+export function stampSettingsFrame(
+  headers: Readonly<Record<string, string>>,
+  frame: Pick<WebFrameMain, "origin"> | null | undefined,
+  owner: Pick<WebFrameMain, "origin"> | undefined,
+): Record<string, string> {
+  const origin = frame && frame === owner ? originOf(frame) : undefined;
+
+  return stampFrameOrigin(headers, origin);
+}
+
+export function stampSettingsRequests(
+  session: Session,
+  settingsFrame: () => WebFrameMain | undefined,
+): void {
   session.webRequest.onBeforeSendHeaders({ urls: [`${SETTINGS_ORIGIN}/*`] }, (details, callback) =>
-    callback({ requestHeaders: stampFrameOrigin(details.requestHeaders, originOf(details.frame)) }),
+    callback({
+      requestHeaders: stampSettingsFrame(details.requestHeaders, details.frame, settingsFrame()),
+    }),
   );
 }
 
@@ -412,7 +427,8 @@ export const isFromSettingsPage = (request: Request): boolean =>
 
 export async function handleSettingsRequest(request: Request): Promise<Response> {
   try {
-    if (!isFromSettingsPage(request)) return json({ error: "cross-origin request" }, 403);
+    if (!isFromSettingsPage(request))
+      return json({ error: "request not from the Settings tab" }, 403);
 
     const path = new URL(request.url).pathname;
 

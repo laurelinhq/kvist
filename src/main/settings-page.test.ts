@@ -6,6 +6,7 @@ import {
   isFromSettingsPage,
   renderSettingsFiles,
   stampFrameOrigin,
+  stampSettingsFrame,
 } from "./settings-page";
 
 test("settings render layout and token changes without losing unrelated config", () => {
@@ -169,6 +170,19 @@ test("only requests main stamped as the settings page are accepted", () => {
       }),
     ),
   ).toBe(false);
+});
+
+test("only the owner's main frame can receive the Settings stamp", () => {
+  const owner = { origin: "kvist://settings" };
+  const duplicate = { origin: "kvist://settings" };
+  const headers = { "X-Kvist-Frame-Origin": owner.origin, accept: "application/json" };
+
+  expect(stampSettingsFrame(headers, owner, owner)).toEqual({
+    accept: "application/json",
+    [FRAME_ORIGIN_HEADER]: owner.origin,
+  });
+  expect(stampSettingsFrame(headers, duplicate, owner)).toEqual({ accept: "application/json" });
+  expect(stampSettingsFrame(headers, owner, undefined)).toEqual({ accept: "application/json" });
 });
 
 test("a page cannot forge the frame stamp", () => {
