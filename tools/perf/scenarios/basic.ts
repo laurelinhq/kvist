@@ -17,6 +17,7 @@ export const startup: Scenario = {
   name: "startup",
   summary: "Launch and wait for the first tab.",
   quick: true,
+  check: true,
   run: async ({ launch }) => {
     const kvist = await launch();
 
@@ -47,6 +48,7 @@ export const idle: Scenario = {
   name: "idle",
   summary: "One blank tab, quiet for 5 s.",
   quick: true,
+  check: true,
   run: async ({ launch }) => {
     const kvist = await launch();
 
@@ -63,6 +65,7 @@ export const heavy: Scenario = {
   name: "heavy",
   summary: "Open one generated heavy page.",
   quick: false,
+  check: false,
   run: async ({ launch }) => {
     const kvist = await launch();
 

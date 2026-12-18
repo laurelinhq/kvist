@@ -253,6 +253,8 @@ export default defineConfig({
     // Keeps light-dark() native. The polyfill for older targets only hears
     // color-scheme from our own sheets, so config.css could not switch it.
     cssTarget: "chrome123",
+    // `pnpm perf check` sums each document's chunks from the manifest.
+    manifest: true,
     // Four documents: chrome HTML can never overlap a tab's native layer,
     // so the completion menu, the command palette and the setup wizard each
     // paint in a `WebContentsView` of their own above it.

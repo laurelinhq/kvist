@@ -2,6 +2,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DriveError } from "../drive/session.ts";
+import { MissingBuild } from "./bundles.ts";
+import { check, CheckError } from "./checker.ts";
+import { commentTable, failed, type Report, verdictTable } from "./check.ts";
 import { compareTable, coverageNotes, formatValue, type Results } from "./results.ts";
 import { PERF_DIR, run } from "./runner.ts";
 import { SCENARIOS } from "./scenarios/index.ts";
@@ -19,7 +22,18 @@ const USAGE = `pnpm perf <command>
     --threshold n               smallest change to flag, as a share (default 0.05)
     --changed                   show only flagged metrics
   show <file>                   the medians in one results file
-  list                          the scenarios`;
+  list                          the scenarios
+  check [options]               fail when a budget in tools/perf/budgets.ts is broken
+    --static                    bundle sizes and query plans only; Electron does not start
+    --timing                    also play every scenario a budget names, 3 runs each
+    --results file              check a results file instead of running scenarios
+    --repeat n                  runs per scenario (default 1, or 3 with --timing)
+    --no-adblock                run with ad blocking off
+    --json file                 write the verdicts, for CI
+    --save-results file         also write the scenario results, as \`run\` does
+    --base ref                  list the budgets this branch raised compared with ref
+  check-report <pr.json> [main.json]
+                                the PR comment for two check reports`;
 
 const DEFAULT_REPEAT = 3;
 
@@ -34,7 +48,7 @@ interface Flags {
   readonly named: ReadonlyMap<string, string>;
 }
 
-const SWITCHES = new Set(["quick", "no-adblock", "trace", "changed"]);
+const SWITCHES = new Set(["quick", "no-adblock", "trace", "changed", "static", "timing"]);
 
 function flags(args: ReadonlyArray<string>): Flags {
   const rest: string[] = [];
@@ -177,8 +191,93 @@ function compare(args: ReadonlyArray<string>): void {
   );
 }
 
+const readReport = (path: string): Report =>
+  // SAFETY: only `pnpm perf check --json` writes these files, from a `Report`.
+  JSON.parse(readFileSync(resolve(path), "utf8")) as Report;
+
+async function checkCommand(args: ReadonlyArray<string>): Promise<void> {
+  const { named } = flags(args);
+  const staticOnly = named.has("static");
+  const timing = named.has("timing");
+  const repeat = Number(named.get("repeat") ?? (timing ? DEFAULT_REPEAT : 1));
+
+  if (!Number.isInteger(repeat) || repeat < 1) usage("--repeat needs a whole number above 0");
+
+  if (staticOnly && (timing || named.has("results"))) {
+    usage("--static cannot be combined with --timing or --results");
+  }
+
+  const interruption = new AbortController();
+
+  const interrupt = (): void => {
+    if (interruption.signal.aborted) return;
+    process.stderr.write("perf: interrupted; cleaning up this run\n");
+    interruption.abort();
+  };
+
+  process.on("SIGINT", interrupt);
+
+  const checked = await check({
+    staticOnly,
+    timing,
+    resultsFile: named.get("results"),
+    repeat,
+    adblock: !named.has("no-adblock"),
+    base: named.get("base"),
+    signal: interruption.signal,
+  })
+    .catch((error: Error) => {
+      if (!interruption.signal.aborted) throw error;
+      process.exitCode = 130;
+
+      return undefined;
+    })
+    .finally(() => process.off("SIGINT", interrupt));
+
+  if (checked === undefined) return;
+  const { report, runErrors, results } = checked;
+  const saved = named.get("save-results");
+
+  if (saved !== undefined && results !== undefined) {
+    mkdirSync(dirname(resolve(saved)), { recursive: true });
+    writeFileSync(resolve(saved), `${JSON.stringify(results, null, 2)}\n`);
+  }
+
+  const out = named.get("json");
+
+  if (out !== undefined) {
+    mkdirSync(dirname(resolve(out)), { recursive: true });
+    writeFileSync(resolve(out), `${JSON.stringify(report, null, 2)}\n`);
+  }
+
+  process.stdout.write(verdictTable(report.verdicts));
+
+  if (report.raised.length > 0) {
+    process.stdout.write("\nBudgets raised compared with the base:\n");
+
+    for (const item of report.raised) {
+      process.stdout.write(`- ${item.id}: ${item.change}. Why: ${item.why}\n`);
+    }
+  }
+
+  for (const error of runErrors) process.stderr.write(`perf: failed run: ${error}\n`);
+
+  if (failed(report.verdicts).length > 0 || runErrors.length > 0) process.exitCode = 1;
+}
+
+function checkReport([
+  pr = usage("check-report needs the PR's report"),
+  main,
+]: ReadonlyArray<string>): void {
+  process.stdout.write(
+    commentTable(readReport(pr), main === undefined ? undefined : readReport(main)),
+  );
+}
+
 const commands = {
   run: runCommand,
+  check: checkCommand,
+  "check-report": async (args: ReadonlyArray<string>) => checkReport(args),
   compare: async (args: ReadonlyArray<string>) => compare(args),
   show: async (args: ReadonlyArray<string>) => show(args),
   list: async () =>
@@ -190,6 +289,12 @@ const commands = {
 
 const isCommand = (name: string): name is keyof typeof commands => Object.hasOwn(commands, name);
 
+const isExpected = (error: unknown): error is Error =>
+  error instanceof UsageError ||
+  error instanceof DriveError ||
+  error instanceof MissingBuild ||
+  error instanceof CheckError;
+
 const [name = "help", ...args] = process.argv.slice(2);
 
 try {
@@ -197,7 +302,7 @@ try {
 
   await commands[name](args);
 } catch (error) {
-  if (!(error instanceof UsageError || error instanceof DriveError)) throw error;
+  if (!isExpected(error)) throw error;
   process.stderr.write(`perf: ${error.message}\n`);
   process.exit(1);
 }
