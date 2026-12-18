@@ -145,6 +145,7 @@ export const Cmd = Schema.TaggedUnion({
   StampBackground: { id: TabId },
   SetFrozen: { id: TabId, frozen: Schema.Boolean },
   CaptureTab: { candidates: Schema.Array(UnloadAttempt) },
+  CaptureTimedTabs: { idle: Schema.Array(UnloadAttempt), pressure: Schema.Array(UnloadAttempt) },
   DestroyTabView: { id: TabId },
   FocusTab: { id: TabId },
   /** Re-read the zoom the session applied while the tab was hidden. */
@@ -510,12 +511,15 @@ export function update(msg: Msg, model: Model): Result {
         policy: model.unloadPolicyRevision,
       });
 
-      const cmds: Cmd[] = Array.from(unload, (id) =>
-        C.CaptureTab.make({ candidates: [attempt(id)] }),
-      );
+      const cmds: Cmd[] = [];
 
-      if (candidates.length > 0)
-        cmds.push(C.CaptureTab.make({ candidates: candidates.map(attempt) }));
+      if (unload.size > 0 || candidates.length > 0)
+        cmds.push(
+          C.CaptureTimedTabs.make({
+            idle: Array.from(unload, attempt),
+            pressure: candidates.map(attempt),
+          }),
+        );
 
       if (freeze.size === 0) return next(model, cmds);
 

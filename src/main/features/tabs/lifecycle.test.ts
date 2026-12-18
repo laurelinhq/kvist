@@ -29,9 +29,11 @@ test("unload wins at its boundary and pressure takes only the oldest eligible ta
   expect([...due(model, 5050, false).unload]).toEqual([2]);
   expect([...due(model, 5050, false).freeze]).toEqual([1]);
   expect(due(model, 200, true).candidates).toEqual([2, 1]);
+  expect(due(model, 5050, true).candidates).toEqual([1]);
   expect(update(M.TabTimersChecked.make({ at: 200, pressure: true }), model).cmds).toEqual([
-    Cmd.cases.CaptureTab.make({
-      candidates: [
+    Cmd.cases.CaptureTimedTabs.make({
+      idle: [],
+      pressure: [
         { id: 2, period: 2, policy: 0 },
         { id: 1, period: 1, policy: 0 },
       ],
@@ -156,10 +158,10 @@ test.each([false, true])(
     const at = pressure ? 100 : 6000;
 
     const command = update(M.TabTimersChecked.make({ at, pressure }), model).cmds.find(
-      Cmd.guards.CaptureTab,
+      Cmd.guards.CaptureTimedTabs,
     )!;
 
-    const attempt = command.candidates[0]!;
+    const attempt = (pressure ? command.pressure : command.idle)[0]!;
 
     const history = savedHistory(tabs[attempt.id - 1]!.url, {
       entries: [tabs[attempt.id - 1]],

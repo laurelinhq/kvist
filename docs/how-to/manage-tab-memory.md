@@ -38,6 +38,8 @@ cannot resume a tab, select it again to retry. Freezing is off by default.
 Kvist normally unloads idle tabs after 30 minutes.
 Low-memory unloading is separate and off by default. Turn it on to let
 Kvist unload the least recently used eligible tab before the timer expires.
+If overdue tabs cannot safely unload, Kvist tries the next eligible tab
+when memory is low.
 
 To keep every tab running, set both timers to `"off"`, leave memory-pressure
 unloading off and set `restore = "eager"`. The restore option takes effect

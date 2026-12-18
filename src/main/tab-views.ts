@@ -1,5 +1,5 @@
 import { type BaseWindow, clipboard, type WebContents, WebContentsView } from "electron";
-import { Effect, type Scope } from "effect";
+import { Effect, type Scope, Semaphore } from "effect";
 import type { SavedHistory } from "./session-state";
 import type { Rect, TabId } from "../shared/schema/browser";
 import { count } from "./agent/perf";
@@ -67,6 +67,7 @@ export class TabViews {
   readonly #freezers = new Map<TabId, TabFreeze>();
   readonly #tabs = new Map<TabId, Tab>();
   readonly #checkingEdits = new Set<Tab>();
+  readonly #timedSleep = Semaphore.makeUnsafe(1);
   /**
    * The views, kept beside the tabs. A page that dies takes its webContents
    * first; unparenting afterwards hangs the process, so a dead tab's view is
@@ -200,7 +201,7 @@ export class TabViews {
     });
   }
 
-  prepareSleep(candidates: ReadonlyArray<UnloadAttempt>): Effect.Effect<void> {
+  prepareSleep(candidates: ReadonlyArray<UnloadAttempt>): Effect.Effect<boolean> {
     return Effect.gen({ self: this }, function* () {
       for (const attempt of candidates) {
         const { id } = attempt;
@@ -228,14 +229,29 @@ export class TabViews {
             }),
         );
 
-        if (slept) return;
+        if (slept) return true;
       }
 
       const attempt = candidates[0];
 
       if (attempt?.policy === null)
         this.#hooks.dispatch(Msg.cases.TabSleepPrepared.make({ attempt, history: null }));
+
+      return false;
     });
+  }
+
+  prepareTimedSleep(
+    idle: ReadonlyArray<UnloadAttempt>,
+    pressure: ReadonlyArray<UnloadAttempt>,
+  ): Effect.Effect<void> {
+    return Effect.gen({ self: this }, function* () {
+      const unloaded = yield* Effect.forEach(idle, (attempt) => this.prepareSleep([attempt]), {
+        concurrency: "unbounded",
+      });
+
+      if (!unloaded.some(Boolean)) yield* this.prepareSleep(pressure);
+    }).pipe(this.#timedSleep.withPermitsIfAvailable(1), Effect.asVoid);
   }
 
   capture(id: TabId, url: string): SavedHistory | null {

@@ -53,17 +53,20 @@ export function due(model: Model, at: number, pressure: boolean) {
   for (const [id, { since }] of model.background) {
     if (!eligible(model, id)) continue;
 
-    if (pressure && model.timers.pressure) candidates.push(id);
-
     const age = at - since;
 
-    if (unloadAfter !== null && age >= unloadAfter) unload.add(id);
-    else if (freezeAfter !== null && age >= freezeAfter && !model.frozen.has(id)) freeze.add(id);
+    if (unloadAfter !== null && age >= unloadAfter) {
+      unload.add(id);
+      continue;
+    }
+
+    if (pressure && model.timers.pressure) candidates.push(id);
+
+    if (freezeAfter !== null && age >= freezeAfter && !model.frozen.has(id)) freeze.add(id);
   }
 
   // Native checks (such as an unchecked subframe) may rule out the first choice.
-  if (unload.size > 0) candidates.length = 0;
-  else if (candidates.length > 0) {
+  if (candidates.length > 0) {
     candidates.sort((a, b) => model.background.get(a)!.since - model.background.get(b)!.since);
     freeze.delete(candidates[0]!);
   }

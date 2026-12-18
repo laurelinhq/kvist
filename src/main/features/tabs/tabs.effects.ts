@@ -46,9 +46,13 @@ export const interpret: Interpret<Msg, Cmd, never, LegacyWindow> = (cmd, dispatc
       ),
     SetFrozen: ({ id, frozen }) => onViews((views) => views.setFrozen(id, frozen)),
     CaptureTab: ({ candidates }) =>
+      Effect.flatMap(Effect.service(LegacyWindow), (window) =>
+        Effect.asVoid(window.current?.tabs.prepareSleep(candidates) ?? Effect.void),
+      ),
+    CaptureTimedTabs: ({ idle, pressure }) =>
       Effect.flatMap(
         Effect.service(LegacyWindow),
-        (window) => window.current?.tabs.prepareSleep(candidates) ?? Effect.void,
+        (window) => window.current?.tabs.prepareTimedSleep(idle, pressure) ?? Effect.void,
       ),
     DestroyTabView: ({ id }) => onViews((views) => views.destroy(id)),
     FocusTab: ({ id }) => onViews((views) => views.focus(id)),
