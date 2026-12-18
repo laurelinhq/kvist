@@ -1,4 +1,4 @@
-import { Effect, Redacted } from "effect";
+import { Effect, type Fiber, Redacted, type Scope } from "effect";
 import { savedHistory, type SavedHistory } from "./session-state";
 import type { ContextMenuParams } from "electron";
 import type {
@@ -154,6 +154,7 @@ export class Tab {
     callbacks: TabCallbacks,
     zoom: ZoomStoreAccess,
     url: string,
+    scope: Scope.Scope,
     restored = false,
   ) {
     this.id = id;
@@ -166,7 +167,7 @@ export class Tab {
     this.#title = url;
     this.#url = url;
     this.#documentUrl = url;
-    this.#track();
+    this.#track(scope);
   }
 
   /** Identity for the sender checks; a webContents is its own answer. */
@@ -184,6 +185,12 @@ export class Tab {
 
   get findResult(): FindResult | null {
     return this.#findResult;
+  }
+
+  get hasSettingsDocument(): boolean {
+    return (
+      !this.#closed && !this.#settingsLeft && this.#load > 0 && isSettingsUrl(this.#documentUrl)
+    );
   }
 
   get shouldDiscardAfterDownload(): boolean {
@@ -601,12 +608,18 @@ export class Tab {
     this.#page.stopFindInPage("clearSelection");
   }
 
-  #track(): void {
+  #track(scope: Scope.Scope): void {
     const webContents = this.#page;
     let navigation = 0;
     let lastEntry: number | undefined;
     let waitingForNavigation = false;
     let recoveryQueued = false;
+    let returnStartTimeout: Fiber.Fiber<void> | undefined;
+
+    const clearReturnStartTimeout = (): void => {
+      returnStartTimeout?.interruptUnsafe();
+      returnStartTimeout = undefined;
+    };
 
     let rejectedSettings: {
       history: SavedHistory | null;
@@ -622,7 +635,7 @@ export class Tab {
         recoveryQueued = false;
         const rejected = rejectedSettings;
 
-        if (this.#closed || !rejected || waitingForNavigation) return;
+        if (this.#closed || !rejected || waitingForNavigation || returnStartTimeout) return;
         const index = rejected.priorIndex;
         const history = webContents.navigationHistory;
 
@@ -635,8 +648,20 @@ export class Tab {
           history.getEntryAtIndex(index)?.url === this.#url
         ) {
           rejected.triedReturn = true;
+
+          // Beforeunload can delay did-start-navigation past the next main-process turn.
+          returnStartTimeout = Effect.runSync(
+            Effect.sleep("5 seconds").pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  returnStartTimeout = undefined;
+                  recoverSettings();
+                }),
+              ),
+              Effect.forkIn(scope, { startImmediately: true }),
+            ),
+          );
           history.goToIndex(index);
-          recoverSettings();
 
           return;
         }
@@ -765,7 +790,10 @@ export class Tab {
         return;
       }
 
-      if (rejectedSettings && !isInPlace) waitingForNavigation = true;
+      if (rejectedSettings && !isInPlace) {
+        waitingForNavigation = true;
+        clearReturnStartTimeout();
+      }
 
       if (errorPageTarget(url) === null) this.#failedUrl = null;
     });
@@ -800,10 +828,10 @@ export class Tab {
     };
 
     webContents.on("did-navigate", () => {
-      const previous = this.#documentUrl;
       const committed = webContents.getURL();
       ++navigation;
 
+      clearReturnStartTimeout();
       waitingForNavigation = false;
 
       // A cached traversal can commit past the deferred stop.
@@ -833,7 +861,9 @@ export class Tab {
       if (this.#recovery && (this.#load > 0 || this.#navigation !== this.#recovery.navigation))
         this.#recovery = null;
 
+      this.#leaveSettings();
       this.#documentUrl = committed;
+      this.#settingsLeft = false;
       this.#load += 1;
       this.#routedAway = false;
       // The menu's document is gone, and with it the menu; only the stash
@@ -849,13 +879,6 @@ export class Tab {
       }
 
       trackUrl();
-
-      if (isSettingsUrl(previous) && !isSettingsUrl(committed) && !this.#settingsLeft) {
-        this.#settingsLeft = true;
-        this.#on.leftSettings();
-      } else if (isSettingsUrl(committed)) {
-        this.#settingsLeft = false;
-      }
 
       this.#applyOriginZoom();
       // The URL Chromium actually committed, not the one the strip shows: an
@@ -931,7 +954,7 @@ export class Tab {
   }
 
   #leaveSettings(): void {
-    if (this.#settingsLeft || !isSettingsUrl(this.#url)) return;
+    if (!this.hasSettingsDocument) return;
     this.#settingsLeft = true;
     this.#on.leftSettings();
   }

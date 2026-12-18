@@ -267,10 +267,12 @@ async function state(): Promise<SettingsSnapshot> {
   );
 }
 
-function checkRequest(revision: number, saving: boolean): UserConfig {
+function checkRequest(generation: number, revision: number, saving: boolean): UserConfig {
   const model = mainStore().get();
   const owner = model.config.preview?.owner;
   const base = model.config.loaded;
+
+  if (model.settings.generation !== generation) throw new Error("the Settings page has changed");
 
   if (base === null) throw new Error("settings are still loading");
 
@@ -282,11 +284,15 @@ function checkRequest(revision: number, saving: boolean): UserConfig {
   return base;
 }
 
-async function prepare(draft: SettingsDraft, revision: number): Promise<SettingsResult> {
-  const base = checkRequest(revision, false);
+async function prepare(
+  draft: SettingsDraft,
+  revision: number,
+  generation: number,
+): Promise<SettingsResult> {
+  const base = checkRequest(generation, revision, false);
   const [source, catalog] = await Promise.all([loadSource(), loadCatalog()]);
 
-  checkRequest(revision, false);
+  checkRequest(generation, revision, false);
   const problem = validateDraft(draft, catalog, base);
 
   if (problem !== undefined) throw new Error(problem);
@@ -299,18 +305,22 @@ async function prepare(draft: SettingsDraft, revision: number): Promise<Settings
     Effect.flatMap(Effect.service(ConfigFiles), (service) => service.preview(files)),
   );
 
-  checkRequest(revision, false);
+  checkRequest(generation, revision, false);
 
   return { config: loaded.config, problems: loaded.problems };
 }
 
-async function previewCurrent(request: SettingsPreviewRequest): Promise<SettingsSnapshot> {
-  const result = await prepare(request.draft, request.revision);
+async function previewCurrent(
+  request: SettingsPreviewRequest,
+  generation: number,
+): Promise<SettingsSnapshot> {
+  const result = await prepare(request.draft, request.revision, generation);
   const catalog = await loadCatalog();
 
-  checkRequest(request.revision, false);
+  checkRequest(generation, request.revision, false);
   mainStore().dispatch(
     SettingsMsg.cases.SettingsPreviewLoaded.make({
+      generation,
       revision: request.revision,
       draft: request.draft,
       config: result.config,
@@ -320,11 +330,12 @@ async function previewCurrent(request: SettingsPreviewRequest): Promise<Settings
   return snapshot(result, request.draft, catalog, request.revision);
 }
 
-async function save(request: SettingsSaveRequest): Promise<SettingsSnapshot> {
-  const base = checkRequest(request.revision, true);
+async function writeSettings(input: Request, generation: number) {
+  const request = Schema.decodeUnknownSync(SettingsSaveRequest)(await input.json());
+  const base = checkRequest(generation, request.revision, true);
   const catalog = await loadCatalog();
 
-  checkRequest(request.revision, true);
+  checkRequest(generation, request.revision, true);
   const problem = validateDraft(request.draft, catalog, base);
 
   if (problem !== undefined) throw new Error(problem);
@@ -336,7 +347,7 @@ async function save(request: SettingsSaveRequest): Promise<SettingsSnapshot> {
     Effect.flatMap(Effect.service(ConfigFiles), (service) =>
       service.writeSetup((source) => {
         try {
-          checkRequest(request.revision, true);
+          checkRequest(generation, request.revision, true);
 
           return Result.succeed(renderSettingsFiles(source, base, request.draft, recipe));
         } catch (error) {
@@ -345,13 +356,31 @@ async function save(request: SettingsSaveRequest): Promise<SettingsSnapshot> {
       }),
     ),
   );
-  const latest = mainStore().get();
 
-  if (request.revision !== latest.settings.revision) return state();
-  mainStore().dispatch(SettingsMsg.cases.SettingsSaved.make({}));
+  return { request, catalog };
+}
+
+async function save(input: Request, generation: number): Promise<SettingsSnapshot> {
+  let written: Awaited<ReturnType<typeof writeSettings>>;
+
+  try {
+    written = await writeSettings(input, generation);
+  } catch (error) {
+    mainStore().dispatch(SettingsMsg.cases.SettingsSaveFailed.make({}));
+    throw error;
+  }
+
+  const { request, catalog } = written;
+
+  mainStore().dispatch(
+    SettingsMsg.cases.SettingsSaved.make({ generation, revision: request.revision }),
+  );
 
   const model = mainStore().get();
   const config = model.config.current;
+
+  if (generation !== model.settings.generation || request.revision !== model.settings.revision)
+    return state();
 
   if (config === null) throw new Error("settings are still loading");
 
@@ -374,45 +403,58 @@ async function revert(request: SettingsRevertRequest): Promise<SettingsSnapshot>
   return { ...result, revision: request.revision };
 }
 
-/**
- * Electron hands `protocol.handle` no Origin, Referer or Sec-Fetch-Site, and
- * any website can reach the endpoints with no preflight. So main names the
- * requesting frame itself, overwriting whatever the page sent.
- */
-export const FRAME_ORIGIN_HEADER = "x-kvist-frame-origin";
+export const SETTINGS_GENERATION_HEADER = "x-kvist-settings-generation";
 
-export function stampFrameOrigin(
-  headers: Readonly<Record<string, string>>,
-  origin: string | undefined,
-): Record<string, string> {
-  const stamped = Object.fromEntries(
-    Object.entries(headers).filter(([name]) => name.toLowerCase() !== FRAME_ORIGIN_HEADER),
-  );
-
-  return origin === undefined ? stamped : { ...stamped, [FRAME_ORIGIN_HEADER]: origin };
-}
-
-const originOf = (frame: WebFrameMain | null | undefined): string | undefined => {
+const originOf = (frame: Pick<WebFrameMain, "origin">): string | undefined => {
   try {
-    return frame?.origin;
+    return frame.origin;
   } catch {
     // A frame disposed mid-request throws on access; unnamed means refused.
     return undefined;
   }
 };
 
-export function stampSettingsRequests(session: Session): void {
+export function stampSettingsFrame(
+  headers: Readonly<Record<string, string>>,
+  frame: Pick<WebFrameMain, "origin"> | null | undefined,
+  owner: Pick<WebFrameMain, "origin"> | undefined,
+  generation: number,
+) {
+  const stamped = Object.fromEntries(
+    Object.entries(headers).filter(([name]) => name.toLowerCase() !== SETTINGS_GENERATION_HEADER),
+  );
+
+  // Stamp only the admitted main frame, and overwrite anything the page supplied.
+  if (!frame || frame !== owner || originOf(frame) !== SETTINGS_ORIGIN) return stamped;
+
+  return { ...stamped, [SETTINGS_GENERATION_HEADER]: String(generation) };
+}
+
+export function stampSettingsRequests(
+  session: Session,
+  settingsFrame: () => WebFrameMain | undefined,
+): void {
   session.webRequest.onBeforeSendHeaders({ urls: [`${SETTINGS_ORIGIN}/*`] }, (details, callback) =>
-    callback({ requestHeaders: stampFrameOrigin(details.requestHeaders, originOf(details.frame)) }),
+    callback({
+      requestHeaders: stampSettingsFrame(
+        details.requestHeaders,
+        details.frame,
+        settingsFrame(),
+        mainStore().get().settings.generation,
+      ),
+    }),
   );
 }
 
-export const isFromSettingsPage = (request: Request): boolean =>
-  request.headers.get(FRAME_ORIGIN_HEADER) === SETTINGS_ORIGIN;
+export const isFromSettingsPage = (request: Request, generation: number): boolean =>
+  request.headers.get(SETTINGS_GENERATION_HEADER) === String(generation);
 
 export async function handleSettingsRequest(request: Request): Promise<Response> {
   try {
-    if (!isFromSettingsPage(request)) return json({ error: "cross-origin request" }, 403);
+    const { generation } = mainStore().get().settings;
+
+    if (!isFromSettingsPage(request, generation))
+      return json({ error: "request not from the Settings tab" }, 403);
 
     const path = new URL(request.url).pathname;
 
@@ -422,13 +464,17 @@ export async function handleSettingsRequest(request: Request): Promise<Response>
     if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
       return json({ error: "application/json required" }, 415);
 
+    if (path === "/save" && request.method === "POST") return json(await save(request, generation));
+
     const input = await request.json();
 
-    if (path === "/preview" && request.method === "POST")
-      return json(await previewCurrent(Schema.decodeUnknownSync(SettingsPreviewRequest)(input)));
+    if (mainStore().get().settings.generation !== generation)
+      return json({ error: "the Settings page has changed" }, 403);
 
-    if (path === "/save" && request.method === "POST")
-      return json(await save(Schema.decodeUnknownSync(SettingsSaveRequest)(input)));
+    if (path === "/preview" && request.method === "POST")
+      return json(
+        await previewCurrent(Schema.decodeUnknownSync(SettingsPreviewRequest)(input), generation),
+      );
 
     if (path === "/revert" && request.method === "POST")
       return json(await revert(Schema.decodeUnknownSync(SettingsRevertRequest)(input)));

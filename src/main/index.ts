@@ -158,7 +158,15 @@ if (!gotTheLock) {
       ),
     );
     mark("config-applied");
-    registerKvistProtocol();
+    registerKvistProtocol(() => {
+      for (const views of tabManagers) {
+        const frame = views.settingsFrame();
+
+        if (frame) return frame;
+      }
+
+      return undefined;
+    });
 
     // The single prompt queue: permission asks and the session-restore ask
     // share one mechanism, one observer wiring, one keybind set, one IPC

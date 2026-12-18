@@ -461,7 +461,7 @@ function lockEditing(locked) {
 
 async function save() {
   clearTimeout(previewTimer);
-  setState("Saving…");
+  setState("Saving… Keep Settings open until it finishes.");
   lockEditing(true);
 
   try {
@@ -492,15 +492,6 @@ ui.filter.addEventListener("input", filterTokens);
 ui.save.addEventListener("click", save);
 
 ui.revert.addEventListener("click", revert);
-
-window.addEventListener("pagehide", () => {
-  void fetch("/revert", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ revision: latestPreview }),
-    keepalive: true,
-  });
-});
 
 try {
   render(await request("/state", {}));

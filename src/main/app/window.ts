@@ -246,16 +246,7 @@ export function createWindow(saved: SessionState | null): void {
     isBookmarked: (url) => mainStore().get().library.bookmarked.has(url),
     connectPage,
     settingsOwner: (except) => settingsOwner(mainStore().get().tabs.snapshots, except),
-    leftSettings: () => {
-      const model = mainStore().get();
-
-      const revision =
-        model.config.preview?.owner === "settings"
-          ? model.config.preview.revision
-          : model.settings.revision;
-
-      mainStore().dispatch(SettingsMsg.cases.SettingsPageLeft.make({ revision }));
-    },
+    leftSettings: () => mainStore().dispatch(SettingsMsg.cases.SettingsPageLeft.make({})),
     // Both halves of "the URL changed". Styles key on the URL, not the
     // document, so a SPA changing routes is restyled with nothing reloading.
     navigated: (contents, url, tab, load) => {

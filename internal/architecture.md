@@ -184,7 +184,10 @@ JSON to main's protocol handler and gets snapshots back.
 
 That shape fits the job: one page, a handful of forms, and a save that must
 write whole files. Main still owns validation, previewing, and writing. The page
-is never trusted. Only requests from the `kvist://settings` frame are accepted.
+is never trusted. Only the admitted Settings tab’s main frame can call the
+endpoints. A rejected view cannot call them while waiting for recovery.
+Main stamps requests with the current Settings document generation. Leaving
+the document invalidates pending previews, even if they have a newer revision.
 
 ## File layout
 

@@ -22,7 +22,8 @@ If Back or Forward would open a second Settings page, Kvist switches to
 the existing one and keeps the original tab. If Chromium finishes
 opening the second Settings page before Kvist can stop it, Kvist
 returns the tab to its previous page and keeps its history when possible.
-If Kvist has to reopen the URL without its history, it warns you.
+Returning may take a moment. If Kvist has to reopen the URL without its
+history, it warns you.
 
 The page has four sections:
 
@@ -35,7 +36,13 @@ The page has four sections:
   each binding came from, and any conflicts.
 
 Edit a field and the chrome updates at once. The page does not write until you
-press **Save**. **Revert** throws the draft away.
+press **Save**. **Revert** throws the draft away. Leaving or reloading the
+Settings page also discards its unsaved preview.
+
+After pressing **Save**, keep Settings open until Kvist confirms the result.
+Leaving early can cancel the save. If Kvist has already started writing, the
+save can still finish. Once Kvist accepts the save request, it reports the
+result in the browser’s message area even if you leave Settings.
 
 ## Know what a save writes
 
@@ -108,8 +115,8 @@ The page checks what it is sent and refuses:
   layout table. Both sections write the same fields, so they must agree.
 
 The page also refuses to save while a setup preview is active. Finish or cancel
-the wizard first. Only requests from the `kvist://settings` frame are accepted,
-so a web page cannot drive it.
+the wizard first. Only the Settings tab can send changes. Other web pages
+and duplicate Settings pages cannot make changes.
 
 ## Limits
 
