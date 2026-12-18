@@ -15,14 +15,20 @@ the short aliases. Aliases and dotted names both complete at the `:` prompt.
 
 ## Tabs
 
-| Command      | Alias       | Argument    | What it does                            |
-| ------------ | ----------- | ----------- | --------------------------------------- |
-| `tab.new`    | `tabnew`    | `[url]`     | Open a new tab. The homepage if no URL. |
-| `tab.close`  | `q`, `quit` |             | Close the active tab.                   |
-| `tab.reopen` | `undo`      |             | Reopen the last closed tab.             |
-| `tab.next`   |             |             | Go to the next tab.                     |
-| `tab.prev`   |             |             | Go to the previous tab.                 |
-| `tab.select` |             | `<n\|last>` | Go to tab `n`, or the last tab.         |
+| Command             | Alias       | Argument    | What it does                                                                |
+| ------------------- | ----------- | ----------- | --------------------------------------------------------------------------- |
+| `tab.new`           | `tabnew`    | `[url]`     | Open a new tab. The homepage if no URL.                                     |
+| `tab.close`         | `q`, `quit` |             | Close the active tab.                                                       |
+| `tab.reopen`        | `undo`      |             | Reopen the last closed tab.                                                 |
+| `tab.next`          |             |             | Go to the next tab.                                                         |
+| `tab.prev`          |             |             | Go to the previous tab.                                                     |
+| `tab.select`        |             | `<n\|last>` | Go to tab `n`, or the last tab.                                             |
+| `tab.unload`        |             | `<n\|last>` | Unload a background tab by position, starting at 1.                         |
+| `tab.unload-others` |             |             | Unload all eligible background tabs.                                        |
+| `tab.keep-loaded`   |             |             | Toggle protection from freezing and unloading for this tab until it closes. |
+
+The active tab never unloads. See [Manage tab memory](../how-to/manage-tab-memory.md)
+for the other protections.
 
 ## Navigation
 

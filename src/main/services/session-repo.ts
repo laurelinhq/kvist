@@ -1,31 +1,22 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { parse } from "../db/validation";
 
-/** What a relaunch restores: the tabs, which one was active, and the window. */
-export interface SessionState {
-  tabs: string[];
-  activeIndex: number;
-  width: number;
-  height: number;
-  x: number | null;
-  y: number | null;
-}
+import { readTab, storeTab, StoredTabs, SessionTab, type SessionState } from "../session-state";
+
+export type { SessionState } from "../session-state";
 
 const Int = Schema.Int;
 const NonNegative = Int.check(Schema.isGreaterThanOrEqualTo(0));
 const Positive = Int.check(Schema.isGreaterThan(0));
 
-/** Non-empty tab URLs; producers already pass `externalProtocolTarget`. */
-const Urls = Schema.NonEmptyArray(Schema.NonEmptyString);
-
 const activeWithinTabs = Schema.makeFilter(
-  (state: { readonly tabs: ReadonlyArray<string>; readonly activeIndex: number }) =>
+  (state: { readonly tabs: ReadonlyArray<SessionTab>; readonly activeIndex: number }) =>
     state.activeIndex < state.tabs.length || "activeIndex within tabs.length",
 );
 
 const SaveInput = Schema.Struct({
-  tabs: Urls,
+  tabs: Schema.NonEmptyArray(SessionTab),
   activeIndex: NonNegative,
   width: Positive,
   height: Positive,
@@ -34,13 +25,19 @@ const SaveInput = Schema.Struct({
   savedAt: NonNegative,
 }).check(activeWithinTabs);
 
-/**
- * The stored row, decoded into a state the restore path can use. A row from
- * an older build, or one a crash left half-written, fails here and reads as
- * a first launch.
- */
+const decodeDetails = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      savedAt: NonNegative,
+      tabs: StoredTabs,
+    }),
+  ),
+);
+
 const StoredSession = Schema.Struct({
-  tabsJson: Schema.fromJsonString(Urls),
+  tabsJson: Schema.fromJsonString(StoredTabs),
+  tabDetailsJson: Schema.NullOr(Schema.String),
+  savedAt: NonNegative,
   activeIndex: NonNegative,
   width: Positive,
   height: Positive,
@@ -67,7 +64,7 @@ export class SessionRepo extends Context.Service<
         Request: Schema.Void,
         Result: Schema.Unknown,
         execute: () => sql`
-          SELECT tabs_json, active_index, width, height, x, y
+          SELECT tabs_json, tab_details_json, saved_at, active_index, width, height, x, y
           FROM session WHERE id = 1
         `,
       });
@@ -78,15 +75,16 @@ export class SessionRepo extends Context.Service<
 
           if (validated.problem !== undefined) return Effect.succeed(false);
           const { tabs, ...rest } = validated.value;
-          const row = { id: 1, tabsJson: JSON.stringify(tabs), ...rest };
 
-          return sql`
-            INSERT INTO session ${sql.insert(row)}
-            ON CONFLICT (id) DO UPDATE SET
-              tabs_json = excluded.tabs_json, active_index = excluded.active_index,
-              width = excluded.width, height = excluded.height, x = excluded.x, y = excluded.y,
-              saved_at = excluded.saved_at
-          `.pipe(
+          const row = {
+            id: 1,
+            tabsJson: JSON.stringify(tabs.map((tab) => tab.url)),
+            tabDetailsJson: JSON.stringify({ savedAt, tabs: tabs.map(storeTab) }),
+            ...rest,
+          };
+
+          // Replace the whole row. The legacy UPDATE trigger clears unchanged details.
+          return sql`INSERT OR REPLACE INTO session ${sql.insert(row)}`.pipe(
             Effect.as(true),
             Effect.catchCause((cause) =>
               Effect.as(Effect.logError("could not save the session", cause), false),
@@ -102,11 +100,26 @@ export class SessionRepo extends Context.Service<
             const stored = parse(StoredSession, found[0]);
 
             if (stored.problem !== undefined) return null;
-            const { tabsJson, ...rest } = stored.value;
+            const { tabsJson, tabDetailsJson, savedAt, ...rest } = stored.value;
 
             if (rest.activeIndex >= tabsJson.length) return null;
 
-            return { tabs: [...tabsJson], ...rest };
+            const details = decodeDetails(tabDetailsJson);
+            const tabs = tabsJson.map(readTab);
+
+            // A downgrade may have rewritten the URLs without touching the extra column.
+            if (
+              Option.isSome(details) &&
+              details.value.savedAt === savedAt &&
+              details.value.tabs.length === tabs.length
+            ) {
+              const richer = details.value.tabs.map(readTab);
+
+              if (richer.every((tab, i) => tab.url === tabs[i]?.url))
+                return { tabs: richer, ...rest };
+            }
+
+            return { tabs, ...rest };
           }),
           Effect.catchCause((cause) =>
             Effect.as(Effect.logError("could not read the saved session", cause), null),

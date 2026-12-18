@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+import { readTab, savedHistory } from "../../session-state";
 import { warn } from "../messages/messages.program";
 import { Msg as VimMsg } from "../vim/vim.program";
 import {
@@ -161,8 +162,145 @@ describe("the collection", () => {
       ready,
     );
 
-    expect(sessionTabs(model)).toEqual({ urls: ["https://a/", "https://b/"], activeIndex: 0 });
-    expect(sessionTabs(init)).toBeNull();
+    expect(sessionTabs(model, () => null)).toMatchObject({
+      tabs: [{ url: "https://a/" }, { url: "https://b/" }],
+      activeIndex: 0,
+    });
+    expect(sessionTabs(init, () => null)).toBeNull();
+  });
+});
+
+describe("session restore", () => {
+  const tabs = Array.from({ length: 50 }, (_, i) => readTab("https://example.org/" + i));
+
+  const restore = (lazy: boolean) =>
+    run([M.SessionTabsRestored.make({ tabs, activeIndex: 17, lazy })]);
+
+  test("only the chosen view exists until activation", () => {
+    const { model, cmds } = restore(true);
+    expect(model.activeId).toBe(18);
+    expect(model.dormant.size).toBe(49);
+    expect(cmds.filter(Cmd.guards.CreateTabView)).toEqual([
+      C.CreateTabView.make({ id: 18, url: tabs[17]!.url, restored: true }),
+    ]);
+    expect(strip(model).tabs.map((tab) => tab.url)).toEqual(tabs.map((tab) => tab.url));
+    const handoff = run([M.TabCloseRequested.make({ id: 18 })], model);
+    expect(handoff.model.activeId).toBe(19);
+    expect(handoff.cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(1);
+    expect(restore(false).cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(50);
+  });
+
+  test.each([true, false])("preserves browser URLs and selection with lazy=%s", (lazy) => {
+    const url = "view-source:https://example.org/";
+    const urls = ["https://a/", url, "blob:https://example.org/id", "chrome://settings/"];
+
+    const { model, cmds } = run([
+      M.SessionTabsRestored.make({ tabs: urls.map(readTab), activeIndex: 1, lazy }),
+    ]);
+
+    expect(strip(model).tabs.map((tab) => tab.url)).toEqual(urls);
+    expect(model.activeId).toBe(2);
+    expect(cmds).toContainEqual(C.CreateTabView.make({ id: 2, url, restored: true }));
+    expect(cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(lazy ? 1 : urls.length);
+    expect(savedHistory(url, { entries: [{ url, title: "Source" }], index: 0 })).toBeNull();
+  });
+
+  test("replacing a competing Settings view keeps its tab and restores the previous history", () => {
+    const url = "https://source.example/";
+    const settings = "kvist://settings/";
+
+    const history = savedHistory(url, {
+      entries: [
+        { url: settings, title: "Settings" },
+        { url, title: "Previous", pageState: "YWJj" },
+      ],
+      index: 1,
+    });
+
+    const { model } = run([open(url), open(settings)], ready);
+    const result = run([M.TabSettingsViewRejected.make({ id: 1, history })], model);
+
+    expect(result.model.order).toEqual([1, 2]);
+    expect(result.model.activeId).toBe(2);
+    expect(result.model.closed).toEqual([]);
+    expect(result.cmds).toEqual([
+      C.DestroyTabView.make({ id: 1 }),
+      C.CreateTabView.make({ id: 1, url, history: history!, restored: true }),
+    ]);
+  });
+
+  test("reopening a tab by URL after a Settings conflict reports lost history", () => {
+    const url = "https://source.example/";
+    const { model } = run([open(url), open("kvist://settings/")], ready);
+    const result = run([M.TabSettingsViewRejected.make({ id: 1, history: null })], model);
+
+    expect(result.cmds).toEqual([
+      C.DestroyTabView.make({ id: 1 }),
+      C.CreateTabView.make({ id: 1, url, restored: true }),
+    ]);
+    expect(result.follow).toContainEqual(warn("reopened tab without its navigation history"));
+  });
+
+  test("the strip waits for the page to supply a fresh icon after restore", () => {
+    const saved = { ...tabs[1]!, favicon: "https://icons.example/stale" };
+
+    const { model } = run([
+      M.SessionTabsRestored.make({ tabs: [tabs[0]!, saved], activeIndex: 0, lazy: true }),
+    ]);
+
+    expect(strip(model).tabs[1]).toMatchObject({ dormant: true, favicon: null });
+    const awake = run([M.TabActivated.make({ id: 2 })], model).model;
+    expect(strip(awake).tabs[1]?.favicon).toBeNull();
+
+    const state = {
+      ...awake.snapshots.get(2)!,
+      loading: false,
+      favicon: "https://icons.example/new",
+    };
+
+    const loaded = run([M.TabChanged.make({ id: 2, state })], awake).model;
+    expect(strip(loaded).tabs[1]?.favicon).toBe(state.favicon);
+  });
+
+  test("no unsafe saved URL is opened", () => {
+    const { model } = run([
+      M.SessionTabsRestored.make({
+        tabs: [
+          readTab("mailto:test"),
+          readTab("JaVaScRiPt:void(0)"),
+          readTab("not a URL"),
+          tabs[0]!,
+        ],
+        activeIndex: 0,
+        lazy: true,
+      }),
+    ]);
+
+    expect(model.order).toEqual([1]);
+    expect(model.activeId).toBe(1);
+    expect(model.snapshots.get(1)?.url).toBe(tabs[0]!.url);
+  });
+
+  test("repeated sleep and wake preserves the stack, order and closed stack", () => {
+    let model = restore(true).model;
+    const url = tabs[17]!.url;
+    const history = savedHistory(url, { entries: [{ url, title: "page" }], index: 0 });
+
+    for (let i = 0; i < 5; i++) {
+      model = run(
+        [
+          M.TabChanged.make({ id: 18, state: { ...model.snapshots.get(18)!, loading: false } }),
+          M.TabActivated.make({ id: 1 }),
+          M.TabBackgrounded.make({ id: 18, at: i }),
+          M.TabSleepPrepared.make({ attempt: { id: 18, period: i + 1, policy: null }, history }),
+        ],
+        model,
+      ).model;
+      expect(sessionTabs(model, () => null)?.tabs[17]?.history).toEqual(history);
+      model = run([M.TabActivated.make({ id: 18 })], model).model;
+      expect(model.order).toHaveLength(50);
+      expect(model.closed).toEqual([]);
+    }
   });
 });
 

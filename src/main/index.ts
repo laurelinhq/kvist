@@ -50,7 +50,8 @@ const surfaces = {
 
     return undefined;
   },
-  tabIds: () => [...mainStore().get().tabs.snapshots.keys()],
+  tabIds: () => [...tabManagers].flatMap((views) => views.liveIds()),
+  frozen: (id: number) => mainStore().get().tabs.frozen.has(id),
 };
 
 registerKvistScheme();

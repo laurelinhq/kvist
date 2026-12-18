@@ -135,6 +135,10 @@
     color: var(--kv-omnibox-placeholder-fg);
   }
 
+  .kv-tab.is-dormant .kv-tab__label {
+    opacity: var(--kv-tab-dormant-opacity);
+  }
+
   .kv-tab.is-active {
     color: var(--kv-tab-active-fg);
     background: var(--kv-tab-active-bg);

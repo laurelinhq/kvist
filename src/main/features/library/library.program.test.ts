@@ -50,13 +50,13 @@ const commit = (model: typeof loaded, tab: number, load: number) =>
   update(M.VisitCommitted.make({ tab, load, url: URL, at: load }), model);
 
 const committed = commit(loaded, 1, 1);
-const recorded = update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), committed.model);
+const recorded = update(M.VisitRecorded.make({ tab: 1, request: 1, id: 9 }), committed.model);
 
 const title = (model: typeof loaded, tab: number, load: number, text = "A") =>
   update(M.TitleChanged.make({ tab, load, title: text }), model);
 
 test("a committed visit is recorded", () => {
-  expect(committed.cmds).toEqual([C.RecordVisit.make({ tab: 1, load: 1, url: URL, at: 1 })]);
+  expect(committed.cmds).toEqual([C.RecordVisit.make({ tab: 1, request: 1, url: URL, at: 1 })]);
 });
 
 test("a page title renames the visit its load recorded", () => {
@@ -68,13 +68,13 @@ test("a title that lands before its row waits for it", () => {
   const titled = title(committed.model, 1, 1);
 
   expect(titled.cmds).toEqual([]);
-  expect(update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), titled.model).cmds).toEqual([
+  expect(update(M.VisitRecorded.make({ tab: 1, request: 1, id: 9 }), titled.model).cmds).toEqual([
     C.RetitleVisit.make({ id: 9, title: "A" }),
   ]);
 });
 
 test("a blank title, an unrecorded load, or an unknown tab renames nothing", () => {
-  const failed = update(M.VisitNotRecorded.make({ tab: 1, load: 1 }), committed.model);
+  const failed = update(M.VisitNotRecorded.make({ tab: 1, request: 1 }), committed.model);
 
   expect(title(recorded.model, 1, 1, " ")).toEqual({ model: recorded.model, cmds: [], msgs: [] });
   expect(title(failed.model, 1, 1).cmds).toEqual([]);
@@ -83,7 +83,7 @@ test("a blank title, an unrecorded load, or an unknown tab renames nothing", () 
 
 test("another tab on the same URL keeps its own visit", () => {
   const second = update(
-    M.VisitRecorded.make({ tab: 2, load: 1, id: 10 }),
+    M.VisitRecorded.make({ tab: 2, request: 2, id: 10 }),
     commit(recorded.model, 2, 1).model,
   );
 
@@ -97,11 +97,41 @@ test("another tab on the same URL keeps its own visit", () => {
 
 test("replies and titles from an older load of the tab rename nothing", () => {
   const again = commit(recorded.model, 1, 2);
-  const stale = update(M.VisitRecorded.make({ tab: 1, load: 1, id: 9 }), again.model);
+  const stale = update(M.VisitRecorded.make({ tab: 1, request: 1, id: 9 }), again.model);
 
   expect(title(again.model, 1, 1).cmds).toEqual([]);
   expect(stale).toEqual({ model: again.model, cmds: [], msgs: [] });
-  expect(update(M.VisitNotRecorded.make({ tab: 1, load: 1 }), again.model).model).toBe(again.model);
+  expect(update(M.VisitNotRecorded.make({ tab: 1, request: 1 }), again.model).model).toBe(
+    again.model,
+  );
+});
+
+const unloaded = update(M.TabGone.make({ tab: 1 }), title(committed.model, 1, 1, "Before").model);
+const awake = title(commit(unloaded.model, 1, 1).model, 1, 1, "After");
+const oldReply = M.VisitRecorded.make({ tab: 1, request: 1, id: 9 });
+const newReply = M.VisitRecorded.make({ tab: 1, request: 2, id: 10 });
+
+test("a title waiting for its row survives unload", () => {
+  const result = update(oldReply, unloaded.model);
+  expect(result.cmds).toEqual([C.RetitleVisit.make({ id: 9, title: "Before" })]);
+  expect(result.model.pendingTitles.size).toBe(0);
+  expect(result.model.visits.size).toBe(0);
+});
+
+test("an old row arriving after wake never owns the new view's title", () => {
+  const current = update(newReply, awake.model);
+  const late = update(oldReply, current.model);
+  expect(current.cmds).toEqual([C.RetitleVisit.make({ id: 10, title: "After" })]);
+  expect(late.cmds).toEqual([C.RetitleVisit.make({ id: 9, title: "Before" })]);
+  expect(late.model.pendingTitles.size).toBe(0);
+  expect(title(late.model, 1, 1).cmds).toEqual([C.RetitleVisit.make({ id: 10, title: "A" })]);
+});
+
+test("an old failed write cannot discard the new view's pending title", () => {
+  const failed = update(M.VisitNotRecorded.make({ tab: 1, request: 1 }), awake.model);
+  const result = update(newReply, failed.model);
+  expect(result.cmds).toEqual([C.RetitleVisit.make({ id: 10, title: "After" })]);
+  expect(result.model.pendingTitles.size).toBe(0);
 });
 
 test("a closed tab forgets its visit", () => {

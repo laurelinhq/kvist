@@ -75,6 +75,8 @@ function createStubs(
     active,
     create: vi.fn<(url?: string) => void>(),
     closeActive: vi.fn(),
+    unload: vi.fn(),
+    toggleKeep: vi.fn(),
     reopen: vi.fn(),
     step: vi.fn<(offset: number) => void>(),
     select: vi.fn<(position: number | "last") => void>(),
@@ -212,6 +214,9 @@ test("every command reaches the thing it names", () => {
     ["tab.reopen", () => tabs.reopen.mock.calls.length === 1],
     ["tab.next", () => tabs.step.mock.calls.some(([offset]) => offset === 1)],
     ["tab.prev", () => tabs.step.mock.calls.some(([offset]) => offset === -1)],
+    ["tab.unload", () => true],
+    ["tab.unload-others", () => tabs.unload.mock.calls.length === 1],
+    ["tab.keep-loaded", () => tabs.toggleKeep.mock.calls.length === 1],
     ["tab.select", () => true], // needs an argument; covered on its own below
     ["nav.back", () => active.goBack.mock.calls.length === 1],
     ["nav.forward", () => active.goForward.mock.calls.length === 1],
@@ -334,6 +339,16 @@ test("tab.select takes a position or last, and warns about anything else", () =>
 
   expect(tabs.select.mock.calls).toEqual([[3], ["last"]]);
   expect(messages.warn).toHaveBeenCalledTimes(2);
+});
+
+test("unload targets only an explicit position or all other tabs", () => {
+  const { commands, tabs, messages } = createStubs();
+  commands.execute("tab.unload", "2");
+  commands.execute("tab.unload", "last");
+  commands.execute("tab.unload");
+  commands.execute("tab.unload-others");
+  expect(tabs.unload.mock.calls).toEqual([[2], ["last"], [null]]);
+  expect(messages.warn).toHaveBeenCalledTimes(1);
 });
 
 test("each scroll command names its own movement", () => {

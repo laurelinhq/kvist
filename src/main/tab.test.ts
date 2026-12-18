@@ -1,9 +1,12 @@
 import { EventEmitter } from "node:events";
+import { Deferred, Effect, Redacted, Stream } from "effect";
 import { expect, test, vi } from "vite-plus/test";
 import type { FindResult } from "../shared/schema/browser";
-import type { PageSenders } from "./links";
+import { PageEvent } from "../shared/rpc/page";
+import { pageLink, type PageSenders } from "./links";
 import { errorPageTarget, formatErrorPageUrl } from "./error-page";
 import type { PageHost } from "./page-host";
+import { savedHistory } from "./session-state";
 import { Tab, type TabCallbacks } from "./tab";
 import { clamp, type ZoomStoreAccess } from "./zoom";
 
@@ -31,6 +34,7 @@ function createHost() {
     url: "",
     canGoBack: false,
     canGoForward: false,
+    index: 0,
     requestId: 0,
     webContentsReads: 0,
   };
@@ -55,7 +59,13 @@ function createHost() {
     },
     getURL: () => state.url,
     reload: () => {},
+    stop: vi.fn(),
     navigationHistory: {
+      restore: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      getActiveIndex: () => state.index,
+      getAllEntries: vi.fn<() => ReadonlyArray<Electron.NavigationEntry>>().mockReturnValue([]),
+      getEntryAtIndex: vi.fn<(index: number) => { url: string; pageState?: string }>(),
+      goToIndex: vi.fn<(index: number) => void>(),
       canGoBack: () => state.canGoBack,
       canGoForward: () => state.canGoForward,
       goBack: () => {},
@@ -148,6 +158,7 @@ function recordSends(sent: { channel: string; payload?: unknown }[]): PageSender
       void sent.push(payload === undefined ? { channel } : { channel, payload });
 
   return {
+    checkEdits: () => Effect.succeed(false),
     pageBlur: record("pageBlur"),
     pageScroll: record("pageScroll"),
     hintsShow: record("hintsShow"),
@@ -157,7 +168,11 @@ function recordSends(sent: { channel: string; payload?: unknown }[]): PageSender
   };
 }
 
-function createTab(overrides: Partial<TabCallbacks> = {}, zoom?: ZoomStoreAccess) {
+function createTab(
+  overrides: Partial<TabCallbacks> = {},
+  zoom?: ZoomStoreAccess,
+  restored = false,
+) {
   const host = createHost();
 
   const callbacks: TabCallbacks = {
@@ -176,13 +191,14 @@ function createTab(overrides: Partial<TabCallbacks> = {}, zoom?: ZoomStoreAccess
     externalRequest: vi.fn(),
     fullscreenChange: vi.fn(),
     settingsNavigation: () => true,
+    settingsViewRejected: vi.fn(),
     leftSettings: vi.fn(),
     connect: () => recordSends(host.sent),
     ...overrides,
   };
 
   return {
-    tab: new Tab(1, host.host, callbacks, zoom ?? memoryZoom(), "https://a.example"),
+    tab: new Tab(1, host.host, callbacks, zoom ?? memoryZoom(), "https://a.example", restored),
     host,
     callbacks,
   };
@@ -205,6 +221,260 @@ const menuParams = (overrides: Record<string, unknown> = {}): Record<string, unk
 });
 
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+test("restoring uses the exact history and does not also navigate", async () => {
+  const { tab, host } = createTab();
+  const url = "https://a.example/";
+
+  const raw = {
+    entries: [
+      { url, title: "A" },
+      { url: "https://b.example/", title: "B" },
+    ],
+    index: 0,
+  };
+
+  tab.restore(savedHistory(url, raw)!);
+  await flush();
+  expect(host.webContents.navigationHistory.restore).toHaveBeenCalledWith(raw);
+  expect(host.loaded).toEqual([]);
+});
+
+test("a rejected restore cannot overwrite a newer navigation", async () => {
+  for (const newer of [false, true]) {
+    const { tab, host } = createTab();
+    const url = "https://a.example";
+
+    host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+    tab.restore(savedHistory(url, { entries: [{ url, title: "A" }], index: 0 })!);
+
+    if (newer) tab.navigate("https://new.example/");
+    await flush();
+    expect(host.loaded).toEqual([newer ? "https://new.example/" : url]);
+  }
+});
+
+test("saving during a restore keeps the original history until Chromium confirms it", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+
+  const original = savedHistory(url, {
+    entries: [
+      { url, title: "Original", pageState: "YWJj" },
+      { url: "https://forward.example/", title: "Forward" },
+    ],
+    index: 0,
+  })!;
+
+  const live = [{ url, title: "Live" }];
+  const pending = Promise.withResolvers<void>();
+
+  host.webContents.navigationHistory.restore.mockReturnValue(pending.promise);
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(live);
+  tab.restore(original);
+
+  expect(tab.captureHistory(url)).toBe(original);
+  pending.resolve();
+  await flush();
+  expect(Redacted.value(tab.captureHistory(url)!)).toEqual({ entries: live, index: 0 });
+});
+
+test("a successful URL fallback does not replace the unrestored history", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+
+  const original = savedHistory(url, {
+    entries: [
+      { url: "https://back.example/", title: "Back" },
+      { url, title: "Current", pageState: "YWJj" },
+    ],
+    index: 1,
+  })!;
+
+  host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+  tab.restore(original);
+  await flush();
+  expect(host.loaded).toEqual([url]);
+
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([{ url, title: "Fallback" }]);
+  host.emit("did-navigate", EVENT);
+  expect(tab.captureHistory(url)).toBe(original);
+
+  const other = "https://new.example/";
+  tab.navigate(other);
+  const latest = [{ url: other, title: "New" }];
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(latest);
+  host.emit("did-navigate", EVENT);
+  expect(Redacted.value(tab.captureHistory(other)!)).toEqual({ entries: latest, index: 0 });
+
+  tab.navigate(url);
+  const revisited = [{ url, title: "Revisited" }];
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(revisited);
+  host.emit("did-navigate", EVENT);
+  expect(Redacted.value(tab.captureHistory(url)!)).toEqual({ entries: revisited, index: 0 });
+});
+
+test("a later same-URL navigation replaces fallback recovery", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+  const saved = [{ url, title: "Original", pageState: "YWJj" }];
+
+  host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+  tab.restore(savedHistory(url, { entries: saved, index: 0 })!);
+  await flush();
+  host.emit("did-navigate", EVENT);
+  tab.navigate(url);
+  const latest = [{ url, title: "Reloaded", pageState: "ZGVm" }];
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(latest);
+  host.emit("did-navigate", EVENT);
+  expect(Redacted.value(tab.captureHistory(url)!)).toEqual({ entries: latest, index: 0 });
+});
+
+test("a fallback redirect saves the original entry beside the new page", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+  const redirected = "https://redirected.example/";
+
+  const back = { url: "https://back.example/", title: "Back" };
+  const entry = { url, title: "Original", pageState: "YWJj" };
+  const forward = { url: "https://forward.example/", title: "Forward" };
+  host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+  tab.restore(savedHistory(url, { entries: [back, entry, forward], index: 1 })!);
+  await flush();
+
+  expect(host.loaded).toEqual([url]);
+  const current = { url: redirected, title: "Redirected", pageState: "ZGVm" };
+  host.state.url = redirected;
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([current]);
+  host.emit("did-navigate", EVENT);
+
+  expect(Redacted.value(tab.captureHistory(redirected)!)).toEqual({
+    entries: [back, entry, current, forward],
+    index: 2,
+  });
+});
+
+test("an oversized combined snapshot never replaces the original recovery entries", async () => {
+  const big = (bytes: number) => "a".repeat(bytes);
+
+  for (const redirect of [true, false]) {
+    const { tab, host } = createTab();
+    const url = tab.snapshot().url;
+    const target = redirect ? "https://redirected.example/" : url;
+    const back = { url: "https://back.example/", title: "Back", pageState: big(900_000) };
+    const entry = { url, title: "Original", pageState: big(900_000) };
+    const original = savedHistory(url, { entries: [back, entry], index: 1 })!;
+
+    host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+    tab.restore(original);
+    await flush();
+    host.state.url = target;
+    const baseline = { url: target, title: "Fallback", pageState: "YWJj" };
+    host.webContents.navigationHistory.getAllEntries.mockReturnValue([baseline]);
+    host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue(baseline);
+    host.emit("did-navigate", EVENT);
+    host.emit("did-finish-load", EVENT);
+
+    const current = { ...baseline, pageState: big(1_300_000) };
+    host.webContents.navigationHistory.getAllEntries.mockReturnValue([current]);
+    const saved = Redacted.value(tab.captureHistory(target)!);
+
+    if (redirect) {
+      expect(saved.entries.map(({ url: at }) => at)).toEqual([back.url, url, target]);
+      expect(saved.index).toBe(2);
+      expect(saved.entries[0]?.pageState).toBe(back.pageState);
+    } else {
+      expect(saved).toEqual(Redacted.value(original));
+    }
+  }
+});
+
+test("same-URL replaceState keeps Back and Forward alongside new fallback state", async () => {
+  const { tab, host } = createTab();
+  const url = tab.snapshot().url;
+
+  const back = { url: "https://back.example/", title: "Back", pageState: "YWJj" };
+  const entry = { url, title: "Original", pageState: "ZGVm" };
+  const forward = { url: "https://forward.example/", title: "Forward" };
+  const history = savedHistory(url, { entries: [back, entry, forward], index: 1 })!;
+
+  host.webContents.navigationHistory.restore.mockRejectedValue(new Error("bad history"));
+  tab.restore(history);
+  await flush();
+
+  const baseline = { url, title: "Fallback", pageState: "Z2hp" };
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([baseline]);
+  host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue(baseline);
+  host.emit("did-navigate", EVENT);
+  host.emit("did-finish-load", EVENT);
+  host.emit("did-navigate-in-page", EVENT, url, true);
+  host.emit("did-navigate-in-page", EVENT, "https://frame.example/", false);
+  expect(tab.captureHistory(url)).toBe(history);
+
+  const current = { ...baseline, pageState: "amts" };
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([current]);
+  expect(Redacted.value(tab.captureHistory(url)!)).toEqual({
+    entries: [back, current, forward],
+    index: 1,
+  });
+
+  const route = `${url}/next`;
+  host.state.url = route;
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([{ url: route, title: "Next" }]);
+  host.emit("did-navigate-in-page", EVENT, route, true);
+  expect(Redacted.value(tab.captureHistory(route)!).entries.map(({ url }) => url)).toEqual([route]);
+});
+
+test("the unload check waits for a reply with the same request ID", async () => {
+  const page = pageLink();
+
+  const clean = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* page.events.stream.pipe(
+          Stream.runForEach((event) =>
+            Effect.sync(() => {
+              if (!PageEvent.guards.TabUnloadCheckRequested(event)) return;
+              page.checkedEdits(event.request - 1, false);
+              page.checkedEdits(event.request, true);
+            }),
+          ),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+
+        return yield* page.send.checkEdits();
+      }),
+    ),
+  );
+
+  expect(clean).toBe(true);
+});
+
+test("a clean acknowledgment for a previous document cannot approve unloading", async () => {
+  const reply = Deferred.makeUnsafe<boolean>();
+
+  const { host, tab } = createTab({
+    connect: () => ({ ...recordSends([]), checkEdits: () => Deferred.await(reply) }),
+  });
+
+  host.state.url = "https://a.example";
+  host.emit("did-navigate", EVENT);
+  const pending = Effect.runPromise(tab.checkEdits());
+  host.emit("did-navigate", EVENT);
+  await Effect.runPromise(Deferred.succeed(reply, true));
+
+  expect(await pending).toBe(false);
+});
+
+test("downloads close only new tabs that have not committed a page", () => {
+  const fresh = createTab();
+  const restored = createTab({}, undefined, true);
+
+  expect(fresh.tab.shouldDiscardAfterDownload).toBe(true);
+  expect(restored.tab.shouldDiscardAfterDownload).toBe(false);
+  fresh.host.state.url = "https://example.com/";
+  expect(fresh.tab.shouldDiscardAfterDownload).toBe(false);
+});
 
 test("the snapshot follows the page", () => {
   const { tab, host } = createTab();
@@ -387,6 +657,33 @@ test("window.open asks for a sibling once Chromium has left window creation, wit
   );
 });
 
+test("a tab stays protected until every deferred open reaches its handler", async () => {
+  const openRequest = vi.fn();
+  const { tab, host } = createTab({ openRequest });
+  host.openWindow("https://first.example/");
+
+  const between = new Promise<boolean>((resolve) =>
+    setImmediate(() => resolve(tab.hasPendingOpen)),
+  );
+
+  host.openWindow("https://second.example/");
+  expect(tab.hasPendingOpen).toBe(true);
+  expect(await between).toBe(true);
+  await flush();
+  expect(openRequest).toHaveBeenCalledTimes(2);
+  expect(tab.hasPendingOpen).toBe(false);
+});
+
+test("closing the tab still cancels a deferred open", async () => {
+  const openRequest = vi.fn();
+  const { tab, host } = createTab({ openRequest });
+  host.openWindow("https://opened.example/");
+  tab.close();
+  await flush();
+  expect(openRequest).not.toHaveBeenCalled();
+  expect(tab.hasPendingOpen).toBe(false);
+});
+
 test("window.open's origin is read before the deferral, not after the opener navigates away", async () => {
   // A page can call window.open and then navigate itself elsewhere in the
   // same tick; the deferred openRequest must still attribute the ask to
@@ -435,8 +732,132 @@ test("a duplicate settings navigation is refused before its document loads", () 
 
   host.emit("did-start-navigation", { preventDefault }, "kvist://settings", false, true);
 
-  expect(settingsNavigation).toHaveBeenCalledTimes(1);
+  expect(settingsNavigation).toHaveBeenCalledWith(false);
   expect(preventDefault).toHaveBeenCalledTimes(1);
+  expect(host.webContents.stop).not.toHaveBeenCalled();
+});
+
+test("a Settings handoff stops navigation in an established tab", async () => {
+  const settingsNavigation = vi.fn(() => false);
+  const { host } = createTab({ settingsNavigation });
+
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", { preventDefault: vi.fn() }, "kvist://settings/", false, true);
+
+  expect(settingsNavigation).toHaveBeenCalledWith(true);
+  expect(host.webContents.stop).not.toHaveBeenCalled();
+  await flush();
+  expect(host.webContents.stop).toHaveBeenCalledOnce();
+  expect(host.calls.close).toBe(0);
+});
+
+test("a deferred settings stop leaves a newer navigation alone", async () => {
+  const { host } = createTab({ settingsNavigation: () => false });
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", { preventDefault: vi.fn() }, "kvist://settings/", false, true);
+  host.emit("did-start-navigation", EVENT, "https://next.example/", false, true);
+  await flush();
+  expect(host.webContents.stop).not.toHaveBeenCalled();
+});
+
+test("a competing Settings commit replaces the view at its prior entry", async () => {
+  const settingsViewRejected = vi.fn();
+  const { host, tab } = createTab({ settingsNavigation: () => false, settingsViewRejected });
+  const url = "https://example.com/";
+  const settings = "kvist://settings/";
+
+  const entries = [
+    { url: settings, title: "Settings" },
+    { url, title: "Previous", pageState: "YWJj" },
+  ];
+
+  host.state.url = url;
+  host.state.index = 1;
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", { preventDefault: vi.fn() }, settings, false, true);
+  host.state.url = settings;
+  host.state.index = 0;
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue(entries);
+  host.emit("did-navigate", EVENT);
+  host.emit("did-navigate-in-page", EVENT, settings, true);
+
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+  await flush();
+  expect(host.webContents.stop).not.toHaveBeenCalled();
+  expect(settingsViewRejected).toHaveBeenCalledOnce();
+  expect(Redacted.value(settingsViewRejected.mock.calls[0]![0])).toEqual({ entries, index: 1 });
+  expect(tab.snapshot().url).toBe(url);
+});
+
+test("a competing Settings view waits for a newer navigation to settle before replacement", async () => {
+  const settingsViewRejected = vi.fn();
+  const { host } = createTab({ settingsNavigation: () => false, settingsViewRejected });
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.state.url = "kvist://settings/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", EVENT, "https://next.example/", false, true);
+  await flush();
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+
+  host.emit("did-stop-loading", EVENT);
+  await flush();
+  expect(settingsViewRejected).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+test("oversized history stays in the live view when it can return to the prior entry", async () => {
+  const settingsViewRejected = vi.fn();
+  const { host, tab } = createTab({ settingsNavigation: () => false, settingsViewRejected });
+  const url = "https://example.com/";
+  const settings = "kvist://settings/";
+  const previous = { url, title: "Previous", pageState: "a".repeat(2 * 1024 * 1024) };
+
+  host.state.url = url;
+  host.state.index = 1;
+  host.emit("did-navigate", EVENT);
+  host.state.url = settings;
+  host.state.index = 0;
+  host.webContents.navigationHistory.getAllEntries.mockReturnValue([
+    { url: settings, title: "Settings" },
+    previous,
+  ]);
+  host.webContents.navigationHistory.getEntryAtIndex.mockReturnValue(previous);
+  host.webContents.navigationHistory.goToIndex.mockImplementation(() => {
+    host.emit("did-start-navigation", EVENT, url, false, true);
+  });
+  host.emit("did-navigate", EVENT);
+  await flush();
+  await flush();
+  expect(host.webContents.navigationHistory.goToIndex).toHaveBeenCalledExactlyOnceWith(1);
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+
+  host.state.url = url;
+  host.state.index = 1;
+  host.emit("did-navigate", EVENT);
+  host.emit("did-stop-loading", EVENT);
+  await flush();
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+  expect(tab.snapshot().url).toBe(url);
+});
+
+test("a newer commit can clear a Settings conflict before replacing the view", async () => {
+  const settingsViewRejected = vi.fn();
+  const { host, tab } = createTab({ settingsNavigation: () => false, settingsViewRejected });
+  host.state.url = "https://example.com/";
+  host.emit("did-navigate", EVENT);
+  host.state.url = "kvist://settings/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-start-navigation", EVENT, "https://next.example/", false, true);
+  await flush();
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+
+  host.state.url = "https://next.example/";
+  host.emit("did-navigate", EVENT);
+  await flush();
+  expect(settingsViewRejected).not.toHaveBeenCalled();
+  expect(tab.snapshot().url).toBe("https://next.example/");
 });
 
 test("leaving or closing settings ends its preview once", () => {
@@ -487,7 +908,7 @@ test("a closed tab does not reach through the view for its page", () => {
 
   const before = host.state.webContentsReads;
   expect(tab.snapshot()).toMatchObject({ canGoBack: false, canGoForward: false });
-  expect(tab.committed).toBe(false);
+  expect(tab.shouldDiscardAfterDownload).toBe(false);
   expect(tab.isFocused()).toBe(false);
   expect(tab.contents).toBe(host.webContents);
   // Reaching through a view for a destroyed webContents hangs the process, so

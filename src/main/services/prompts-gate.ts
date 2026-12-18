@@ -3,7 +3,9 @@ import { Context, Effect, Layer, Stream } from "effect";
 import { httpOrigin } from "../../shared/url";
 import { MainStore } from "../app/store";
 import { checkPermission, Msg, rulePermission } from "../features/prompts/prompts.program";
-import { Requesters, type Watchable } from "./requesters";
+import { TabActivity } from "./tab-activity";
+import { Requesters } from "./requesters";
+import type { PageContents } from "../page-host";
 
 /**
  * Where questions enter the loop: Chromium's permission handlers, and a tab
@@ -20,7 +22,7 @@ export class PromptsGate extends Context.Service<
       scheme: string,
       origin: string | null,
       selfInitiated: boolean,
-      contents: Watchable | null,
+      contents: PageContents | null,
     ) => void;
   }
 >()("kvist/PromptsGate") {
@@ -28,6 +30,7 @@ export class PromptsGate extends Context.Service<
     PromptsGate,
     Effect.gen(function* () {
       const store = yield* MainStore;
+      const activity = yield* TabActivity;
       const requesters = yield* Requesters;
 
       yield* requesters.gone.pipe(
@@ -44,8 +47,15 @@ export class PromptsGate extends Context.Service<
             const mediaTypes = "mediaTypes" in details ? details.mediaTypes : undefined;
             const ruling = rulePermission(store.get().prompts, permission, origin, mediaTypes);
 
-            if (ruling.kind !== "ask" || origin === null) return callback(ruling.kind === "grant");
-            const requester = requesters.register(contents, callback);
+            const settled = activity.current(contents)?.permission(permission === "media");
+
+            const answer = (allow: boolean) => {
+              settled?.(allow);
+              callback(allow);
+            };
+
+            if (ruling.kind !== "ask" || origin === null) return answer(ruling.kind === "grant");
+            const requester = requesters.register(contents, answer);
 
             store.dispatch(
               Msg.cases.PermissionRequested.make({
@@ -66,7 +76,10 @@ export class PromptsGate extends Context.Service<
           );
         },
         requestExternal: (url, scheme, origin, selfInitiated, contents) => {
-          const requester = requesters.register(contents);
+          const requester =
+            contents === null
+              ? 0
+              : requesters.register(contents, activity.current(contents)?.permission(false));
 
           store.dispatch(
             Msg.cases.ExternalProtocolRequested.make({

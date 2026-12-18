@@ -4,6 +4,7 @@ import { HistoryRepo } from "../services/history-repo";
 import { SessionRepo } from "../services/session-repo";
 import { ConfigFiles } from "../services/config-files";
 import { DownloadsGate } from "../services/downloads-gate";
+import { TabActivity } from "../services/tab-activity";
 import { LiveDownloads } from "../services/live-downloads";
 import { MainStore } from "./store";
 import { dataDir } from "../paths";
@@ -33,6 +34,7 @@ export const runtime = ManagedRuntime.make(
         Desktop.layer,
         LegacyWindow.layer,
         LiveDownloads.layer,
+        TabActivity.layer,
         ConfigApplier.layer,
         Layer.mergeAll(
           HistoryRepo.layer,

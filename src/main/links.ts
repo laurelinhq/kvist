@@ -1,3 +1,4 @@
+import { Deferred, Effect } from "effect";
 import { ChromeEvent } from "../shared/rpc/chrome";
 import { OverlayEvent } from "../shared/rpc/overlay";
 import { PaletteEvent } from "../shared/rpc/palette";
@@ -83,6 +84,7 @@ export function chromeLink(): Link<ChromeEvent, ChromeSenders> {
 
 /** What main says to one tab. */
 export interface PageSenders {
+  checkEdits(): Effect.Effect<boolean>;
   pageBlur(): void;
   pageScroll(command: ScrollCommand): void;
   hintsShow(): void;
@@ -91,13 +93,40 @@ export interface PageSenders {
   contextMenu(menu: ContextMenuState | null): void;
 }
 
-export function pageLink(): Link<PageEvent, PageSenders> {
+export function pageLink(): Link<PageEvent, PageSenders> & {
+  checkedEdits(request: number, clean: boolean): void;
+} {
   const events = new EventLink<PageEvent>(["ContextMenuChanged"]);
   const event = PageEvent.cases;
+  const waiting = new Map<number, Deferred.Deferred<boolean>>();
+  let nextRequest = 0;
 
   return {
     events,
+    checkedEdits: (request, clean) => {
+      const reply = waiting.get(request);
+
+      if (reply) Deferred.doneUnsafe(reply, Effect.succeed(clean));
+    },
     send: {
+      checkEdits: () =>
+        Effect.acquireUseRelease(
+          Effect.map(Deferred.make<boolean>(), (reply) => {
+            const request = ++nextRequest;
+            waiting.set(request, reply);
+
+            return { request, reply };
+          }),
+          ({ request, reply }) =>
+            Effect.sync(() => events.publish(event.TabUnloadCheckRequested.make({ request }))).pipe(
+              Effect.andThen(Deferred.await(reply)),
+              Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(false) }),
+            ),
+          ({ request }) =>
+            Effect.sync(() => {
+              waiting.delete(request);
+            }),
+        ),
       pageBlur: () => events.publish(event.BlurRequested.make({})),
       pageScroll: (command) => events.publish(event.ScrollRequested.make({ command })),
       hintsShow: () => events.publish(event.HintsShown.make({})),

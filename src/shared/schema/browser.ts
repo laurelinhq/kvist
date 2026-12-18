@@ -45,6 +45,7 @@ export const TabState = Schema.Struct({
   zoomLevel: Schema.Finite,
   /** Whether at least one bookmark points at this URL. */
   bookmarked: Schema.Boolean,
+  dormant: Schema.optionalKey(Schema.Boolean),
 });
 
 export type TabState = typeof TabState.Type;

@@ -1,3 +1,5 @@
+import { Effect, Redacted } from "effect";
+import { savedHistory, type SavedHistory } from "./session-state";
 import type { ContextMenuParams } from "electron";
 import type {
   FindResult,
@@ -48,7 +50,8 @@ export interface TabCallbacks {
    */
   fullscreenChange(entering: boolean): void;
   /** False when another tab already owns the one settings document. */
-  settingsNavigation(): boolean;
+  settingsNavigation(established: boolean): boolean;
+  settingsViewRejected(history: SavedHistory | null): void;
   /** A settings document stopped owning any possible preview. */
   leftSettings(): void;
   /** History-API navigation; anything keyed to the URL has to be reapplied. */
@@ -72,6 +75,13 @@ export interface TabCallbacks {
   connect(page: PageContents): PageSenders;
 }
 
+function activeEntry(history: SavedHistory | null) {
+  if (!history) return undefined;
+  const { entries, index } = Redacted.value(history);
+
+  return entries[index];
+}
+
 export const isSettingsUrl = (url: string): boolean =>
   url === "kvist://settings" || url.startsWith("kvist://settings/");
 
@@ -83,6 +93,7 @@ export const isSettingsUrl = (url: string): boolean =>
  */
 function unlessClosed(link: PageSenders, closed: () => boolean): PageSenders {
   return {
+    checkEdits: () => Effect.suspend(() => (closed() ? Effect.succeed(false) : link.checkEdits())),
     pageBlur: () => closed() || link.pageBlur(),
     pageScroll: (command) => closed() || link.pageScroll(command),
     hintsShow: () => closed() || link.hintsShow(),
@@ -106,6 +117,8 @@ export class Tab {
   #on: TabCallbacks;
   #zoom: ZoomStoreAccess;
   #closed = false;
+  #pendingOpens = 0;
+  readonly #restored: boolean;
   #settingsLeft = false;
 
   #title: string;
@@ -141,8 +154,10 @@ export class Tab {
     callbacks: TabCallbacks,
     zoom: ZoomStoreAccess,
     url: string,
+    restored = false,
   ) {
     this.id = id;
+    this.#restored = restored;
     this.#host = host;
     this.#page = host.webContents;
     this.#on = callbacks;
@@ -159,6 +174,10 @@ export class Tab {
     return this.#page;
   }
 
+  get hasPendingOpen(): boolean {
+    return this.#pendingOpens > 0;
+  }
+
   get editable(): boolean {
     return this.#editable;
   }
@@ -167,9 +186,8 @@ export class Tab {
     return this.#findResult;
   }
 
-  /** True once a navigation has committed; an untouched tab has no URL at all. */
-  get committed(): boolean {
-    return !this.#closed && this.#page.getURL() !== "";
+  get shouldDiscardAfterDownload(): boolean {
+    return !this.#closed && !this.#restored && this.#page.getURL() === "";
   }
 
   /**
@@ -301,8 +319,114 @@ export class Tab {
     this.#page.sendInputEvent({ ...event, type: "mouseUp" });
   }
 
+  #navigation = 0;
+  #recovery: {
+    readonly history: SavedHistory;
+    readonly navigation: number;
+    rejected: boolean;
+    initial: { pageState: string | undefined } | null;
+  } | null = null;
+
+  #captureLiveHistory(url: string, index?: number): SavedHistory | null {
+    try {
+      const history = this.#page.navigationHistory;
+
+      return savedHistory(url, {
+        entries: history.getAllEntries(),
+        index: index ?? history.getActiveIndex(),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  checkEdits(): Effect.Effect<boolean> {
+    return Effect.suspend(() => {
+      const load = this.#load;
+      const url = this.#url;
+
+      return Effect.map(
+        this.#toPage.checkEdits(),
+        (clean) => clean && !this.#closed && load === this.#load && url === this.#url,
+      );
+    });
+  }
+
+  captureHistory(url: string): SavedHistory | null {
+    if (this.#closed || this.#page.isDestroyed()) return null;
+
+    const recovery = this.#recovery;
+
+    if (!recovery) return this.#captureLiveHistory(url);
+    const saved = Redacted.value(recovery.history);
+
+    if (saved.entries[saved.index]?.url === url) {
+      if (!recovery.rejected || !recovery.initial) return recovery.history;
+      const live = this.#captureLiveHistory(url);
+      const current = activeEntry(live);
+
+      if (!current?.pageState || current.pageState === recovery.initial.pageState)
+        return recovery.history;
+
+      const entries = saved.entries.map((entry, index) =>
+        index === saved.index ? current : entry,
+      );
+
+      // Oversized new state must not replace a record that is still valid.
+      return savedHistory(url, { entries, index: saved.index }) ?? recovery.history;
+    }
+
+    // Keep the original entry on Back. Its page state belongs to the old URL.
+    const live = this.#captureLiveHistory(url);
+    const current = activeEntry(live);
+    const index = saved.index + 1;
+
+    const entries = [
+      ...saved.entries.slice(0, index),
+      current ?? { url, title: this.#title },
+      ...saved.entries.slice(index),
+    ];
+
+    // Drop page state from the new entry, then from every entry, before giving up the originals.
+    const withoutState = (list: typeof entries) =>
+      list.map(({ pageState: _state, ...entry }) => entry);
+
+    const bareNew = entries.map((entry, at) => (at === index ? withoutState([entry])[0]! : entry));
+
+    return (
+      savedHistory(url, { entries, index }) ??
+      savedHistory(url, { entries: bareNew, index }) ??
+      savedHistory(url, { entries: withoutState(entries), index }) ??
+      live
+    );
+  }
+
+  restore(history: SavedHistory): void {
+    const { entries, index } = Redacted.value(history);
+    const url = this.#url;
+    const recovery = { history, navigation: this.#navigation, rejected: false, initial: null };
+    this.#recovery = recovery;
+
+    const fallback = () => {
+      if (this.#closed || this.#recovery !== recovery) return;
+      recovery.rejected = true;
+
+      if (this.#load === 0 && this.#navigation === recovery.navigation && this.#failedUrl === null)
+        void this.#page.loadURL(url);
+    };
+
+    try {
+      void this.#page.navigationHistory.restore({ entries: [...entries], index }).then(() => {
+        if (this.#recovery === recovery) this.#recovery = null;
+      }, fallback);
+    } catch {
+      fallback();
+    }
+  }
+
   navigate(url: string): void {
     if (this.#closed) return;
+    this.#navigation++;
     // will-navigate does not fire for loadURL, so a scheme the desktop owns
     // has to be intercepted here — an omnibox-typed mailto: would otherwise
     // fail as a navigation. Typed directly by the user, not a page, so no
@@ -479,6 +603,47 @@ export class Tab {
 
   #track(): void {
     const webContents = this.#page;
+    let navigation = 0;
+    let lastEntry: number | undefined;
+    let waitingForNavigation = false;
+    let recoveryQueued = false;
+
+    let rejectedSettings: {
+      history: SavedHistory | null;
+      priorIndex: number | undefined;
+      triedReturn: boolean;
+    } | null = null;
+
+    const recoverSettings = (): void => {
+      if (!rejectedSettings || recoveryQueued) return;
+      recoveryQueued = true;
+
+      setImmediate(() => {
+        recoveryQueued = false;
+        const rejected = rejectedSettings;
+
+        if (this.#closed || !rejected || waitingForNavigation) return;
+        const index = rejected.priorIndex;
+        const history = webContents.navigationHistory;
+
+        // The size limit applies to saved history, not to Chromium's live entries.
+        if (
+          !rejected.history &&
+          !rejected.triedReturn &&
+          index !== undefined &&
+          history.getActiveIndex() !== index &&
+          history.getEntryAtIndex(index)?.url === this.#url
+        ) {
+          rejected.triedReturn = true;
+          history.goToIndex(index);
+          recoverSettings();
+
+          return;
+        }
+
+        this.#on.settingsViewRejected(rejected.history);
+      });
+    };
 
     webContents.on("page-title-updated", (_event, title) => {
       this.#update({ title });
@@ -486,7 +651,11 @@ export class Tab {
       if (!this.#routedAway) this.#on.titled(this.#load, title);
     });
     webContents.on("did-start-loading", () => this.#update({ loading: true }));
-    webContents.on("did-stop-loading", () => this.#update({ loading: false }));
+    webContents.on("did-stop-loading", () => {
+      this.#update({ loading: false });
+      waitingForNavigation = false;
+      recoverSettings();
+    });
     webContents.on("page-favicon-updated", (_event, favicons) => {
       this.#update({ favicon: favicons[0] ?? null });
     });
@@ -505,9 +674,14 @@ export class Tab {
       const origin = httpOrigin(webContents.getURL());
       // Denying is answered synchronously; the tab is not built until Chromium
       // has left window creation.
+      this.#pendingOpens++;
       setImmediate(() => {
-        if (!this.#closed)
-          this.#on.openRequest(details.url, details.disposition === "background-tab", origin);
+        try {
+          if (!this.#closed)
+            this.#on.openRequest(details.url, details.disposition === "background-tab", origin);
+        } finally {
+          this.#pendingOpens--;
+        }
       });
 
       return { action: "deny" };
@@ -574,14 +748,24 @@ export class Tab {
     // retry of the same URL renders a new error page rather than a blank
     // view. Our own error page load must not clear it: the second of the two
     // fail events above may not have fired yet, and it must stay deduped.
-    webContents.on("did-start-navigation", (event, url, _isInPlace, isMainFrame) => {
+    webContents.on("did-start-navigation", (event, url, isInPlace, isMainFrame) => {
       if (!isMainFrame) return;
+      const started = ++navigation;
 
-      if (isSettingsUrl(url) && !this.#on.settingsNavigation()) {
+      if (isSettingsUrl(url) && !this.#on.settingsNavigation(this.#load > 0)) {
         event.preventDefault();
+
+        // preventDefault cannot cancel history traversal. Calling stop inside Chromium's
+        // navigation callback can crash the process, so wait until it returns.
+        if (this.#load > 0)
+          setImmediate(() => {
+            if (!this.#closed && navigation === started) webContents.stop();
+          });
 
         return;
       }
+
+      if (rejectedSettings && !isInPlace) waitingForNavigation = true;
 
       if (errorPageTarget(url) === null) this.#failedUrl = null;
     });
@@ -611,12 +795,44 @@ export class Tab {
     // address — the failure is what the user was navigating to.
     const trackUrl = (): void => {
       const current = webContents.getURL();
+      lastEntry = webContents.navigationHistory.getActiveIndex();
       this.#update({ url: errorPageTarget(current)?.url ?? current });
     };
 
     webContents.on("did-navigate", () => {
       const previous = this.#documentUrl;
       const committed = webContents.getURL();
+      ++navigation;
+
+      waitingForNavigation = false;
+
+      // A cached traversal can commit past the deferred stop.
+      if (isSettingsUrl(committed) && !this.#on.settingsNavigation(this.#load > 0)) {
+        if (this.#closed) return;
+
+        if (!rejectedSettings) {
+          const recovery = this.#recovery?.history ?? null;
+          const saved = activeEntry(recovery)?.url === this.#url ? recovery : null;
+
+          rejectedSettings = {
+            history:
+              (lastEntry === undefined ? null : this.#captureLiveHistory(this.#url, lastEntry)) ??
+              saved,
+            priorIndex: lastEntry,
+            triedReturn: false,
+          };
+        }
+
+        recoverSettings();
+
+        return;
+      }
+
+      rejectedSettings = null;
+
+      if (this.#recovery && (this.#load > 0 || this.#navigation !== this.#recovery.navigation))
+        this.#recovery = null;
+
       this.#documentUrl = committed;
       this.#load += 1;
       this.#routedAway = false;
@@ -649,9 +865,14 @@ export class Tab {
       this.#on.navigated(webContents, webContents.getURL(), this.#load);
     });
     webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
-      trackUrl();
+      if (rejectedSettings) return;
 
-      if (isMainFrame && url !== this.#documentUrl) this.#routedAway = true;
+      if (isMainFrame && url !== this.#documentUrl) {
+        if (this.#load > 0) this.#recovery = null;
+        this.#routedAway = true;
+      }
+
+      trackUrl();
 
       if (isMainFrame) this.#on.inPageNavigation(webContents, url);
     });
@@ -664,6 +885,14 @@ export class Tab {
     webContents.on("did-finish-load", () => {
       mark("first-tab-loaded");
       stamp("last-tab-loaded");
+
+      if (this.#recovery && !this.#recovery.initial) {
+        const history = webContents.navigationHistory;
+        this.#recovery.initial = {
+          pageState: history.getEntryAtIndex(history.getActiveIndex())?.pageState,
+        };
+      }
+
       this.#applyOriginZoom();
     });
 

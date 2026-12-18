@@ -24,7 +24,11 @@ export function seedEngine(bytes: Uint8Array, profile: string): void {
 }
 
 const SavedTabs = Schema.Struct({
-  tabs_json: Schema.fromJsonString(Schema.Array(Schema.NonEmptyString)),
+  tabs_json: Schema.fromJsonString(
+    Schema.Array(
+      Schema.Union([Schema.NonEmptyString, Schema.Struct({ url: Schema.NonEmptyString })]),
+    ),
+  ),
   active_index: Schema.Int,
 });
 
@@ -37,7 +41,8 @@ export function verifySavedTabs(profile: string, browser: BrowserState): void {
     const saved = Schema.decodeUnknownResult(SavedTabs)(row);
 
     if (Result.isFailure(saved)) throw new Error("Kvist did not save a valid tab list on quit");
-    const { tabs_json: urls, active_index: selected } = saved.success;
+    const { tabs_json: tabs, active_index: selected } = saved.success;
+    const urls = tabs.map((tab) => (typeof tab === "string" ? tab : tab.url));
 
     const active =
       browser.activeId === null ? 0 : browser.tabs.findIndex((tab) => tab.id === browser.activeId);

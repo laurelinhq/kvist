@@ -1,9 +1,14 @@
 import { type BaseWindow, clipboard, type WebContents, WebContentsView } from "electron";
+import { Effect, type Scope, Semaphore } from "effect";
+import type { SavedHistory } from "./session-state";
 import type { Rect, TabId } from "../shared/schema/browser";
-import { agentPagePreferences } from "./agent/mode";
+import { count } from "./agent/perf";
+import { TabFreeze } from "./tab-freeze";
+import { agentMode, perfMode, agentPagePreferences } from "./agent/mode";
 import { composeContextMenuCss } from "./context-menu";
 import type { KeyInput, KeySource } from "./features/vim/vim.program";
-import { type Layout, Msg } from "./features/tabs/tabs.program";
+import { type Cmd, type Layout, Msg } from "./features/tabs/tabs.program";
+import type { UnloadAttempt } from "./features/tabs/lifecycle";
 import { TabLayout } from "./tab-layout";
 import type { PageSenders } from "./links";
 import type { PageContents } from "./page-host";
@@ -14,6 +19,9 @@ import type { ZoomStoreAccess } from "./zoom";
 /** What the tab views report to, and ask of, the rest of the window. */
 export interface TabViewHooks {
   dispatch(msg: Msg): void;
+  watch(id: TabId, contents: WebContents): Scope.Scope;
+  canSleep(id: TabId, contents: WebContents): boolean;
+  currentUnload(attempt: UnloadAttempt): boolean;
   key(input: KeyInput, source: KeySource): boolean;
   isBookmarked(url: string): boolean;
   connectPage(page: PageContents): PageSenders;
@@ -21,6 +29,7 @@ export interface TabViewHooks {
   titled(tab: TabId, load: number, title: string): void;
   /** The tab is closed or dead. */
   gone(tab: TabId): void;
+  settingsOwner(except: TabId): TabId | undefined;
   leftSettings(): void;
   inPageNavigation(page: PageContents, url: string): void;
   external(
@@ -32,30 +41,15 @@ export interface TabViewHooks {
   ): void;
 }
 
-interface SettingsTab {
-  readonly id: TabId;
-  snapshot(): { readonly url: string };
-  suppressSettingsLeave(): void;
-}
+export function settingsOwner(
+  snapshots: ReadonlyMap<TabId, { readonly url: string }>,
+  except?: TabId,
+): TabId | undefined {
+  for (const [id, tab] of snapshots) {
+    if (id !== except && isSettingsUrl(tab.url)) return id;
+  }
 
-export function allowSettingsNavigation(
-  id: TabId,
-  tabs: Iterable<SettingsTab>,
-  discard: (id: TabId) => void,
-  activate: (id: TabId) => void,
-): boolean {
-  const all = [...tabs];
-
-  const owner = all.find(
-    (candidate) => candidate.id !== id && isSettingsUrl(candidate.snapshot().url),
-  );
-
-  if (owner === undefined) return true;
-  all.find((candidate) => candidate.id === id)?.suppressSettingsLeave();
-  discard(id);
-  activate(owner.id);
-
-  return false;
+  return undefined;
 }
 
 /**
@@ -70,7 +64,10 @@ export class TabViews {
   readonly #preload: string;
   readonly #zoom: ZoomStoreAccess;
   readonly #hooks: TabViewHooks;
+  readonly #freezers = new Map<TabId, TabFreeze>();
   readonly #tabs = new Map<TabId, Tab>();
+  readonly #checkingEdits = new Set<Tab>();
+  readonly #timedSleep = Semaphore.makeUnsafe(1);
   /**
    * The views, kept beside the tabs. A page that dies takes its webContents
    * first; unparenting afterwards hangs the process, so a dead tab's view is
@@ -109,6 +106,10 @@ export class TabViews {
     this.#menuCss = composeContextMenuCss(themeCss);
   }
 
+  liveIds(): TabId[] {
+    return [...this.#views.keys()];
+  }
+
   tab(id: TabId | null): Tab | undefined {
     return id === null ? undefined : this.#tabs.get(id);
   }
@@ -132,11 +133,10 @@ export class TabViews {
     for (const tab of this.#tabs.values()) this.#changed(tab);
   }
 
-  /** A download that opened a fresh tab leaves it empty, so it goes. */
-  closeIfUncommitted(contents: WebContents): void {
+  closeEmptyDownloadTab(contents: WebContents): void {
     const tab = this.tabFor(contents);
 
-    if (tab !== undefined && !tab.committed)
+    if (tab?.shouldDiscardAfterDownload)
       this.#hooks.dispatch(Msg.cases.TabDiscarded.make({ id: tab.id }));
   }
 
@@ -151,18 +151,139 @@ export class TabViews {
     );
   }
 
-  create(id: TabId, url: string): void {
+  #canSleep(id: TabId, page: WebContents): boolean {
+    return this.#tabs.get(id)?.hasPendingOpen === false && this.#hooks.canSleep(id, page);
+  }
+
+  setFrozen(id: TabId, frozen: boolean): void {
+    const page = this.#views.get(id)?.webContents;
+    const tab = this.#tabs.get(id);
+
+    if (!tab || !page || page.isDestroyed()) return;
+
+    const freezer = this.#freezers.get(id);
+    void freezer?.set(frozen && !this.#checkingEdits.has(tab) && this.#canSleep(id, page));
+  }
+
+  #checkAndSleep(tab: Tab, page: WebContents, attempt: UnloadAttempt): Effect.Effect<boolean> {
+    const id = tab.id;
+
+    const eligible = () =>
+      this.#tabs.get(id) === tab &&
+      !page.isDestroyed() &&
+      this.#hooks.currentUnload(attempt) &&
+      this.#canSleep(id, page);
+
+    return Effect.gen({ self: this }, function* () {
+      const freezer = this.#freezers.get(id);
+
+      // A frozen renderer cannot answer the edit check.
+      if (freezer?.suspended) {
+        const resumed = yield* Effect.tryPromise(async () => {
+          await freezer.set(false);
+
+          return !freezer.suspended;
+        }).pipe(
+          Effect.orElseSucceed(() => false),
+          Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(false) }),
+        );
+
+        if (!resumed || !eligible()) return false;
+      }
+
+      if (!(yield* tab.checkEdits()) || !eligible()) return false;
+      const history = tab.captureHistory(tab.snapshot().url);
+
+      if (!history) return false;
+      this.#hooks.dispatch(Msg.cases.TabSleepPrepared.make({ attempt, history }));
+
+      return true;
+    });
+  }
+
+  prepareSleep(candidates: ReadonlyArray<UnloadAttempt>): Effect.Effect<boolean> {
+    return Effect.gen({ self: this }, function* () {
+      for (const attempt of candidates) {
+        const { id } = attempt;
+        const tab = this.#tabs.get(id);
+        const page = this.#views.get(id)?.webContents;
+
+        if (
+          !tab ||
+          !page ||
+          page.isDestroyed() ||
+          this.#checkingEdits.has(tab) ||
+          !this.#hooks.currentUnload(attempt) ||
+          !this.#canSleep(id, page)
+        )
+          continue;
+
+        const slept = yield* Effect.acquireUseRelease(
+          Effect.sync(() => {
+            this.#checkingEdits.add(tab);
+          }),
+          () => this.#checkAndSleep(tab, page, attempt),
+          () =>
+            Effect.sync(() => {
+              this.#checkingEdits.delete(tab);
+            }),
+        );
+
+        if (slept) return true;
+      }
+
+      const attempt = candidates[0];
+
+      if (attempt?.policy === null)
+        this.#hooks.dispatch(Msg.cases.TabSleepPrepared.make({ attempt, history: null }));
+
+      return false;
+    });
+  }
+
+  prepareTimedSleep(
+    idle: ReadonlyArray<UnloadAttempt>,
+    pressure: ReadonlyArray<UnloadAttempt>,
+  ): Effect.Effect<void> {
+    return Effect.gen({ self: this }, function* () {
+      const unloaded = yield* Effect.forEach(idle, (attempt) => this.prepareSleep([attempt]), {
+        concurrency: "unbounded",
+      });
+
+      if (!unloaded.some(Boolean)) yield* this.prepareSleep(pressure);
+    }).pipe(this.#timedSleep.withPermitsIfAvailable(1), Effect.asVoid);
+  }
+
+  capture(id: TabId, url: string): SavedHistory | null {
+    return this.#tabs.get(id)?.captureHistory(url) ?? null;
+  }
+
+  create({ id, url, history, restored }: Extract<Cmd, { _tag: "CreateTabView" }>): void {
+    count("tab.created");
+
     const view = new WebContentsView({
       webPreferences: { preload: this.#preload, ...agentPagePreferences },
     });
 
-    const tab = new Tab(id, view, this.#callbacks(id), this.#zoom, url);
+    const tab = new Tab(id, view, this.#callbacks(id, view), this.#zoom, url, restored);
 
     this.#views.set(id, view);
     this.#tabs.set(id, tab);
+    const scope = this.#hooks.watch(id, view.webContents);
+
+    const thawed = (resumed: boolean) => {
+      if (this.#views.get(id) !== view) return;
+      this.#hooks.dispatch(
+        resumed ? Msg.cases.TabThawed.make({ id }) : Msg.cases.TabThawFailed.make({ id }),
+      );
+    };
+
+    this.#freezers.set(id, new TabFreeze(view.webContents, agentMode && !perfMode, thawed, scope));
     this.#stack.addPage(view);
     this.#layout.place(id, tab);
-    tab.navigate(url);
+
+    if (history) tab.restore(history);
+    else tab.navigate(url);
   }
 
   destroy(id: TabId): void {
@@ -229,15 +350,36 @@ export class TabViews {
   }
 
   #forget(id: TabId): void {
+    this.#freezers.delete(id);
     this.#tabs.get(id)?.markDead();
     this.#tabs.delete(id);
     this.#views.delete(id);
     this.#hooks.gone(id);
   }
 
-  #callbacks(id: TabId) {
+  #callbacks(id: TabId, view: WebContentsView) {
     const hooks = this.#hooks;
-    const tab = () => this.#tabs.get(id);
+    const tab = () => (this.#views.get(id) === view ? this.#tabs.get(id) : undefined);
+
+    const settingsNavigation = (established: boolean) => {
+      const current = tab();
+
+      if (!current) return false;
+      const owner = hooks.settingsOwner(id);
+
+      if (owner === undefined) return true;
+
+      if (established) {
+        hooks.dispatch(Msg.cases.TabActivated.make({ id: owner }));
+
+        return false;
+      }
+
+      current.suppressSettingsLeave();
+      hooks.dispatch(Msg.cases.TabDiscarded.make({ id, activate: owner }));
+
+      return false;
+    };
 
     return {
       changed: () => {
@@ -246,39 +388,27 @@ export class TabViews {
         if (current !== undefined) this.#changed(current);
       },
       died: () => {
-        if (this.#window.isDestroyed()) return;
+        if (this.#window.isDestroyed() || !tab()) return;
         this.#forget(id);
         hooks.dispatch(Msg.cases.TabDied.make({ id }));
       },
       openRequest: (url: string, background: boolean, origin: string | null) =>
+        tab() &&
         hooks.dispatch(
           Msg.cases.TabOpenRequested.make({ url, after: id, background, origin, opener: id }),
         ),
       found: (result: Parameters<typeof Msg.cases.TabFindChanged.make>[0]["result"]) =>
-        hooks.dispatch(Msg.cases.TabFindChanged.make({ id, result })),
+        tab() && hooks.dispatch(Msg.cases.TabFindChanged.make({ id, result })),
       editable: (editable: boolean) =>
-        hooks.dispatch(Msg.cases.TabEditableChanged.make({ id, editable, focused: true })),
-      inPageNavigation: (page: PageContents, url: string) => hooks.inPageNavigation(page, url),
-      titled: (load: number, title: string) => hooks.titled(id, load, title),
-      navigated: (page: PageContents, url: string, load: number) => {
-        const allowed =
-          !isSettingsUrl(url) ||
-          allowSettingsNavigation(
-            id,
-            this.#tabs.values(),
-            (discarded) => hooks.dispatch(Msg.cases.TabDiscarded.make({ id: discarded })),
-            (owner) => hooks.dispatch(Msg.cases.TabActivated.make({ id: owner })),
-          );
-
-        if (allowed) hooks.navigated(page, url, id, load);
-      },
-      settingsNavigation: () =>
-        allowSettingsNavigation(
-          id,
-          this.#tabs.values(),
-          (discarded) => hooks.dispatch(Msg.cases.TabDiscarded.make({ id: discarded })),
-          (owner) => hooks.dispatch(Msg.cases.TabActivated.make({ id: owner })),
-        ),
+        tab() && hooks.dispatch(Msg.cases.TabEditableChanged.make({ id, editable, focused: true })),
+      inPageNavigation: (page: PageContents, url: string) =>
+        tab() && hooks.inPageNavigation(page, url),
+      titled: (load: number, title: string) => tab() && hooks.titled(id, load, title),
+      navigated: (page: PageContents, url: string, load: number) =>
+        tab() && hooks.navigated(page, url, id, load),
+      settingsNavigation,
+      settingsViewRejected: (history: SavedHistory | null) =>
+        tab() && hooks.dispatch(Msg.cases.TabSettingsViewRejected.make({ id, history })),
       leftSettings: () => hooks.leftSettings(),
       key: (input: KeyInput, source: KeySource) => hooks.key(input, source),
       copyText: (text: string) => void clipboard.writeText(text),
@@ -286,13 +416,13 @@ export class TabViews {
       isBookmarked: (url: string) => hooks.isBookmarked(url),
       connect: (page: PageContents) => hooks.connectPage(page),
       fullscreenChange: (entering: boolean) =>
-        hooks.dispatch(Msg.cases.TabFullscreenRequested.make({ id, entering })),
+        tab() && hooks.dispatch(Msg.cases.TabFullscreenRequested.make({ id, entering })),
       externalRequest: (
         url: string,
         scheme: string,
         origin: string | null,
         selfInitiated: boolean,
-      ) => hooks.external(url, scheme, origin, selfInitiated, tab()?.contents ?? null),
+      ) => tab() && hooks.external(url, scheme, origin, selfInitiated, tab()?.contents ?? null),
     };
   }
 }

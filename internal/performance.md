@@ -116,7 +116,10 @@ not retain those strings.
 
 Before measuring `restore-50`, the runner checks that Kvist saved the tab order
 and selection on quit. A missing or mismatched snapshot fails the scenario
-before relaunch.
+before relaunch. The fixture closes the initial homepage before saving so the
+session has exactly 50 tabs. After restore it checks the order, selection,
+49 dormant tabs, one tab view creation and a single live tab target. Count
+views rather than renderer processes: several views can share one process.
 
 ## Metrics
 
@@ -202,9 +205,8 @@ What the first numbers show:
 - **Hidden tabs are throttled.** A tab hidden with `setVisible(false)`
   reports `hidden`, paints nothing, and runs a 10 ms timer about once a
   second.
-- **Restore blocks main for about 110 ms.** One Cmd,
-  `SessionRestoreDecided`, creates all 50 tab views in one go. KVI-88 (lazy
-  restore) targets this.
+- **Eager restore blocked main for about 110 ms.** It created every saved tab
+  view in one go. See the [lazy restore measurements](#lazy-restore-kvi-88).
 - **Completion blocks main.** With 100k history rows, a query takes 20 ms at
   the median and 51 ms at worst. All of it is `history.search`: SQLite runs on
   main's thread, so typing raises the event-loop p99 to 18.6 ms. KVI-94 moves it off main.
@@ -220,27 +222,56 @@ What the first numbers show:
 - **Key-to-screen p99 is above one frame.** The median is 1.6 ms. The slowest
   key of 60 takes about 20 ms.
 
+## Lazy restore (KVI-88)
+
+Medians from three runs of `restore-50,heavy` on the same Mac, before and
+after KVI-88. The original fixture restored the homepage as well as the
+50 test pages. The new one restores exactly 50 pages. The baseline's
+restore times varied by 42.7%, so treat the time change as directional.
+
+| Metric                               | Eager baseline | Lazy restore |
+| ------------------------------------ | -------------: | -----------: |
+| Restore total memory                 |     1,449.1 MB |     294.6 MB |
+| Restore tab memory                   |     1,066.7 MB |      22.5 MB |
+| Restore load time                    |       3,357 ms |     2,089 ms |
+| Restore maximum main-loop delay      |         108 ms |     11.62 ms |
+| Restore webContents including chrome |             52 |            2 |
+| Heavy page total memory              |       537.2 MB |     537.1 MB |
+| Heavy page load time                 |       2,079 ms |     2,083 ms |
+| Heavy page maximum main-loop delay   |       38.54 ms |     43.84 ms |
+
+The Electron 45 probe measured 828 bytes of base64 page state on the heavy
+fixture and 470,512 bytes on a form with 1,000 populated fields. Capturing
+and serializing the form history took about 1.5–3.5 ms. The edit appeared
+in the three-second sample, not the 500 ms sample. We cap serialized
+history at 2 MiB per tab and skip unloading if capture fails.
+
+In a hidden window outside Drive, DevTools and the debugger stayed
+attached together in both opening orders. Do not rely on that: Electron
+also permits a debugger detach when DevTools opens. The freezer skips
+inspected views and never detaches a debugger it did not attach.
+
 ## Proposed budgets
 
 Starting points for KVI-97, from the baselines above. Memory budgets are for
 this machine; a CI machine needs its own.
 
-| Budget                                                         | Proposed  | Baseline | Today                                     |
-| -------------------------------------------------------------- | --------- | -------- | ----------------------------------------- |
-| Main event-loop p99, every scenario                            | < 10 ms   | 18.6 ms  | broken in `history-100k`                  |
-| Main event-loop max, every scenario                            | < 50 ms   | 114 ms   | broken in `restore-50` and `history-100k` |
-| `keys.update.p99`                                              | < 1 ms    | 0.03 ms  | met                                       |
-| `keys.screen.p50` (one frame at 120 Hz)                        | < 8 ms    | 1.6 ms   | met                                       |
-| `keys.screen.p99` (one frame at 60 Hz)                         | < 16.7 ms | 21.1 ms  | broken                                    |
-| `completion.omnibox.p50` at 100k rows                          | < 30 ms   | 20.2 ms  | met                                       |
-| `completion.omnibox.p99` at 100k rows                          | < 30 ms   | 51.4 ms  | broken                                    |
-| `adblock.beforeRequest.p99`                                    | < 0.5 ms  | 0.26 ms  | met                                       |
-| `startup.first-tab-loaded`                                     | < 1.5 s   | 1.35 s   | met                                       |
-| `idle` `memory.total`                                          | < 310 MB  | 292 MB   | met                                       |
-| `tabs-50` `memory.tab.mean`                                    | < 25 MB   | 22 MB    | met                                       |
-| `hidden.visible.count`, `hidden.raf.count`                     | 0         | 0        | met                                       |
-| `churn-500` `webContents.delta.count`, `processes.delta.count` | 0         | 0        | met                                       |
-| `churn-500` `memory.delta.main`                                | < 25 MB   | 17 MB    | met                                       |
+| Budget                                                         | Proposed  | Baseline | Today                    |
+| -------------------------------------------------------------- | --------- | -------- | ------------------------ |
+| Main event-loop p99, every scenario                            | < 10 ms   | 18.6 ms  | broken in `history-100k` |
+| Main event-loop max, every scenario                            | < 50 ms   | 114 ms   | broken in `history-100k` |
+| `keys.update.p99`                                              | < 1 ms    | 0.03 ms  | met                      |
+| `keys.screen.p50` (one frame at 120 Hz)                        | < 8 ms    | 1.6 ms   | met                      |
+| `keys.screen.p99` (one frame at 60 Hz)                         | < 16.7 ms | 21.1 ms  | broken                   |
+| `completion.omnibox.p50` at 100k rows                          | < 30 ms   | 20.2 ms  | met                      |
+| `completion.omnibox.p99` at 100k rows                          | < 30 ms   | 51.4 ms  | broken                   |
+| `adblock.beforeRequest.p99`                                    | < 0.5 ms  | 0.26 ms  | met                      |
+| `startup.first-tab-loaded`                                     | < 1.5 s   | 1.35 s   | met                      |
+| `idle` `memory.total`                                          | < 310 MB  | 292 MB   | met                      |
+| `tabs-50` `memory.tab.mean`                                    | < 25 MB   | 22 MB    | met                      |
+| `hidden.visible.count`, `hidden.raf.count`                     | 0         | 0        | met                      |
+| `churn-500` `webContents.delta.count`, `processes.delta.count` | 0         | 0        | met                      |
+| `churn-500` `memory.delta.main`                                | < 25 MB   | 17 MB    | met                      |
 
 The deterministic counts (hidden-tab checks, churn counts, blocked requests,
 request counts) are good first gates. The timing budgets suit a trend, or a

@@ -32,6 +32,33 @@ export interface ParsedSettings {
   problems: Problem[];
 }
 
+const TAB_UNITS = new Map([
+  ["s", 1000],
+  ["m", 60_000],
+  ["h", 3_600_000],
+]);
+
+function tabDelay(
+  value: unknown,
+  field: string,
+  fallback: number | null,
+  problems: Problem[],
+): number | null {
+  if (value === undefined) return fallback;
+
+  if (value === "off") return null;
+
+  if (Schema.is(Schema.String)(value) && /^[1-9]\d*[smh]$/.test(value)) {
+    const ms = Number(value.slice(0, -1)) * TAB_UNITS.get(value.slice(-1))!;
+
+    if (Number.isSafeInteger(ms)) return ms;
+  }
+
+  problems.push({ field, reason: "expected off or a positive duration such as 30m" });
+
+  return fallback;
+}
+
 const Link = Schema.Struct({ name: Schema.String, url: Schema.String });
 
 /**
@@ -406,6 +433,36 @@ export function parseSettings(
     newtabTimezone: parseTimezone(newtab.timezone, base.newtabTimezone, problems),
     adblock: read(root.adblock, "adblock", boolean, "not true or false", base.adblock, problems),
     layout: parseLayout(root.layout, base.layout, problems),
+    tabTimers: {
+      unloadAfter: tabDelay(
+        tabs["unload-after"],
+        "tabs.unload-after",
+        base.tabTimers.unloadAfter,
+        problems,
+      ),
+      freezeAfter: tabDelay(
+        tabs["freeze-after"],
+        "tabs.freeze-after",
+        base.tabTimers.freezeAfter,
+        problems,
+      ),
+      pressure: read(
+        tabs["unload-on-memory-pressure"],
+        "tabs.unload-on-memory-pressure",
+        boolean,
+        "not true or false",
+        base.tabTimers.pressure,
+        problems,
+      ),
+    },
+    tabRestore: read(
+      tabs.restore,
+      "tabs.restore",
+      Schema.Literals(["lazy", "eager"]),
+      "expected lazy or eager",
+      base.tabRestore,
+      problems,
+    ),
     tabFocusPage: read(
       tabs["focus-page"],
       "tabs.focus-page",
