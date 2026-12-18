@@ -2,10 +2,9 @@ import { expect, test } from "vite-plus/test";
 import { DEFAULT_CONFIG, DEFAULT_SETTINGS } from "../shared/config";
 import type { Placement } from "../shared/layout";
 import {
-  FRAME_ORIGIN_HEADER,
+  SETTINGS_GENERATION_HEADER,
   isFromSettingsPage,
   renderSettingsFiles,
-  stampFrameOrigin,
   stampSettingsFrame,
 } from "./settings-page";
 
@@ -150,47 +149,36 @@ test("settings write address-in-tabs to the omnibox table only when it changes",
   expect(renderSettingsFiles(source, base, draft(false), recipe).toml).toBe(source.toml);
 });
 
-test("only requests main stamped as the settings page are accepted", () => {
-  const stamped = (origin: string | undefined) =>
-    new Request("kvist://settings/save", {
-      method: "POST",
-      headers: stampFrameOrigin({}, origin),
-    });
+test("only a stamp for the current Settings document is accepted", () => {
+  const request = new Request("kvist://settings/state", {
+    headers: { [SETTINGS_GENERATION_HEADER]: "3" },
+  });
 
-  expect(isFromSettingsPage(stamped("kvist://settings"))).toBe(true);
-  expect(isFromSettingsPage(stamped("https://example.com"))).toBe(false);
-  expect(isFromSettingsPage(stamped("null"))).toBe(false);
-  expect(isFromSettingsPage(stamped(undefined))).toBe(false);
-  // Electron forwards none of these, so none may count as proof.
+  expect(isFromSettingsPage(request, 3)).toBe(true);
+  expect(isFromSettingsPage(request, 4)).toBe(false);
   expect(
     isFromSettingsPage(
-      new Request("kvist://settings/state", {
+      new Request(request.url, {
         headers: { origin: "kvist://settings", "sec-fetch-site": "same-origin" },
-        referrer: "kvist://settings/",
       }),
+      3,
     ),
   ).toBe(false);
 });
 
-test("only the owner's main frame can receive the Settings stamp", () => {
+test("only the owner's Settings-origin main frame can receive the stamp", () => {
   const owner = { origin: "kvist://settings" };
-  const duplicate = { origin: "kvist://settings" };
-  const headers = { "X-Kvist-Frame-Origin": owner.origin, accept: "application/json" };
+  const duplicate = { origin: owner.origin };
+  const other = { origin: "https://example.com" };
+  const headers = { "X-Kvist-Settings-Generation": "99", accept: "application/json" };
 
-  expect(stampSettingsFrame(headers, owner, owner)).toEqual({
+  expect(stampSettingsFrame(headers, owner, owner, 3)).toEqual({
     accept: "application/json",
-    [FRAME_ORIGIN_HEADER]: owner.origin,
+    [SETTINGS_GENERATION_HEADER]: "3",
   });
-  expect(stampSettingsFrame(headers, duplicate, owner)).toEqual({ accept: "application/json" });
-  expect(stampSettingsFrame(headers, owner, undefined)).toEqual({ accept: "application/json" });
-});
+  const untrusted = { accept: "application/json" };
 
-test("a page cannot forge the frame stamp", () => {
-  const forged = { "X-Kvist-Frame-Origin": "kvist://settings", accept: "*/*" };
-
-  expect(stampFrameOrigin(forged, "https://example.com")).toEqual({
-    accept: "*/*",
-    [FRAME_ORIGIN_HEADER]: "https://example.com",
-  });
-  expect(stampFrameOrigin(forged, undefined)).toEqual({ accept: "*/*" });
+  expect(stampSettingsFrame(headers, duplicate, owner, 3)).toEqual(untrusted);
+  expect(stampSettingsFrame(headers, owner, undefined, 3)).toEqual(untrusted);
+  expect(stampSettingsFrame(headers, other, other, 3)).toEqual(untrusted);
 });

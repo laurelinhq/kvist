@@ -493,15 +493,6 @@ ui.save.addEventListener("click", save);
 
 ui.revert.addEventListener("click", revert);
 
-window.addEventListener("pagehide", () => {
-  void fetch("/revert", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ revision: latestPreview }),
-    keepalive: true,
-  });
-});
-
 try {
   render(await request("/state", {}));
 } catch (error) {

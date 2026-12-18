@@ -36,7 +36,8 @@ The page has four sections:
   each binding came from, and any conflicts.
 
 Edit a field and the chrome updates at once. The page does not write until you
-press **Save**. **Revert** throws the draft away.
+press **Save**. **Revert** throws the draft away. Leaving or reloading the
+Settings page also discards its unsaved preview.
 
 ## Know what a save writes
 

@@ -932,6 +932,18 @@ test("leaving or closing settings ends its preview once", () => {
   expect(leftSettings).toHaveBeenCalledTimes(1);
 });
 
+test("reloading Settings retires the previous document's preview", () => {
+  const leftSettings = vi.fn();
+  const { tab, host } = createTab({ leftSettings });
+
+  host.state.url = "kvist://settings/";
+  host.emit("did-navigate", EVENT);
+  host.emit("did-navigate", EVENT);
+
+  expect(leftSettings).toHaveBeenCalledOnce();
+  expect(tab.hasSettingsDocument).toBe(true);
+});
+
 test("an error document replacing settings ends the settings preview", () => {
   const leftSettings = vi.fn();
   const { host } = createTab({ leftSettings });

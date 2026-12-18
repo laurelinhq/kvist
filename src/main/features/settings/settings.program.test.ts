@@ -29,12 +29,22 @@ const draft = {
 describe("settings preview", () => {
   test("only the newest revision becomes the config preview", () => {
     const first = update(
-      Msg.cases.SettingsPreviewLoaded.make({ revision: 2, draft, config: DEFAULT_CONFIG }),
+      Msg.cases.SettingsPreviewLoaded.make({
+        generation: 0,
+        revision: 2,
+        draft,
+        config: DEFAULT_CONFIG,
+      }),
       init,
     );
 
     const stale = update(
-      Msg.cases.SettingsPreviewLoaded.make({ revision: 1, draft, config: DEFAULT_CONFIG }),
+      Msg.cases.SettingsPreviewLoaded.make({
+        generation: 0,
+        revision: 1,
+        draft,
+        config: DEFAULT_CONFIG,
+      }),
       first.model,
     );
 
@@ -51,7 +61,12 @@ describe("settings preview", () => {
 
   test("save keeps the preview for the watcher, while revert restores now", () => {
     const shown = update(
-      Msg.cases.SettingsPreviewLoaded.make({ revision: 1, draft, config: DEFAULT_CONFIG }),
+      Msg.cases.SettingsPreviewLoaded.make({
+        generation: 0,
+        revision: 1,
+        draft,
+        config: DEFAULT_CONFIG,
+      }),
       init,
     ).model;
 
@@ -63,26 +78,22 @@ describe("settings preview", () => {
     ]);
   });
 
-  test("ending a later request advances the preview gate", () => {
-    const shown = update(
-      Msg.cases.SettingsPreviewLoaded.make({ revision: 1, draft, config: DEFAULT_CONFIG }),
-      init,
-    ).model;
+  test("leaving Settings revokes even higher revisions from its old document", () => {
+    const preview = (generation: number, revision: number) =>
+      Msg.cases.SettingsPreviewLoaded.make({ generation, revision, draft, config: DEFAULT_CONFIG });
 
-    const ended = update(Msg.cases.SettingsPageLeft.make({ revision: 4 }), shown);
+    const shown = update(preview(0, 1), init).model;
+    const ended = update(Msg.cases.SettingsPageLeft.make({}), shown);
 
-    const stale = update(
-      Msg.cases.SettingsPreviewLoaded.make({ revision: 4, draft, config: DEFAULT_CONFIG }),
-      ended.model,
-    );
+    expect(ended.model).toEqual({ generation: 1, revision: 1, draft: null });
+    expect(ended.msgs).toEqual([
+      ConfigMsg.cases.PreviewEnded.make({ owner: "settings", saved: false }),
+    ]);
+    expect(update(preview(0, 5), ended.model).msgs).toEqual([]);
+    const reopened = update(preview(1, 2), ended.model);
 
-    const next = update(
-      Msg.cases.SettingsPreviewLoaded.make({ revision: 5, draft, config: DEFAULT_CONFIG }),
-      ended.model,
-    );
-
-    expect(ended.model).toMatchObject({ revision: 4, draft: null });
-    expect(stale.msgs).toEqual([]);
-    expect(next.model.revision).toBe(5);
+    expect(reopened.model.revision).toBe(2);
+    expect(reopened.msgs).toHaveLength(1);
+    expect(update(preview(0, 6), reopened.model).model).toBe(reopened.model);
   });
 });

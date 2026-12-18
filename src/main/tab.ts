@@ -188,7 +188,9 @@ export class Tab {
   }
 
   get hasSettingsDocument(): boolean {
-    return !this.#closed && this.#load > 0 && isSettingsUrl(this.#documentUrl);
+    return (
+      !this.#closed && !this.#settingsLeft && this.#load > 0 && isSettingsUrl(this.#documentUrl)
+    );
   }
 
   get shouldDiscardAfterDownload(): boolean {
@@ -826,7 +828,6 @@ export class Tab {
     };
 
     webContents.on("did-navigate", () => {
-      const previous = this.#documentUrl;
       const committed = webContents.getURL();
       ++navigation;
 
@@ -860,7 +861,9 @@ export class Tab {
       if (this.#recovery && (this.#load > 0 || this.#navigation !== this.#recovery.navigation))
         this.#recovery = null;
 
+      this.#leaveSettings();
       this.#documentUrl = committed;
+      this.#settingsLeft = false;
       this.#load += 1;
       this.#routedAway = false;
       // The menu's document is gone, and with it the menu; only the stash
@@ -876,13 +879,6 @@ export class Tab {
       }
 
       trackUrl();
-
-      if (isSettingsUrl(previous) && !isSettingsUrl(committed) && !this.#settingsLeft) {
-        this.#settingsLeft = true;
-        this.#on.leftSettings();
-      } else if (isSettingsUrl(committed)) {
-        this.#settingsLeft = false;
-      }
 
       this.#applyOriginZoom();
       // The URL Chromium actually committed, not the one the strip shows: an
@@ -958,7 +954,7 @@ export class Tab {
   }
 
   #leaveSettings(): void {
-    if (this.#settingsLeft || !isSettingsUrl(this.#url)) return;
+    if (!this.hasSettingsDocument) return;
     this.#settingsLeft = true;
     this.#on.leftSettings();
   }
