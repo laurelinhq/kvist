@@ -279,7 +279,8 @@ describe("session restore", () => {
         [
           M.TabChanged.make({ id: 18, state: { ...model.snapshots.get(18)!, loading: false } }),
           M.TabActivated.make({ id: 1 }),
-          M.TabSleepPrepared.make({ id: 18, history, manual: true }),
+          M.TabBackgrounded.make({ id: 18, at: i }),
+          M.TabSleepPrepared.make({ attempt: { id: 18, period: i + 1, policy: null }, history }),
         ],
         model,
       ).model;

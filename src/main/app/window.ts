@@ -56,7 +56,7 @@ import type { ZoomStoreAccess } from "../zoom";
 import { Effect, Exit, Scope, Stream } from "effect";
 import { TabActivity } from "../services/tab-activity";
 import { monitor } from "../features/tabs/tabs.effects";
-import { eligible } from "../features/tabs/lifecycle";
+import { currentUnload, eligible } from "../features/tabs/lifecycle";
 import type { Fiber } from "effect";
 import { RpcServer } from "effect/rpc";
 import { ChromeIntent, ChromeRpcs } from "../../shared/rpc/chrome";
@@ -227,6 +227,7 @@ export function createWindow(saved: SessionState | null): void {
 
       return scope;
     },
+    currentUnload: (attempt) => currentUnload(mainStore().get().tabs, attempt),
     canSleep: (id, contents) => {
       const model = mainStore().get();
 

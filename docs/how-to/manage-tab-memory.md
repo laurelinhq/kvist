@@ -52,7 +52,9 @@ with DevTools open, settings previews and pages with frames where it
 cannot check for edits. After camera or microphone access, the page stays
 protected until you navigate away. Manual unloading follows the same rules.
 Before unloading, Kvist asks the page again about edits. If the page does
-not respond, Kvist keeps it loaded.
+not respond, Kvist keeps it loaded. Selecting a tab cancels its pending
+check. Changing the automatic unload settings cancels pending automatic
+checks.
 
 Kvist also protects edits it detects. If you submit a form and stay on
 the same page, Kvist cannot tell whether the submission succeeded.

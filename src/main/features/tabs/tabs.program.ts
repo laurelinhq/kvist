@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS } from "../../../shared/config";
 import { next, type Next } from "../../../shared/tea/program";
 import { canRestoreTab, externalProtocolTarget, looksLikeHostPort } from "../../external";
 import { TabTimers } from "../../../shared/schema/config";
-import { due, eligible, membership } from "./lifecycle";
+import { currentUnload, due, eligible, membership, UnloadAttempt } from "./lifecycle";
 import { type Msg as MessagesMsg, say, warn } from "../messages/messages.program";
 import { type Msg as VimMsg, Msg as VimMsgs } from "../vim/vim.program";
 
@@ -34,7 +34,9 @@ export interface Model {
   readonly nextId: number;
   readonly snapshots: ReadonlyMap<TabId, TabState>;
   readonly timers: TabTimers;
-  readonly background: ReadonlyMap<TabId, number>;
+  readonly background: ReadonlyMap<TabId, { readonly since: number; readonly period: number }>;
+  readonly nextBackgroundPeriod: number;
+  readonly unloadPolicyRevision: number;
   readonly frozen: ReadonlySet<TabId>;
   readonly kept: ReadonlySet<TabId>;
   readonly busy: ReadonlySet<TabId>;
@@ -63,6 +65,8 @@ export const init: Model = {
   snapshots: new Map(),
   timers: DEFAULT_SETTINGS.tabTimers,
   background: new Map(),
+  nextBackgroundPeriod: 1,
+  unloadPolicyRevision: 0,
   frozen: new Set(),
   kept: new Set(),
   busy: new Set(),
@@ -105,7 +109,7 @@ export const Msg = Schema.TaggedUnion({
   TabActivityChanged: { id: TabId, busy: Schema.Boolean },
   TabKeepToggled: {},
   TabUnloadRequested: { position: Schema.NullOr(TabPosition) },
-  TabSleepPrepared: { id: TabId, history: Schema.NullOr(SavedHistory), manual: Schema.Boolean },
+  TabSleepPrepared: { attempt: UnloadAttempt, history: Schema.NullOr(SavedHistory) },
   TabCloseRequested: { id: TabId },
   TabSettingsViewRejected: { id: TabId, history: Schema.NullOr(SavedHistory) },
   /** Closed for the user, not by them, so it is not offered for reopening. */
@@ -140,7 +144,7 @@ export const Cmd = Schema.TaggedUnion({
   },
   StampBackground: { id: TabId },
   SetFrozen: { id: TabId, frozen: Schema.Boolean },
-  CaptureTab: { candidates: Schema.Array(TabId), manual: Schema.Boolean },
+  CaptureTab: { candidates: Schema.Array(UnloadAttempt) },
   DestroyTabView: { id: TabId },
   FocusTab: { id: TabId },
   /** Re-read the zoom the session applied while the tab was hidden. */
@@ -421,20 +425,25 @@ function unload(model: Model, position: TabPosition | null): Result {
       ? model.order
       : [model.order[position === "last" ? model.order.length - 1 : position - 1]];
 
-  const cmds = ids.flatMap((id) =>
-    id !== undefined && eligible(model, id)
-      ? [C.CaptureTab.make({ candidates: [id], manual: true })]
-      : [],
-  );
+  const cmds = ids.flatMap((id) => {
+    if (id === undefined || !eligible(model, id)) return [];
+    const period = model.background.get(id)?.period;
+
+    return period === undefined
+      ? []
+      : [C.CaptureTab.make({ candidates: [{ id, period, policy: null }] })];
+  });
 
   return cmds.length > 0
     ? next(model, cmds)
     : next(model, [], [warn("no eligible background tab to unload")]);
 }
 
-function sleep(model: Model, id: TabId, history: SavedHistory | null, manual: boolean): Result {
-  if (!eligible(model, id) || !history)
-    return next(model, [], manual ? [warn("could not safely unload tab")] : []);
+function sleep(model: Model, attempt: UnloadAttempt, history: SavedHistory | null): Result {
+  const { id, policy } = attempt;
+
+  if (!currentUnload(model, attempt) || !eligible(model, id) || !history)
+    return next(model, [], policy === null ? [warn("could not safely unload tab")] : []);
 
   return next(
     {
@@ -484,15 +493,29 @@ export function update(msg: Msg, model: Model): Result {
     TabBackgrounded: ({ id, at }) =>
       id === model.activeId || !model.snapshots.has(id) || model.dormant.has(id)
         ? next(model)
-        : next({ ...model, background: new Map(model.background).set(id, at) }),
+        : next({
+            ...model,
+            background: new Map(model.background).set(id, {
+              since: at,
+              period: model.nextBackgroundPeriod,
+            }),
+            nextBackgroundPeriod: model.nextBackgroundPeriod + 1,
+          }),
     TabTimersChecked: ({ at, pressure }) => {
       const { unload, freeze, candidates } = due(model, at, pressure);
 
+      const attempt = (id: TabId): UnloadAttempt => ({
+        id,
+        period: model.background.get(id)!.period,
+        policy: model.unloadPolicyRevision,
+      });
+
       const cmds: Cmd[] = Array.from(unload, (id) =>
-        C.CaptureTab.make({ candidates: [id], manual: false }),
+        C.CaptureTab.make({ candidates: [attempt(id)] }),
       );
 
-      if (candidates.length > 0) cmds.push(C.CaptureTab.make({ candidates, manual: false }));
+      if (candidates.length > 0)
+        cmds.push(C.CaptureTab.make({ candidates: candidates.map(attempt) }));
 
       if (freeze.size === 0) return next(model, cmds);
 
@@ -531,7 +554,7 @@ export function update(msg: Msg, model: Model): Result {
       );
     },
     TabUnloadRequested: ({ position }) => unload(model, position),
-    TabSleepPrepared: ({ id, history, manual }) => sleep(model, id, history, manual),
+    TabSleepPrepared: ({ attempt, history }) => sleep(model, attempt, history),
     TabOpenRequested: (request) => open(model, request),
     TabCloseRequested: ({ id }) => close(model, id, true),
     TabDiscarded: ({ id, activate }) => close(model, id, false, activate),
@@ -596,7 +619,17 @@ export function update(msg: Msg, model: Model): Result {
     WindowFullscreenChanged: ({ fullscreen: on }) =>
       next({ ...model, windowFullscreen: on, fullscreenId: on ? model.fullscreenId : null }),
     TabsConfigured: ({ homepage, focusPage, timers }) => {
-      const updated = { ...model, homepage, focusPage, timers };
+      const policyChanged =
+        timers.unloadAfter !== model.timers.unloadAfter ||
+        timers.pressure !== model.timers.pressure;
+
+      const updated = {
+        ...model,
+        homepage,
+        focusPage,
+        timers,
+        unloadPolicyRevision: model.unloadPolicyRevision + (policyChanged ? 1 : 0),
+      };
 
       if (timers.freezeAfter !== null) return next(updated);
 

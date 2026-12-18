@@ -14,9 +14,10 @@ function ready(): Model {
     ...model,
     timers: { unloadAfter: 5000, freezeAfter: 2000, pressure: true },
     background: new Map([
-      [1, 100],
-      [2, 50],
+      [1, { since: 100, period: 1 }],
+      [2, { since: 50, period: 2 }],
     ]),
+    nextBackgroundPeriod: 3,
     snapshots: new Map([...model.snapshots].map(([id, tab]) => [id, { ...tab, loading: false }])),
   };
 }
@@ -29,7 +30,12 @@ test("unload wins at its boundary and pressure takes only the oldest eligible ta
   expect([...due(model, 5050, false).freeze]).toEqual([1]);
   expect(due(model, 200, true).candidates).toEqual([2, 1]);
   expect(update(M.TabTimersChecked.make({ at: 200, pressure: true }), model).cmds).toEqual([
-    Cmd.cases.CaptureTab.make({ candidates: [2, 1], manual: false }),
+    Cmd.cases.CaptureTab.make({
+      candidates: [
+        { id: 2, period: 2, policy: 0 },
+        { id: 1, period: 1, policy: 0 },
+      ],
+    }),
   ]);
   expect(due({ ...model, kept: new Set([2]) }, 200, true).candidates).toEqual([1]);
   expect(
@@ -105,13 +111,12 @@ test("active, loading and stale targets are never destroyed", () => {
   const model = ready();
   const history = savedHistory(tabs[0]!.url, { entries: [tabs[0]], index: 0 });
   expect(history).not.toBeNull();
-  const sleep = M.TabSleepPrepared.make({ id: 1, history, manual: true });
+  const attempt = { id: 1, period: 1, policy: null };
+  const sleep = M.TabSleepPrepared.make({ attempt, history });
   const active = update(M.TabActivated.make({ id: 1 }), model).model;
   expect(update(sleep, active).cmds).toEqual([]);
   expect(update(M.TabUnloadRequested.make({ position: 1 }), active).cmds).toEqual([]);
-  expect(
-    update(M.TabSleepPrepared.make({ id: 1, history: null, manual: true }), model).cmds,
-  ).toEqual([]);
+  expect(update(M.TabSleepPrepared.make({ attempt, history: null }), model).cmds).toEqual([]);
   const closed = update(M.TabCloseRequested.make({ id: 1 }), model).model;
   expect(update(sleep, closed).model).toBe(closed);
   const result = update(sleep, model);
@@ -125,6 +130,63 @@ test("active, loading and stale targets are never destroyed", () => {
   expect(update(sleep, woke.model).cmds).toEqual([]);
   expect(update(M.TabCloseRequested.make({ id: 1 }), result.model).model.dormant.size).toBe(0);
 });
+
+test("an earlier unload reply cannot carry over to a new background period", () => {
+  const model = ready();
+  const foreground = update(M.TabActivated.make({ id: 1 }), model).model;
+  const switched = update(M.TabActivated.make({ id: 3 }), foreground).model;
+  const background = update(M.TabBackgrounded.make({ id: 1, at: 100 }), switched).model;
+  const history = savedHistory(tabs[0]!.url, { entries: [tabs[0]], index: 0 });
+
+  expect(eligible(background, 1)).toBe(true);
+
+  for (const policy of [null, 0]) {
+    const reply = M.TabSleepPrepared.make({ attempt: { id: 1, period: 1, policy }, history });
+    expect(update(reply, background).cmds).toEqual([]);
+  }
+
+  const fresh = M.TabSleepPrepared.make({ attempt: { id: 1, period: 3, policy: null }, history });
+  expect(update(fresh, background).cmds).toEqual([Cmd.cases.DestroyTabView.make({ id: 1 })]);
+});
+
+test.each([false, true])(
+  "config changes revoke pending automatic unloads with pressure=%s",
+  (pressure) => {
+    const model = ready();
+    const at = pressure ? 100 : 6000;
+
+    const command = update(M.TabTimersChecked.make({ at, pressure }), model).cmds.find(
+      Cmd.guards.CaptureTab,
+    )!;
+
+    const attempt = command.candidates[0]!;
+
+    const history = savedHistory(tabs[attempt.id - 1]!.url, {
+      entries: [tabs[attempt.id - 1]],
+      index: 0,
+    });
+
+    const reply = M.TabSleepPrepared.make({ attempt, history });
+
+    const configure = (timers: Model["timers"]) =>
+      M.TabsConfigured.make({ homepage: model.homepage, focusPage: true, timers });
+
+    const timers = pressure
+      ? { ...model.timers, pressure: false }
+      : { ...model.timers, unloadAfter: null };
+
+    const changed = update(configure(timers), model).model;
+    const reenabled = update(configure(model.timers), changed).model;
+    const manual = M.TabSleepPrepared.make({ attempt: { ...attempt, policy: null }, history });
+
+    expect(update(reply, model).cmds).toEqual([Cmd.cases.DestroyTabView.make({ id: attempt.id })]);
+    expect(update(reply, changed).cmds).toEqual([]);
+    expect(update(reply, reenabled).cmds).toEqual([]);
+    expect(update(manual, changed).cmds).toEqual([
+      Cmd.cases.DestroyTabView.make({ id: attempt.id }),
+    ]);
+  },
+);
 
 test("reactivation, protection and disabling freeze thaw a frozen view", () => {
   const model = update(M.TabTimersChecked.make({ at: 2050, pressure: false }), ready()).model;
