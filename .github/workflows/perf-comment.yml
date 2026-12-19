@@ -31,34 +31,101 @@ jobs:
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          pr=$(jq -er '
+          target=$(jq -er '
             .repository.id as $repo | .workflow_run as $run |
             [$run.pull_requests[] | select(
               .head.repo.id == $repo and .base.repo.id == $repo and
               .base.ref == "main" and .head.sha == $run.head_sha
-            )] | if length == 1 then .[0].number else empty end
+            )] | if length == 1 then .[0] | [.number, .base.sha] | @tsv else empty end
           ' "$GITHUB_EVENT_PATH") || exit 0
+          read -r pr base <<< "$target"
 
-          artifact=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
-            -f name="perf-pr-report-$ATTEMPT" \
-            --jq '.artifacts[] | select(.expired == false and .size_in_bytes <= 65536) | .id')
-          [[ "$artifact" =~ ^[0-9]+$ ]] || exit 0
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          verdict=$(gh api --paginate "$run/attempts/$ATTEMPT/jobs" --jq '
+            .jobs[] | select(.name == "Performance budgets") |
+            .steps[] | select(.name == "Check the budgets") | .conclusion
+          ')
+          case "$verdict" in
+            success) result='Passed' ;;
+            failure) result='Failed' ;;
+            *) result='Did not complete' ;;
+          esac
+
+          artifact=$(gh api --method GET "$run/artifacts" -f name="perf-pr-report-$ATTEMPT" \
+            --jq '.artifacts[] | select(.expired == false and .size_in_bytes <= 131072) | .id')
           archive="$RUNNER_TEMP/perf-report.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$archive"
+          if [[ "$artifact" =~ ^[0-9]+$ ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$archive" || true
+          fi
 
           body="$RUNNER_TEMP/perf-comment.md"
           {
-            printf '<!-- kvist-perf-check -->\nReport from [CI run %s, attempt %s](%s/%s/actions/runs/%s) for PR head `%s`.\n\n' \
-              "$RUN_ID" "$ATTEMPT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RUN_ID" "$HEAD_SHA"
-            python3 - "$archive" <<'PY'
+            printf '<!-- kvist-perf-check -->\n### Performance budgets: %s\n\n[CI run %s, attempt %s](%s/%s/actions/runs/%s) for PR head `%s`. See the job summary for details.\n\n' \
+              "$result" "$RUN_ID" "$ATTEMPT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RUN_ID" "$HEAD_SHA"
+            python3 - "$archive" "$base" <<'PY'
+          import json
+          import math
+          import re
           import sys
-          from zipfile import ZipFile
+          from zipfile import BadZipFile, ZipFile
 
-          with ZipFile(sys.argv[1]) as archive:
-              report = archive.getinfo("comment.md")
-              if not 0 < report.file_size <= 60000:
-                  sys.exit("Invalid performance report size")
-              print(archive.read(report).decode("utf-8").removeprefix("<!-- kvist-perf-check -->\n"))
+          LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./-]{0,119}")
+          STATUSES = {"ok", "FAIL", "waived", "STALE", "report", "not run"}
+
+          def rows(archive, name, base=None):
+              entry = archive.getinfo(name)
+              if not 0 < entry.file_size <= 131072:
+                  raise ValueError("Report does not fit")
+              report = json.loads(archive.read(entry))
+              if base is not None:
+                  sha = report["commit"]
+                  if not re.fullmatch(r"[0-9a-f]{7,40}", sha) or not base.startswith(sha):
+                      raise ValueError("Not the PR base")
+              verdicts = report["verdicts"]
+              if not isinstance(verdicts, list) or not 0 < len(verdicts) <= 512:
+                  raise ValueError("Invalid measurement count")
+              by_id = {}
+              for row in verdicts:
+                  key, unit, status = row["id"], row["unit"], row["status"]
+                  value, limit = row["value"], row["limit"]
+                  numbers = [limit] if value is None else [value, limit]
+                  if (not LABEL.fullmatch(key) or not LABEL.fullmatch(unit)
+                      or status not in STATUSES or key in by_id
+                      or any(type(n) not in (int, float) or not math.isfinite(n) for n in numbers)):
+                      raise ValueError("Invalid measurement")
+                  by_id[key] = (unit, status, value, limit)
+              return by_id
+
+          def amount(value, unit):
+              if value is None:
+                  return "—"
+              if unit.endswith(".bytes") or unit.startswith(("memory.", "heap.")):
+                  return f"{value / 1024:.1f} KiB"
+              if unit.endswith((".count", ".messages")):
+                  return f"{value:g}"
+              return f"{value:.2f} ms"
+
+          try:
+              with ZipFile(sys.argv[1]) as archive:
+                  measured = rows(archive, "measurements.json")
+                  base = rows(archive, "baseline.json", sys.argv[2]) if "baseline.json" in archive.namelist() else {}
+              lines = ["Measurements reported by the PR’s CI run.", "",
+                       "| Budget | PR base | This PR | Limit | Reported status |",
+                       "| --- | ---: | ---: | ---: | --- |"]
+              for key, (unit, status, value, limit) in measured.items():
+                  if status in {"not run", "report"} or (unit == "query.count" and status == "ok" and value == 0):
+                      continue
+                  before = base.get(key)
+                  earlier = before[2] if before and before[0] == unit else None
+                  lines.append(f"| `{key}` | {amount(earlier, unit)} | {amount(value, unit)} | {amount(limit, unit)} | {status} |")
+              if not base:
+                  lines.extend(["", "No saved measurements for the exact PR base."])
+              table = "\n".join(lines)
+              if len(table.encode()) > 60000:
+                  raise ValueError("Comment does not fit")
+              print(table)
+          except (OSError, BadZipFile, KeyError, TypeError, ValueError, OverflowError, RuntimeError):
+              print("The measurement table is missing, invalid, or too large to post.")
           PY
           } > "$body"
 

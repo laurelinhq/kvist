@@ -327,10 +327,9 @@ number.
 
 A number may improve freely. To make a budget easier to meet, change its
 `max`, its tolerance, a platform value or its waiver in `budgets.json`, and
-rewrite its `why` in the same diff. CI lists raised and removed budgets in
-the pull request comment. For a removed budget, it shows the reason for the
-old limit. The job summary also shows this list. Agents need the user's approval
-to raise or remove a budget.
+rewrite its `why` in the same diff. The performance job summary lists raised
+and removed budgets. For a removed budget, it shows the reason for the old
+limit. Agents need the user's approval to raise or remove a budget.
 
 ### Query plans
 
@@ -348,14 +347,15 @@ budgets** builds Kvist and runs `pnpm perf check --no-adblock` under xvfb
 on Ubuntu. Ad blocking is off because the filter lists change.
 
 The performance job uses a read-only token. A push to main saves the
-verdicts as the `perf-check` artifact. For a PR, the job looks for a report
-in the five most recent main runs. Its summary names the main commit and
-says if it used an older run.
+verdicts as the `perf-check` artifact. For a PR, the job looks for that
+artifact from the exact base commit. If none exists, the summary shows
+only the PR's measurements.
 
-Once `.github/workflows/perf-comment.yml` is on main, it posts that summary
-as a PR comment. It reads the report from the completed CI run without
-checking out or running PR code. It skips stale PR revisions. Fork PRs
-get the job summary only.
+Once `.github/workflows/perf-comment.yml` is on main, it posts the GitHub
+check result and a table of reported measurements as a PR comment. It never
+runs PR code or reposts PR-supplied Markdown. If the table cannot fit, the
+comment links to the full job summary. It skips stale PR revisions. Fork
+PRs get the job summary only.
 
 ### Benchmarks of pure code
 

@@ -76,24 +76,27 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           [ -f perf-check.json ] || exit 0
+          mkdir -p pr-report
+          cp perf-check.json pr-report/measurements.json
           main=()
-          main_runs=$(gh run list --workflow ci.yml --branch main --event push --limit 5 --json databaseId --jq '.[].databaseId') || main_runs=""
-          latest_main="${main_runs%%$'\n'*}"
+          main_runs=$(gh run list --workflow ci.yml --branch main --event push --commit "$BASE" --limit 5 --json databaseId --jq '.[].databaseId') || main_runs=""
           while IFS= read -r run_id; do
             [ -n "$run_id" ] || continue
+            report="main-perf/$run_id/perf-check.json"
             if gh run download "$run_id" --name perf-check --dir "main-perf/$run_id" 2>/dev/null &&
-              [ -f "main-perf/$run_id/perf-check.json" ]; then
-              main=("main-perf/$run_id/perf-check.json")
+              jq -e --arg base "$BASE" '.commit as $sha | ($sha | test("^[0-9a-f]{7,40}$")) and ($base | startswith($sha))' "$report" >/dev/null 2>&1; then
+              cp "$report" pr-report/baseline.json
+              main=(pr-report/baseline.json)
               break
             fi
           done <<< "$main_runs"
-          node tools/perf/perf.ts check-report perf-check.json "${main[@]}" > comment.md
-          if [ "${#main[@]}" -gt 0 ] && [ "$run_id" != "$latest_main" ]; then
-            printf '\n_The latest main run had no usable report. The table shows an older run._\n' >> comment.md
+          node tools/perf/perf.ts check-report perf-check.json "${main[@]}" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${#main[@]}" -eq 0 ]; then
+            printf '\n_No saved report for PR base `%s`. No deltas were calculated._\n' "$BASE" >> "$GITHUB_STEP_SUMMARY"
           fi
-          cat comment.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save the pull request report
         if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id }}
@@ -101,5 +104,5 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: perf-pr-report-${{ github.run_attempt }}
-          path: comment.md
+          path: pr-report/
           if-no-files-found: ignore
