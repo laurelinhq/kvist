@@ -636,14 +636,21 @@ describe("ConfigFiles", () => {
         const loads = yield* subscribe;
         const files = yield* ConfigFiles;
 
-        yield* Queue.take(loads);
+        const initial = yield* Queue.take(loads);
+
+        expect(initial.config.settings.adblock).toBe(true);
         yield* files.writeSetup(() =>
           Result.succeed({ toml: "adblock = false\n", css: "/* after */\n" }),
         );
 
-        const saved = yield* Queue.take(loads).pipe(Effect.timeout("1 second"));
+        // The watcher can queue a load before both file replacements finish.
+        yield* Queue.take(loads).pipe(
+          Effect.repeat({
+            until: ({ config }) => !config.settings.adblock && config.css === "/* after */\n",
+          }),
+          Effect.timeout("1 second"),
+        );
 
-        expect(saved.config.settings.adblock).toBe(false);
         expect(yield* read("config.toml")).toBe("adblock = false\n");
         expect(yield* read("config.css")).toBe("/* after */\n");
       }),
