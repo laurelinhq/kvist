@@ -1,4 +1,4 @@
-// Judges measured numbers against the budgets in budgets.ts. Pure: it reads and writes nothing.
+// Judges measured numbers against the budget catalog.
 import { type Budget, MACHINES, type MachineName } from "./budgets.ts";
 import { formatValue, type Results } from "./results.ts";
 
@@ -183,7 +183,7 @@ export function judge(budget: Budget, context: Context, reading: Reading): Verdi
     if (max <= limit) {
       return verdict(
         "STALE",
-        `${id}: ${numbers}. The waiver for ${budget.waiver.issue} is no longer needed; remove it from budgets.ts.`,
+        `${id}: ${numbers}. The waiver for ${budget.waiver.issue} is no longer needed; remove it from budgets.json.`,
         median,
       );
     }
@@ -269,9 +269,29 @@ export interface Raised {
   readonly why: string;
 }
 
+function bundleTarget(source: Extract<Budget, { kind: "bundle" }>["source"]): string {
+  return "file" in source ? `file ${source.file}` : `entry ${source.entry}`;
+}
+
 function limitChanges(before: Budget, after: Budget): ReadonlyArray<string> {
   const unit = unitOf(after);
   const changes: string[] = [];
+
+  if (before.kind === "bundle" && after.kind === "bundle") {
+    const priorTarget = bundleTarget(before.source);
+    const target = bundleTarget(after.source);
+
+    if (priorTarget !== target) changes.push(`target ${priorTarget} → ${target}`);
+  }
+
+  if (
+    (before.kind === "count" || before.kind === "bytes") &&
+    (after.kind === "count" || after.kind === "bytes") &&
+    before.timingOnly !== true &&
+    after.timingOnly === true
+  ) {
+    changes.push("moved out of the default check");
+  }
 
   if (after.max > before.max) {
     changes.push(`max ${quantity(unit, before.max)} → ${quantity(unit, after.max)}`);
@@ -427,7 +447,11 @@ export function commentTable(pr: Report, main: Report | undefined): string {
     );
   }
 
-  if (main === undefined) lines.push("", "_No run on main to compare with yet._");
+  if (main === undefined) {
+    lines.push("", "_No saved run on main to compare with._");
+  } else {
+    lines.push("", `Main comparison: \`${main.commit}\`.`);
+  }
 
   return `${lines.join("\n")}\n`;
 }

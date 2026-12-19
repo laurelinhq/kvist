@@ -23,7 +23,7 @@ const USAGE = `pnpm perf <command>
     --changed                   show only flagged metrics
   show <file>                   the medians in one results file
   list                          the scenarios
-  check [options]               fail when a budget in tools/perf/budgets.ts is broken
+  check [options]               fail when a budget in tools/perf/budgets.json is broken
     --static                    bundle sizes and query plans only; Electron does not start
     --timing                    also play every scenario a budget names, 3 runs each
     --results file              check a results file instead of running scenarios

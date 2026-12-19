@@ -1,5 +1,11 @@
 import { expect, test } from "vite-plus/test";
-import { BUDGETS, type Budget, type CountBudget, type MachineBudget } from "./budgets.ts";
+import {
+  BUDGETS,
+  type Budget,
+  type BundleBudget,
+  type CountBudget,
+  type MachineBudget,
+} from "./budgets.ts";
 import {
   commentTable,
   evaluate,
@@ -204,6 +210,33 @@ test("removing a budget reports its old reason", () => {
   ]);
 });
 
+test("the approval list flags a new bundle target or reduced scenario coverage", () => {
+  const bundle: BundleBudget = {
+    kind: "bundle",
+    name: "chrome",
+    source: { entry: "index.html" },
+    max: 100,
+    why: "test",
+  };
+
+  expect(
+    raisedBudgets(
+      [bundle, count],
+      [
+        { ...bundle, source: { file: "dist/other.js" } },
+        { ...count, timingOnly: true },
+      ],
+    ),
+  ).toEqual([
+    {
+      id: "bundle/chrome",
+      change: "target entry index.html → file dist/other.js",
+      why: bundle.why,
+    },
+    { id: "tabs-10/webContents.count", change: "moved out of the default check", why: count.why },
+  ]);
+});
+
 test("commentTable puts main beside the branch and lists raised budgets", () => {
   const report = (value: number) => ({
     commit: "abc",
@@ -220,7 +253,8 @@ test("commentTable puts main beside the branch and lists raised budgets", () => 
   expect(table).toContain("| tabs-10/webContents.count | 12 | 13 | +8.3 % | 12 | **FAIL** |");
   expect(table).toContain("max 1 → 2. Why: because");
   expect(table).toContain(`budget removed. Previous reason: ${count.why}`);
-  expect(commentTable(report(12), undefined)).toContain("No run on main");
+  expect(table).toContain("Main comparison: `abc`");
+  expect(commentTable(report(12), undefined)).toContain("No saved run on main");
 
   const withReport = report(12);
 

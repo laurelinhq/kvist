@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { BUDGETS, MACHINES } from "./budgets.ts";
+import { BUDGETS, decodeBudgets, MACHINES } from "./budgets.ts";
 import { budgetId } from "./check.ts";
 import { scenariosFor } from "./checker.ts";
 import { SCENARIOS } from "./scenarios/index.ts";
@@ -70,4 +70,16 @@ test("check plays the CI scenarios, and timing adds every other scenario a budge
   const timing = scenariosFor(BUDGETS, true).map((scenario) => scenario.name);
 
   expect(timing).toEqual(expect.arrayContaining([...ci, "churn-500", "history-100k", "heavy"]));
+});
+
+test("a missing default scenario fails instead of skipping its budget", () => {
+  const registry = SCENARIOS.filter((scenario) => scenario.name !== "keys");
+
+  expect(() => scenariosFor(BUDGETS, false, registry)).toThrow("not registered: keys");
+});
+
+test("the base catalog decoder rejects malformed measurements", () => {
+  expect(() =>
+    decodeBudgets({ budgets: [{ kind: "bundle", name: "main" }], zeroScanOperations: [] }),
+  ).toThrow();
 });

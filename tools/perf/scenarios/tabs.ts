@@ -51,7 +51,6 @@ function tabs(count: number, quick: boolean): Scenario {
     name: `tabs-${count}`,
     summary: `Open ${count} light pages.`,
     quick,
-    check: quick,
     run: async ({ launch }) => {
       const kvist = await launch();
 
@@ -81,7 +80,6 @@ export const restore50: Scenario = {
   name: `restore-${RESTORED}`,
   summary: `Open ${RESTORED} tabs, quit, relaunch and restore them.`,
   quick: false,
-  check: true,
   run: async ({ launch }) => {
     const kvist = await launch();
 
@@ -174,7 +172,6 @@ export const churn500: Scenario = {
   name: `churn-${CHURNED}`,
   summary: `Open and close ${CHURNED} tabs, ${BATCH} at a time; compare memory with the start.`,
   quick: false,
-  check: false,
   run: async ({ launch }) => {
     const kvist = await launch();
     const baseline = await sampleMemory(kvist);

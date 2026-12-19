@@ -437,7 +437,7 @@ plain agent mode.
 
 ## Performance budgets
 
-`tools/perf/budgets.ts` holds every performance budget. A change that breaks
+`tools/perf/budgets.json` holds every performance budget. A change that breaks
 one fails CI, like a failing test. Details are in
 [`internal/performance.md`](internal/performance.md#budgets).
 

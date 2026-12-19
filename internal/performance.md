@@ -261,7 +261,7 @@ inspected views and never detaches a debugger it did not attach.
 
 ## Budgets
 
-A budget is a limit on one number. `tools/perf/budgets.ts` holds all of them,
+A budget is a limit on one number. `tools/perf/budgets.json` holds all of them,
 and `pnpm perf check` fails when one is broken. CI runs the check on every
 pull request. The output names each broken budget with its value and its
 limit.
@@ -296,15 +296,16 @@ is over, so one slow run cannot fail a build.
 `--results <file>` checks a results file from `pnpm perf run`, `--no-adblock`
 turns ad blocking off, `--json <file>` writes the verdicts,
 `--save-results <file>` also keeps the scenario results, and
-`--base <ref>` lists the budgets this branch made easier to meet.
+`--base <ref>` reports budget changes against the JSON catalog in that Git
+revision. It does not run code from the revision.
 
 Without `--timing`, a `machine` budget shows `report` with its number. Only a
 `--timing` run on the named machine gates on it.
 
 A budget whose scenario did not play shows `not run` and does not fail.
-`churn-500` plays only under `--timing`, so run `--timing` before you call a
-change that could leak done. A metric that is missing from a scenario that did
-play fails: it was probably renamed.
+The default check runs every scenario with a count or byte budget unless the
+budget sets `timingOnly`. Run `--timing` to include `churn-500` and the machine
+budgets. The check fails if a required scenario or metric is missing.
 
 ### Waivers
 
@@ -325,7 +326,7 @@ number.
 ### Raising a budget
 
 A number may improve freely. To make a budget easier to meet, change its
-`max`, its tolerance, a platform value or its waiver in `budgets.ts`, and
+`max`, its tolerance, a platform value or its waiver in `budgets.json`, and
 rewrite its `why` in the same diff. CI lists raised and removed budgets in
 the pull request comment. For a removed budget, it shows the reason for the
 old limit. Agents need the user's approval to raise or remove a budget.
@@ -335,7 +336,7 @@ old limit. Agents need the user's approval to raise or remove a budget.
 `src/main/db/query-plans.test.ts` calls every method of every repository and
 runs `EXPLAIN QUERY PLAN` on each statement it sent. A repository member with
 no call or no budget fails the test. List new operations in the zero-scan
-group in `tools/perf/budgets.ts`, so comparisons with main include their
+group in `tools/perf/budgets.json`, so comparisons with main include their
 limits. A statement that reads a whole table on purpose gets a `query` budget with
 `max: 1` and a `why`. Only `src/main/db` may import the SQLite driver.
 
@@ -344,9 +345,9 @@ limits. A statement that reads a whole table on purpose gets a `query` budget wi
 The `perf` job in `.github/workflows/ci.yml` builds Kvist and runs
 `pnpm perf check --no-adblock` under xvfb on Ubuntu. Ad blocking is off
 because the filter lists change. A push to main saves the verdicts as the
-`perf-check` artifact. A pull request downloads the latest one, writes a table
-of each budget next to main's number to the job summary, and posts it as a
-comment. Pull requests from forks get the summary only.
+`perf-check` artifact. A pull request looks for a report in the five most
+recent main runs. The job summary and PR comment name the main commit and
+say if they used an older run. Pull requests from forks get the summary only.
 
 ### Benchmarks of pure code
 

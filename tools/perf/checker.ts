@@ -1,11 +1,10 @@
 // Collects every number the budgets name, then hands them to `evaluate`.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { root } from "../drive/session.ts";
-import { type Budget, BUDGETS, type BundleBudget } from "./budgets.ts";
+import { type Budget, BUDGET_PATH, BUDGETS, type BundleBudget, decodeBudgets } from "./budgets.ts";
 import { bundleSizes } from "./bundles.ts";
 import {
   evaluate,
@@ -29,7 +28,7 @@ export interface CheckOptions {
   readonly resultsFile: string | undefined;
   readonly repeat: number;
   readonly adblock: boolean;
-  /** A git ref whose budgets.ts is the baseline for the list of raised budgets. */
+  /** A Git ref whose budget catalog is the comparison baseline. */
   readonly base: string | undefined;
   readonly signal: AbortSignal;
 }
@@ -75,44 +74,51 @@ function queryPlans(): { readonly plans: Plans; readonly error?: string } {
   }
 }
 
-/** The scenarios a mode plays: the CI set, plus every scenario a budget names under `--timing`. */
 export function scenariosFor(
   budgets: ReadonlyArray<Budget>,
   timing: boolean,
+  registry: ReadonlyArray<Scenario> = SCENARIOS,
 ): ReadonlyArray<Scenario> {
-  const named = new Set(
-    budgets.flatMap((budget) => ("scenario" in budget ? [budget.scenario] : [])),
-  );
+  const required = new Set<string>();
 
-  return SCENARIOS.filter((scenario) => scenario.check || (timing && named.has(scenario.name)));
+  for (const budget of budgets) {
+    if (!("scenario" in budget)) continue;
+
+    if (timing || (budget.kind !== "machine" && budget.timingOnly !== true)) {
+      required.add(budget.scenario);
+    }
+  }
+
+  const selected = registry.filter((scenario) => required.delete(scenario.name));
+
+  if (required.size > 0) {
+    throw new CheckError(`budget scenarios are not registered: ${[...required].join(", ")}`);
+  }
+
+  return selected;
 }
 
-/** The budgets as they stood on `ref`. Empty when the ref has no budgets file yet. */
-async function budgetsAt(ref: string): Promise<ReadonlyArray<Budget>> {
-  const verified = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
-    cwd: root,
-  });
+/** The budgets as they stood on `ref`. Empty when the ref has no data catalog yet. */
+export function budgetsAt(ref: string, cwd = root): ReadonlyArray<Budget> {
+  const git = (...args: ReadonlyArray<string>) => spawnSync("git", args, { cwd, encoding: "utf8" });
+  const verified = git("rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`);
 
   if (verified.status !== 0) throw new CheckError(`--base ${ref} is not a commit; fetch it first`);
+  const commit = verified.stdout.trim();
+  const listed = git("ls-tree", commit, "--", BUDGET_PATH);
 
-  const shown = spawnSync("git", ["show", `${ref}:tools/perf/budgets.ts`], {
-    cwd: root,
-    encoding: "utf8",
-  });
+  if (listed.status !== 0)
+    throw new CheckError(`could not inspect --base ${ref}: ${listed.stderr}`);
 
-  if (shown.status !== 0) return [];
+  if (listed.stdout === "") return [];
+  const shown = git("show", `${commit}:${BUDGET_PATH}`);
 
-  const dir = mkdtempSync(join(tmpdir(), "kvist-budgets-"));
-  const file = join(dir, "budgets.ts");
+  if (shown.status !== 0) throw new CheckError(`could not read --base ${ref}: ${shown.stderr}`);
 
   try {
-    writeFileSync(file, shown.stdout);
-    // SAFETY: the base file is an earlier copy of ./budgets.ts.
-    const loaded = (await import(pathToFileURL(file).href)) as typeof import("./budgets.ts");
-
-    return loaded.BUDGETS;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+    return decodeBudgets(JSON.parse(shown.stdout));
+  } catch (error) {
+    throw new CheckError(`invalid ${BUDGET_PATH} at --base ${ref}: ${String(error)}`);
   }
 }
 
@@ -131,12 +137,16 @@ export async function check(options: CheckOptions): Promise<Checked> {
 
   let results: Results | undefined;
   const runErrors: string[] = [];
+  const required = new Set<string>();
 
   if (options.resultsFile !== undefined) {
     results = readResultsFile(options.resultsFile);
   } else if (!options.staticOnly) {
+    const scenarios = scenariosFor(budgets, options.timing);
+
+    for (const scenario of scenarios) required.add(scenario.name);
     results = await run({
-      scenarios: scenariosFor(budgets, options.timing),
+      scenarios,
       repeat: options.repeat,
       adblock: options.adblock,
       trace: false,
@@ -168,14 +178,18 @@ export async function check(options: CheckOptions): Promise<Checked> {
         return plan === undefined ? { state: "missing" } : measured(plan.scans);
       }
 
-      default:
-        return results === undefined
-          ? { state: "not run" }
-          : readingFromResults(results, budget.scenario, budget.metric);
+      default: {
+        if (results === undefined) return { state: "not run" };
+        const reading = readingFromResults(results, budget.scenario, budget.metric);
+
+        return reading.state === "not run" && required.has(budget.scenario)
+          ? { state: "missing" }
+          : reading;
+      }
     }
   };
 
-  const base = options.base === undefined ? undefined : await budgetsAt(options.base);
+  const base = options.base === undefined ? undefined : budgetsAt(options.base);
 
   return {
     results: options.resultsFile === undefined ? results : undefined,

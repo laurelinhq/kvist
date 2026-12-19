@@ -18,8 +18,6 @@ export interface Scenario {
   readonly summary: string;
   /** Part of `pnpm perf run --quick`. */
   readonly quick: boolean;
-  /** Part of `pnpm perf check`. Other scenarios run only with `--timing`. */
-  readonly check: boolean;
   readonly run: (context: RunContext) => Promise<Metrics>;
 }
 
