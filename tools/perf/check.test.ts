@@ -271,6 +271,7 @@ test("a clean zero-scan query is summarized but a missing zero-limit query still
   const query = { kind: "query", statement: "bookmarks.get", max: 0, why: "uses the key" } as const;
   const clean = judge(query, linux, measured(0));
   const missing = judge({ ...query, statement: "zoom.get" }, linux, { state: "missing" });
+
   const report = {
     commit: "pr-head",
     createdAt: "2026-01-01T00:00:00.000Z",

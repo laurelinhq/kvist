@@ -68,6 +68,7 @@ test("check-report renders a failed check from disk with a successful reporting 
       raised: [],
       runErrors: [],
     };
+
     const pr = join(dir, "pr.json");
     const main = join(dir, "main.json");
 

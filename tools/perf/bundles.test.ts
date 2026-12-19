@@ -45,6 +45,7 @@ test("entry size counts each eager asset once across shared imports and cycles",
     imports: ["left", "right"],
     dynamicImports: ["lazy"],
   };
+
   const manifest: Manifest = {
     "index.html": entry,
     left: { file: "left.js", imports: ["shared"], css: ["base.css"] },
@@ -52,6 +53,7 @@ test("entry size counts each eager asset once across shared imports and cycles",
     shared: { file: "shared.js", imports: ["left"], css: ["theme.css"] },
     lazy: { file: "lazy.js" },
   };
+
   const sizes = new Map([
     ["entry.js", 11],
     ["left.js", 23],
