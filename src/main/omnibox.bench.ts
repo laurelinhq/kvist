@@ -12,35 +12,38 @@ const layer = Layer.mergeAll(HistoryRepo.layer, BookmarksRepo.layer).pipe(
   Layer.provideMerge(testDatabase),
 );
 
-const runtime = ManagedRuntime.make(layer);
+const seed = Effect.gen(function* () {
+  const history = yield* HistoryRepo;
+  const bookmarks = yield* BookmarksRepo;
 
-await runtime.runPromise(
-  Effect.gen(function* () {
-    const history = yield* HistoryRepo;
-    const bookmarks = yield* BookmarksRepo;
+  for (let i = 0; i < ROWS; i++) {
+    yield* history.record({
+      url: `https://site-${i}.example/page`,
+      title: `Page ${i} about things`,
+      visitedAt: i + 1,
+    });
+  }
 
-    for (let i = 0; i < ROWS; i++) {
-      yield* history.record({
-        url: `https://site-${i}.example/page`,
-        title: `Page ${i} about things`,
-        visitedAt: i + 1,
-      });
-    }
-
-    for (let i = 0; i < 50; i++) {
-      yield* bookmarks.add({
-        url: `https://mark-${i}.example/`,
-        title: `Mark ${i}`,
-        createdAt: i + 1,
-      });
-    }
-  }),
-);
+  for (let i = 0; i < 50; i++) {
+    yield* bookmarks.add({
+      url: `https://mark-${i}.example/`,
+      title: `Mark ${i}`,
+      createdAt: i + 1,
+    });
+  }
+});
 
 const browser: BrowserState = { tabs: [], activeId: null };
 
 test(`the omnibox over ${ROWS} history rows`, async ({ bench }) => {
-  await bench("omniboxSuggestions answers a query", async () => {
-    await runtime.runPromise(omniboxSuggestions("things", browser));
-  }).run();
+  const runtime = ManagedRuntime.make(layer);
+
+  try {
+    await runtime.runPromise(seed);
+    await bench("omniboxSuggestions answers a query", async () => {
+      await runtime.runPromise(omniboxSuggestions("things", browser));
+    }).run();
+  } finally {
+    await runtime.dispose();
+  }
 });
