@@ -221,13 +221,13 @@ export default defineConfig({
         // `will-download` must pick the save path before it returns, so the
         // reservation check there is a synchronous file system call.
         files: ["src/main/services/downloads-gate.ts"],
-        rules: { "no-restricted-imports": "off" },
+        rules: { "no-restricted-imports": ["error", { paths: sqliteImportPaths }] },
       },
       {
         // Agent mode is decided at module load, before app ready and before
         // any runtime exists, so its profile check is a synchronous call.
         files: ["src/main/agent/mode.ts"],
-        rules: { "no-restricted-imports": "off" },
+        rules: { "no-restricted-imports": ["error", { paths: sqliteImportPaths }] },
       },
       {
         // Components read the model and dispatch; the client is the store's.
