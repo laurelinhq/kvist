@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -58,6 +62,7 @@ jobs:
 
       - name: Save the main branch's numbers
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
         uses: actions/upload-artifact@v7.0.2
         with:
           name: perf-check
@@ -65,22 +70,27 @@ jobs:
           if-no-files-found: ignore
 
       - name: Compare with main
-        if: always() && github.event_name == 'pull_request'
+        if: always() && !cancelled() && github.event_name == 'pull_request'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           [ -f perf-check.json ] || exit 0
           main=()
-          run_id=$(gh run list --workflow ci.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run_id" ] && gh run download "$run_id" --name perf-check --dir main-perf; then
+          if run_id=$(gh run list --workflow ci.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') &&
+            [ -n "$run_id" ] && gh run download "$run_id" --name perf-check --dir main-perf; then
             main=(main-perf/perf-check.json)
           fi
           node tools/perf/perf.ts check-report perf-check.json "${main[@]}" > comment.md
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
           if [ "$SAME_REPO" = true ]; then
-            gh pr comment "$PR" --edit-last --create-if-none --body-file comment.md
+            current_head=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
+            if [ "$current_head" = "$HEAD_SHA" ]; then
+              gh pr comment "$PR" --edit-last --create-if-none --body-file comment.md
+            fi
           fi
 
       - name: Fail when a budget is broken
