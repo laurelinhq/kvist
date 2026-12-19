@@ -6,11 +6,16 @@ import { expect, test } from "vite-plus/test";
 import type { Report } from "./check.ts";
 
 function perf(...args: ReadonlyArray<string>) {
-  const child = spawnSync(process.execPath, [join(import.meta.dirname, "perf.ts"), ...args], {
-    encoding: "utf8",
-    timeout: 4000,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  // Early Node 24 releases warn when Drive imports SQLite.
+  const child = spawnSync(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", join(import.meta.dirname, "perf.ts"), ...args],
+    {
+      encoding: "utf8",
+      timeout: 4000,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
 
   if (child.error !== undefined) throw child.error;
 
