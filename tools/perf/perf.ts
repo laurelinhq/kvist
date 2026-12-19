@@ -235,7 +235,8 @@ async function checkCommand(args: ReadonlyArray<string>): Promise<void> {
     .finally(() => process.off("SIGINT", interrupt));
 
   if (checked === undefined) return;
-  const { report, runErrors, results } = checked;
+  const { report, results } = checked;
+  const { runErrors } = report;
   const saved = named.get("save-results");
 
   if (saved !== undefined && results !== undefined) {

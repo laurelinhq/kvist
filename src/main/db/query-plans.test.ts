@@ -3,13 +3,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { SqlClient, Statement } from "effect/sql";
 import { expect, test } from "vite-plus/test";
 import { BUDGETS } from "../../../tools/perf/budgets";
-import {
-  evaluate,
-  failed,
-  measured,
-  type Reading,
-  withQueryDefaults,
-} from "../../../tools/perf/check";
+import { failed, judge, measured } from "../../../tools/perf/check";
 import { readTab } from "../session-state";
 import { BookmarksRepo } from "../services/bookmarks-repo";
 import { HistoryRepo } from "../services/history-repo";
@@ -180,19 +174,21 @@ test("no repository statement scans a whole table beyond its budget", async () =
 
   if (out !== undefined) writeFileSync(out, `${JSON.stringify(found, null, 2)}\n`);
 
-  const budgets = withQueryDefaults(BUDGETS, Object.keys(found));
+  const budgets = BUDGETS.filter((budget) => budget.kind === "query");
 
-  const reading = (statement: string): Reading => {
-    const entry = found[statement];
-
-    return entry === undefined ? { state: "missing" } : measured(entry.scans);
-  };
-
-  const verdicts = evaluate(
-    budgets.filter((budget) => budget.kind === "query"),
-    { platform: process.platform },
-    (budget) => (budget.kind === "query" ? reading(budget.statement) : { state: "not run" }),
+  expect(budgets.map((budget) => budget.statement).toSorted()).toEqual(
+    Object.keys(found).toSorted(),
   );
+
+  const verdicts = budgets.map((budget) => {
+    const entry = found[budget.statement];
+
+    return judge(
+      budget,
+      { platform: process.platform },
+      entry === undefined ? { state: "missing" } : measured(entry.scans),
+    );
+  });
 
   expect(failed(verdicts).map((verdict) => verdict.detail)).toEqual([]);
 });

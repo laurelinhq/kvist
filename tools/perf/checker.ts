@@ -15,7 +15,6 @@ import {
   type Report,
   raisedBudgets,
   readingFromResults,
-  withQueryDefaults,
 } from "./check.ts";
 import { type Environment, environment, type Results } from "./results.ts";
 import { run } from "./runner.ts";
@@ -39,8 +38,6 @@ export interface Checked {
   readonly report: Report;
   /** The scenario results behind the report, when scenarios played. */
   readonly results: Results | undefined;
-  /** Runs that failed, one entry each. Budgets cannot judge a scenario that did not finish. */
-  readonly runErrors: ReadonlyArray<string>;
 }
 
 /** A problem with how `check` was asked to run, not a broken budget. */
@@ -50,7 +47,7 @@ const QUERY_TEST = "src/main/db/query-plans.test.ts";
 
 type Plans = Readonly<Record<string, { readonly scans: number }>>;
 
-function queryPlans(): Plans {
+function queryPlans(): { readonly plans: Plans; readonly error?: string } {
   const dir = mkdtempSync(join(tmpdir(), "kvist-plans-"));
   const out = join(dir, "plans.json");
 
@@ -61,11 +58,17 @@ function queryPlans(): Plans {
       env: { ...process.env, KVIST_QUERY_PLANS_OUT: out },
     });
 
+    const diagnostics = [test.error?.message, test.stdout, test.stderr].filter(Boolean).join("\n");
+
     try {
       // SAFETY: the test writes this file from its own result type.
-      return JSON.parse(readFileSync(out, "utf8")) as Plans;
+      const plans = JSON.parse(readFileSync(out, "utf8")) as Plans;
+
+      return test.status === 0
+        ? { plans }
+        : { plans, error: `query plan tests failed:\n${diagnostics}` };
     } catch {
-      throw new CheckError(`the query plan test did not run:\n${test.stdout}${test.stderr}`);
+      throw new CheckError(`the query plan tests did not produce measurements:\n${diagnostics}`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -118,8 +121,8 @@ const readResultsFile = (path: string): Results =>
   JSON.parse(readFileSync(resolve(path), "utf8")) as Results;
 
 export async function check(options: CheckOptions): Promise<Checked> {
-  const plans = queryPlans();
-  const budgets = withQueryDefaults(BUDGETS, Object.keys(plans));
+  const { plans, error: queryError } = queryPlans();
+  const budgets = BUDGETS;
 
   const sizes = bundleSizes(
     root,
@@ -140,10 +143,12 @@ export async function check(options: CheckOptions): Promise<Checked> {
       quick: false,
       signal: options.signal,
     });
+  }
 
-    for (const [name, scenario] of Object.entries(results.scenarios)) {
-      for (const error of scenario.errors ?? []) runErrors.push(`${name}: ${error}`);
-    }
+  if (queryError !== undefined) runErrors.push(queryError);
+
+  for (const [name, scenario] of Object.entries(results?.scenarios ?? {})) {
+    for (const error of scenario.errors ?? []) runErrors.push(`${name}: ${error}`);
   }
 
   const env: Environment = results?.environment ?? environment(root, {});
@@ -173,9 +178,9 @@ export async function check(options: CheckOptions): Promise<Checked> {
   const base = options.base === undefined ? undefined : await budgetsAt(options.base);
 
   return {
-    runErrors,
     results: options.resultsFile === undefined ? results : undefined,
     report: {
+      runErrors,
       commit: env.commit,
       createdAt: new Date().toISOString(),
       platform: env.platform,

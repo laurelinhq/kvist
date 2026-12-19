@@ -1,7 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import type { Budget, CountBudget, MachineBudget } from "./budgets.ts";
+import { BUDGETS, type Budget, type CountBudget, type MachineBudget } from "./budgets.ts";
 import {
-  budgetId,
   commentTable,
   evaluate,
   failed,
@@ -12,7 +11,6 @@ import {
   type Reading,
   readingFromResults,
   verdictTable,
-  withQueryDefaults,
 } from "./check.ts";
 import { type Results, summarizeRuns } from "./results.ts";
 
@@ -155,13 +153,16 @@ test("matchMachine reads the platform, the CPU and the memory", () => {
   expect(matchMachine({ ...environment, platform: "linux" })).toBeUndefined();
 });
 
-test("a statement without a budget gets a no-scan rule", () => {
-  const budgets = withQueryDefaults(
-    [{ kind: "query", statement: "history.search", max: 0, why: "test" }],
-    ["history.search", "zoom.get"],
-  );
+test("allowing a full scan for an existing zero-scan query is a raise", () => {
+  expect(
+    raisedBudgets(BUDGETS, [{ kind: "query", statement: "bookmarks.get", max: 1, why: "test" }]),
+  ).toEqual([{ id: "query/bookmarks.get", change: "max 0 → 1", why: "test" }]);
+});
 
-  expect(budgets.map(budgetId)).toEqual(["query/history.search", "query/zoom.get"]);
+test("dropping a platform override reports a raise if the fallback is higher", () => {
+  expect(raisedBudgets([{ ...count, platforms: { linux: 10, darwin: 14 } }], [count])).toEqual([
+    { id: "tabs-10/webContents.count", change: "linux 10 → 12", why: count.why },
+  ]);
 });
 
 test("raisedBudgets reports a higher limit, a new waiver and a higher ceiling", () => {
@@ -199,6 +200,7 @@ test("commentTable puts main beside the branch and lists raised budgets", () => 
     machine: null,
     verdicts: [judge(count, linux, measured(value))],
     raised: [{ id: "x", change: "max 1 → 2", why: "because" }],
+    runErrors: [],
   });
 
   const table = commentTable(report(13), report(12));
@@ -216,4 +218,23 @@ test("commentTable puts main beside the branch and lists raised budgets", () => 
 
   expect(reported).not.toContain("history-100k/eld.p99");
   expect(reported).toContain("1 timing and memory budget(s) are not gated here");
+  expect(reported).toContain("Measured commit: `abc`");
+
+  const partial = commentTable(
+    {
+      ...withReport,
+      verdicts: [
+        ...withReport.verdicts,
+        judge(machine, linux, { state: "not run" }),
+        judge({ ...count, waiver: { issue: "KVI-1", ceiling: 15 } }, linux, measured(13)),
+      ],
+      runErrors: ["a scenario failed"],
+    },
+    undefined,
+  );
+
+  expect(partial).toContain("The check did not finish cleanly");
+  expect(partial).toContain("1 budget(s) were not run");
+  expect(partial).toContain("1 budget(s) have an active waiver");
+  expect(partial).not.toContain("passed");
 });

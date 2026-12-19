@@ -1,5 +1,5 @@
 // Judges measured numbers against the budgets in budgets.ts. Pure: it reads and writes nothing.
-import { type Budget, MACHINES, type MachineName, type QueryBudget } from "./budgets.ts";
+import { type Budget, MACHINES, type MachineName } from "./budgets.ts";
 import { formatValue, type Results } from "./results.ts";
 
 export type Status = "ok" | "FAIL" | "waived" | "STALE" | "report" | "not run";
@@ -215,31 +215,6 @@ export function evaluate(
   return budgets.map((budget) => judge(budget, context, read(budget)));
 }
 
-/** One budget per statement: the declared ones, and a no-scan rule for the rest. */
-export function withQueryDefaults(
-  budgets: ReadonlyArray<Budget>,
-  statements: ReadonlyArray<string>,
-): ReadonlyArray<Budget> {
-  const declared = new Set(
-    budgets.flatMap((budget) => (budget.kind === "query" ? [budget.statement] : [])),
-  );
-
-  const defaults = statements.flatMap((statement): QueryBudget[] =>
-    declared.has(statement)
-      ? []
-      : [
-          {
-            kind: "query",
-            statement,
-            max: 0,
-            why: "A repository statement must not scan a whole table.",
-          },
-        ],
-  );
-
-  return [...budgets, ...defaults];
-}
-
 export const failed = (verdicts: ReadonlyArray<Verdict>): ReadonlyArray<Verdict> =>
   verdicts.filter((verdict) => verdict.status === "FAIL" || verdict.status === "STALE");
 
@@ -312,8 +287,14 @@ function limitChanges(before: Budget, after: Budget): ReadonlyArray<string> {
     );
   }
 
-  for (const [platform, value] of Object.entries(after.platforms ?? {})) {
+  const platforms = new Set([
+    ...Object.keys(before.platforms ?? {}),
+    ...Object.keys(after.platforms ?? {}),
+  ]);
+
+  for (const platform of platforms) {
     const was = platformLimit(before, platform) ?? before.max;
+    const value = platformLimit(after, platform) ?? after.max;
 
     if (value > was) changes.push(`${platform} ${quantity(unit, was)} → ${quantity(unit, value)}`);
   }
@@ -357,6 +338,7 @@ export interface Report {
   readonly machine: string | null;
   readonly verdicts: ReadonlyArray<Verdict>;
   readonly raised: ReadonlyArray<Raised>;
+  readonly runErrors: ReadonlyArray<string>;
 }
 
 const marks: Readonly<Record<Status, string>> = {
@@ -394,14 +376,20 @@ export function commentTable(pr: Report, main: Report | undefined): string {
   const scanFree = pr.verdicts.filter(clean).length;
 
   const reported = pr.verdicts.filter((verdict) => verdict.status === "report").length;
+  const skipped = pr.verdicts.filter((verdict) => verdict.status === "not run").length;
+  const waived = pr.verdicts.filter((verdict) => verdict.status === "waived").length;
 
   const lines = [
     "<!-- kvist-perf-check -->",
     "### Performance budgets",
     "",
-    broken.length === 0
-      ? "Every budget is within its limit."
-      : `${broken.length} budget(s) are broken. See the rows in bold.`,
+    `Measured commit: \`${pr.commit}\`.`,
+    "",
+    pr.runErrors.length > 0
+      ? `The check did not finish cleanly (${pr.runErrors.length} error(s)). See the CI log.`
+      : broken.length > 0
+        ? `${broken.length} budget(s) are broken. See the rows in bold.`
+        : "All budgets checked in this run passed or had an active waiver.",
     "",
     "| budget | main | this PR | change | limit | status |",
     "| --- | ---: | ---: | ---: | ---: | --- |",
@@ -419,6 +407,10 @@ export function commentTable(pr: Report, main: Report | undefined): string {
   }
 
   if (scanFree > 0) lines.push("", `${scanFree} repository statement(s) scan no whole table.`);
+
+  if (waived > 0) lines.push("", `${waived} budget(s) have an active waiver.`);
+
+  if (skipped > 0) lines.push("", `${skipped} budget(s) were not run.`);
 
   if (reported > 0) {
     lines.push(

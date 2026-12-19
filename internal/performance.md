@@ -274,7 +274,7 @@ limit.
 | `count`   | A count from a scenario, such as `webContents.count`.                | Over `max`. A `platforms` entry replaces `max` on one platform.          |
 | `bytes`   | A byte count that moves a little, such as an IPC payload.            | Over `max` plus its tolerance (2 % unless the budget says otherwise).    |
 | `machine` | A timing or memory number.                                           | Every run is over `max`, on the named machine, in a `--timing` run only. |
-| `query`   | Full-table scans in one repository statement's `EXPLAIN QUERY PLAN`. | More scans than `max`. Statements without a budget may not scan at all.  |
+| `query`   | Full-table scans in one repository statement's `EXPLAIN QUERY PLAN`. | More scans than `max`. New operations start with a zero-scan budget.     |
 
 Counts are the same on every run, and the same on macOS and Linux, so they
 gate on every machine. A few byte counts differ by platform and carry a
@@ -334,8 +334,9 @@ raise a budget without the user's approval.
 
 `src/main/db/query-plans.test.ts` calls every method of every repository and
 runs `EXPLAIN QUERY PLAN` on each statement it sent. A repository member with
-no call in the test fails the test, so a new query cannot skip the check. A
-statement that reads a whole table on purpose gets a `query` budget with
+no call or no budget fails the test. List new operations in the zero-scan
+group in `tools/perf/budgets.ts`, so comparisons with main include their
+limits. A statement that reads a whole table on purpose gets a `query` budget with
 `max: 1` and a `why`. Only `src/main/db` may import the SQLite driver.
 
 ### CI

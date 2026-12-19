@@ -120,6 +120,24 @@ const machine = (
   return waiver === undefined ? budget : { ...budget, waiver };
 };
 
+const zeroScanOperations = [
+  "history.record",
+  "history.retitle",
+  "history.recent",
+  "bookmarks.add",
+  "bookmarks.remove",
+  "bookmarks.removeUrl",
+  "bookmarks.get",
+  "bookmarks.has",
+  "bookmarks.urls",
+  "bookmarks.changes",
+  "session.save",
+  "session.clear",
+  "session.load",
+  "zoom.get",
+  "zoom.set",
+] as const;
+
 export const BUDGETS: ReadonlyArray<Budget> = [
   bundleFile("main", "dist/main/index.js", 470 * KIB, "Main's own code. Effect is external."),
   {
@@ -238,6 +256,12 @@ export const BUDGETS: ReadonlyArray<Budget> = [
     },
   ),
 
+  ...zeroScanOperations.map((statement): QueryBudget => ({
+    kind: "query",
+    statement,
+    max: 0,
+    why: "This operation does not need a full table scan.",
+  })),
   {
     kind: "query",
     statement: "history.search",
