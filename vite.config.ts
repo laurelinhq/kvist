@@ -33,10 +33,15 @@ const restrictedImportPaths = [
   },
 ];
 
-const sqliteImportPaths = [
-  { name: "node:sqlite", message: "Query through a repository in src/main/services." },
-  { name: "@effect/sql-sqlite-node", message: "Only src/main/db opens the database." },
-];
+const sqliteImports = {
+  paths: [
+    { name: "node:sqlite", message: "Query through a repository in src/main/services." },
+    { name: "@effect/sql-sqlite-node", message: "Only src/main/db opens the database." },
+  ],
+  patterns: [
+    { group: ["@effect/sql-sqlite-node/*"], message: "Only src/main/db opens the database." },
+  ],
+};
 
 export default defineConfig({
   fmt: {
@@ -203,7 +208,7 @@ export default defineConfig({
           ],
           "no-restricted-imports": [
             "error",
-            { paths: [...restrictedImportPaths, ...sqliteImportPaths] },
+            { ...sqliteImports, paths: [...restrictedImportPaths, ...sqliteImports.paths] },
           ],
         },
       },
@@ -212,7 +217,7 @@ export default defineConfig({
         files: ["src/shared/tea/**/*.ts"],
         excludeFiles: ["**/*.test.ts"],
         rules: {
-          "no-restricted-imports": ["error", { paths: sqliteImportPaths }],
+          "no-restricted-imports": ["error", sqliteImports],
         },
       },
       {
@@ -229,13 +234,13 @@ export default defineConfig({
         // `will-download` must pick the save path before it returns, so the
         // reservation check there is a synchronous file system call.
         files: ["src/main/services/downloads-gate.ts"],
-        rules: { "no-restricted-imports": ["error", { paths: sqliteImportPaths }] },
+        rules: { "no-restricted-imports": ["error", sqliteImports] },
       },
       {
         // Agent mode is decided at module load, before app ready and before
         // any runtime exists, so its profile check is a synchronous call.
         files: ["src/main/agent/mode.ts"],
-        rules: { "no-restricted-imports": ["error", { paths: sqliteImportPaths }] },
+        rules: { "no-restricted-imports": ["error", sqliteImports] },
       },
       {
         // Components read the model and dispatch; the client is the store's.
