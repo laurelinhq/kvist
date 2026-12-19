@@ -56,7 +56,7 @@ jobs:
         id: check
         continue-on-error: true
         env:
-          BASE: origin/${{ github.base_ref || 'main' }}
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
         run: xvfb-run -a node tools/perf/perf.ts check --no-adblock --json perf-check.json --base "$BASE"
 
       - name: Save the main branch's numbers
@@ -79,11 +79,20 @@ jobs:
         run: |
           [ -f perf-check.json ] || exit 0
           main=()
-          if run_id=$(gh run list --workflow ci.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') &&
-            [ -n "$run_id" ] && gh run download "$run_id" --name perf-check --dir main-perf; then
-            main=(main-perf/perf-check.json)
-          fi
+          main_runs=$(gh run list --workflow ci.yml --branch main --event push --limit 5 --json databaseId --jq '.[].databaseId') || main_runs=""
+          latest_main="${main_runs%%$'\n'*}"
+          while IFS= read -r run_id; do
+            [ -n "$run_id" ] || continue
+            if gh run download "$run_id" --name perf-check --dir "main-perf/$run_id" 2>/dev/null &&
+              [ -f "main-perf/$run_id/perf-check.json" ]; then
+              main=("main-perf/$run_id/perf-check.json")
+              break
+            fi
+          done <<< "$main_runs"
           node tools/perf/perf.ts check-report perf-check.json "${main[@]}" > comment.md
+          if [ "${#main[@]}" -gt 0 ] && [ "$run_id" != "$latest_main" ]; then
+            printf '\n_The latest main run had no usable report. The table shows an older run._\n' >> comment.md
+          fi
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
           if [ "$SAME_REPO" = true ]; then
             current_head=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
