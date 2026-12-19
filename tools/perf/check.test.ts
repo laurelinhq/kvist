@@ -238,3 +238,67 @@ test("commentTable puts main beside the branch and lists raised budgets", () => 
   expect(partial).toContain("1 budget(s) have an active waiver");
   expect(partial).not.toContain("passed");
 });
+
+test("one run at the waiver ceiling keeps the run set waived", () => {
+  const waived: Budget = { ...machine, waiver: { issue: "KVI-2", ceiling: 150 } };
+
+  expect(judge(waived, mac, measured(155, 150, 160)).status).toBe("waived");
+  expect(judge(waived, mac, measured(155, 151, 160)).status).toBe("FAIL");
+});
+
+test("the default byte tolerance applies to the platform limit and a wider tolerance is a raise", () => {
+  const bytes = {
+    kind: "bytes",
+    scenario: "tabs-10",
+    metric: "ipc.chrome.snapshot.bytes",
+    max: 2000,
+    platforms: { linux: 1000 },
+    why: "additional snapshot data",
+  } as const;
+
+  expect(judge(bytes, linux, measured(1020)).status).toBe("ok");
+  expect(judge(bytes, linux, measured(1021)).status).toBe("FAIL");
+  expect(raisedBudgets([bytes], [{ ...bytes, tolerance: 0.05 }])).toEqual([
+    {
+      id: "tabs-10/ipc.chrome.snapshot.bytes",
+      change: "tolerance 2 % → 5 %",
+      why: bytes.why,
+    },
+  ]);
+});
+
+test("a clean zero-scan query is summarized but a missing zero-limit query still fails", () => {
+  const query = { kind: "query", statement: "bookmarks.get", max: 0, why: "uses the key" } as const;
+  const clean = judge(query, linux, measured(0));
+  const missing = judge({ ...query, statement: "zoom.get" }, linux, { state: "missing" });
+  const report = {
+    commit: "pr-head",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    platform: "linux",
+    machine: null,
+    verdicts: [clean, missing],
+    raised: [],
+    runErrors: [],
+  };
+
+  expect(clean.headroom).toBeNull();
+  expect(failed(report.verdicts)).toEqual([missing]);
+
+  const table = commentTable(report, undefined);
+
+  expect(table).not.toContain("query/bookmarks.get");
+  expect(table).toContain("1 repository statement(s) scan no whole table.");
+  expect(table).toContain("| query/zoom.get |  |  |  | 0 | **FAIL** |");
+});
+
+test("the verdict table reports a stale waiver as broken and summarizes skipped scenarios", () => {
+  const stale = judge({ ...count, waiver: { issue: "KVI-1", ceiling: 15 } }, linux, measured(12));
+  const skipped = judge(machine, linux, { state: "not run" });
+  const table = verdictTable([stale, skipped]);
+
+  expect(failed([stale, skipped])).toEqual([stale]);
+  expect(table).toContain("1 budget(s) broken:");
+  expect(table).toContain("- STALE:");
+  expect(table).toContain("1 budget(s) not run:");
+  expect(table).not.toContain("history-100k/eld.p99");
+});

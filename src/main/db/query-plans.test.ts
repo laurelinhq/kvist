@@ -191,4 +191,11 @@ test("no repository statement scans a whole table beyond its budget", async () =
   });
 
   expect(failed(verdicts).map((verdict) => verdict.detail)).toEqual([]);
+
+  // Zero scans alone cannot tell an indexed query from a query we failed to capture.
+  expect(found["bookmarks.get"]?.plans).toEqual(
+    expect.arrayContaining([expect.stringMatching(/^SEARCH bookmarks\b/)]),
+  );
+  expect(found["bookmarks.search"]?.scans).toBe(1);
+  expect(found["bookmarks.changes"]).toEqual({ scans: 0, plans: [] });
 });
