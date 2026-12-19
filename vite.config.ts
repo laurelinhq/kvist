@@ -208,6 +208,14 @@ export default defineConfig({
         },
       },
       {
+        // The loop kernel can use platform APIs, but SQLite belongs to the database layer.
+        files: ["src/shared/tea/**/*.ts"],
+        excludeFiles: ["**/*.test.ts"],
+        rules: {
+          "no-restricted-imports": ["error", { paths: sqliteImportPaths }],
+        },
+      },
+      {
         // The database layer owns the SQLite driver. Everything else asks a
         // repository, so a query cannot slip past the plan checks in
         // src/main/db/query-plans.test.ts.
