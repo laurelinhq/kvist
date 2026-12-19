@@ -3,6 +3,19 @@ import catalog from "./budgets.json" with { type: "json" };
 
 const Platform = Schema.Literals(["darwin", "linux", "win32"]);
 
+interface MachineProfile {
+  readonly platform: typeof Platform.Type;
+  readonly cpu: RegExp;
+  readonly memoryGb: number;
+}
+
+/** Named after the hardware, so anyone with the same machine can use a profile. */
+export const MACHINES = {
+  "macos-m1-max-64gb": { platform: "darwin", cpu: /Apple M1 Max/, memoryGb: 64 },
+} as const satisfies Readonly<Record<string, MachineProfile>>;
+
+export type MachineName = keyof typeof MACHINES;
+
 const limits = {
   why: Schema.String,
   max: Schema.Finite,
@@ -43,7 +56,7 @@ const Machine = Schema.Struct({
   ...limits,
   ...scenario,
   kind: Schema.Literal("machine"),
-  machine: Schema.String,
+  machine: Schema.Literals(Object.keys(MACHINES)),
 });
 
 const Query = Schema.Struct({ ...limits, kind: Schema.Literal("query"), statement: Schema.String });
@@ -79,16 +92,3 @@ export function decodeBudgets(input: unknown): ReadonlyArray<Budget> {
 }
 
 export const BUDGETS = decodeBudgets(catalog);
-
-interface MachineProfile {
-  readonly platform: typeof Platform.Type;
-  readonly cpu: RegExp;
-  readonly memoryGb: number;
-}
-
-/** Named after the hardware, so anyone with the same machine can use a profile. */
-export const MACHINES = {
-  "macos-m1-max-64gb": { platform: "darwin", cpu: /Apple M1 Max/, memoryGb: 64 },
-} as const satisfies Readonly<Record<string, MachineProfile>>;
-
-export type MachineName = keyof typeof MACHINES;

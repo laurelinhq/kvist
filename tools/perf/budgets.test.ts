@@ -48,10 +48,25 @@ test("a waiver names an issue and lets the number sit above the goal", () => {
   }
 });
 
-test("a machine budget names a known machine", () => {
-  for (const budget of BUDGETS) {
-    if (budget.kind === "machine") expect(Object.keys(MACHINES)).toContain(budget.machine);
+test("the catalog rejects an unknown machine profile", () => {
+  const budget = {
+    kind: "machine",
+    scenario: "idle",
+    metric: "memory.total",
+    max: 1,
+    why: "test",
+  };
+
+  const catalogFor = (machine: string) => ({
+    budgets: [{ ...budget, machine }],
+    zeroScanOperations: [],
+  });
+
+  for (const machine of Object.keys(MACHINES)) {
+    expect(decodeBudgets(catalogFor(machine))).toMatchObject([{ machine }]);
   }
+
+  expect(() => decodeBudgets(catalogFor("misspelled"))).toThrow("machine");
 });
 
 test("a bundle budget points inside dist", () => {
