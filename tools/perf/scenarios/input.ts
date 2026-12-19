@@ -11,6 +11,7 @@ export const keys: Scenario = {
   name: "keys",
   summary: `${BURST} × j on a long page, then ${TOGGLES} × i and <Esc>.`,
   quick: true,
+  check: true,
   run: async ({ launch }) => {
     const kvist = await launch({ config: VIM_CONFIG });
 
@@ -62,6 +63,7 @@ export const history100k: Scenario = {
   name: "history-100k",
   summary: `Seed ${HISTORY_ROWS} history rows, then type in the omnibox.`,
   quick: false,
+  check: false,
   run: async ({ launch }) => {
     const kvist = await launch();
 
