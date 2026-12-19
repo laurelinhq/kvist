@@ -1,0 +1,80 @@
+name: Publish performance report
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  comment:
+    name: Publish performance report
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.path == '.github/workflows/ci.yml' ||
+       startsWith(github.event.workflow_run.path, '.github/workflows/ci.yml@')) &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: perf-comment-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      # workflow_run loads this job from main. Do not check out PR code or extract its artifact.
+      - name: Post the report for the current PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=$(jq -er '
+            .repository.id as $repo | .workflow_run as $run |
+            [$run.pull_requests[] | select(
+              .head.repo.id == $repo and .base.repo.id == $repo and
+              .base.ref == "main" and .head.sha == $run.head_sha
+            )] | if length == 1 then .[0].number else empty end
+          ' "$GITHUB_EVENT_PATH") || exit 0
+
+          artifact=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            -f name="perf-pr-report-$ATTEMPT" \
+            --jq '.artifacts[] | select(.expired == false and .size_in_bytes <= 65536) | .id')
+          [[ "$artifact" =~ ^[0-9]+$ ]] || exit 0
+          archive="$RUNNER_TEMP/perf-report.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$archive"
+
+          body="$RUNNER_TEMP/perf-comment.md"
+          {
+            printf '<!-- kvist-perf-check -->\nReport from [CI run %s, attempt %s](%s/%s/actions/runs/%s) for PR head `%s`.\n\n' \
+              "$RUN_ID" "$ATTEMPT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RUN_ID" "$HEAD_SHA"
+            python3 - "$archive" <<'PY'
+          import sys
+          from zipfile import ZipFile
+
+          with ZipFile(sys.argv[1]) as archive:
+              report = archive.getinfo("comment.md")
+              if not 0 < report.file_size <= 60000:
+                  sys.exit("Invalid performance report size")
+              print(archive.read(report).decode("utf-8").removeprefix("<!-- kvist-perf-check -->\n"))
+          PY
+          } > "$body"
+
+          comments="repos/$GITHUB_REPOSITORY/issues/$pr/comments"
+          existing=$(gh api --paginate "$comments" --jq '
+            .[] | select(.user.login == "github-actions[bot]" and
+              (.body | startswith("<!-- kvist-perf-check -->\n"))) | .id
+          ' | tail -n 1)
+
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '
+            select(.state == "open" and .base.ref == "main" and .head.repo.id == .base.repo.id) | .head.sha
+          ')
+          [[ "$current" == "$HEAD_SHA" ]] || exit 0
+
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$body" > /dev/null
+          else
+            gh api --method POST "$comments" -F "body=@$body" > /dev/null
+          fi

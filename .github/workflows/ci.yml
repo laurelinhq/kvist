@@ -7,21 +7,26 @@ on:
     branches: [main]
 
 jobs:
-  build:
+  checks:
+    name: Vite+ checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: ".node-version"
           cache: true
 
-      - run: vp run check
+      - name: Check formatting, lint and types
+        run: vp run check
 
-      - run: vp run build
-
-      - run: vp run test
+      - name: Run tests
+        run: vp run test
 
   perf:
     name: Performance budgets
@@ -32,10 +37,10 @@ jobs:
     permissions:
       contents: read
       actions: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - uses: voidzero-dev/setup-vp@v1.22.1
@@ -53,14 +58,12 @@ jobs:
       - run: vp run build
 
       - name: Check the budgets
-        id: check
-        continue-on-error: true
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.sha }}
         run: xvfb-run -a node tools/perf/perf.ts check --no-adblock --json perf-check.json --base "$BASE"
 
       - name: Save the main branch's numbers
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         continue-on-error: true
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -69,13 +72,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Compare with main
-        if: always() && !cancelled() && github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           [ -f perf-check.json ] || exit 0
           main=()
@@ -94,13 +94,12 @@ jobs:
             printf '\n_The latest main run had no usable report. The table shows an older run._\n' >> comment.md
           fi
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
-          if [ "$SAME_REPO" = true ]; then
-            current_head=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
-            if [ "$current_head" = "$HEAD_SHA" ]; then
-              gh pr comment "$PR" --edit-last --create-if-none --body-file comment.md
-            fi
-          fi
 
-      - name: Fail when a budget is broken
-        if: steps.check.outcome == 'failure'
-        run: exit 1
+      - name: Save the pull request report
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: perf-pr-report-${{ github.run_attempt }}
+          path: comment.md
+          if-no-files-found: ignore
