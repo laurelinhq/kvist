@@ -326,9 +326,9 @@ number.
 
 A number may improve freely. To make a budget easier to meet, change its
 `max`, its tolerance, a platform value or its waiver in `budgets.ts`, and
-rewrite its `why` in the same diff. CI lists every raised budget, with its
-`why`, in the pull request comment. Reviewers read that list. Agents do not
-raise a budget without the user's approval.
+rewrite its `why` in the same diff. CI lists raised and removed budgets in
+the pull request comment. For a removed budget, it shows the reason for the
+old limit. Agents need the user's approval to raise or remove a budget.
 
 ### Query plans
 

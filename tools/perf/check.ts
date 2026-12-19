@@ -317,17 +317,21 @@ export function raisedBudgets(
   base: ReadonlyArray<Budget>,
   current: ReadonlyArray<Budget>,
 ): ReadonlyArray<Raised> {
-  const before = new Map(base.map((budget) => [budgetId(budget), budget] as const));
+  const after = new Map(current.map((budget) => [budgetId(budget), budget] as const));
 
-  return current.flatMap((budget) => {
-    const was = before.get(budgetId(budget));
+  return base.flatMap((before) => {
+    const id = budgetId(before);
+    const budget = after.get(id);
 
-    if (was === undefined || was.kind !== budget.kind) return [];
-    const changes = limitChanges(was, budget);
+    if (budget === undefined) return [{ id, change: "budget removed", why: before.why }];
 
-    return changes.length === 0
-      ? []
-      : [{ id: budgetId(budget), change: changes.join(", "), why: budget.why }];
+    if (budget.kind !== before.kind) {
+      return [{ id, change: `kind ${before.kind} → ${budget.kind}`, why: budget.why }];
+    }
+
+    const changes = limitChanges(before, budget);
+
+    return changes.length === 0 ? [] : [{ id, change: changes.join(", "), why: budget.why }];
   });
 }
 
@@ -401,9 +405,13 @@ export function commentTable(pr: Report, main: Report | undefined): string {
   ];
 
   if (pr.raised.length > 0) {
-    lines.push("", "#### Budgets raised in this PR", "");
+    lines.push("", "#### Budgets raised or removed in this PR", "");
 
-    for (const item of pr.raised) lines.push(`- \`${item.id}\`: ${item.change}. Why: ${item.why}`);
+    for (const item of pr.raised) {
+      const reason = item.change === "budget removed" ? "Previous reason" : "Why";
+
+      lines.push(`- \`${item.id}\`: ${item.change}. ${reason}: ${item.why}`);
+    }
   }
 
   if (scanFree > 0) lines.push("", `${scanFree} repository statement(s) scan no whole table.`);

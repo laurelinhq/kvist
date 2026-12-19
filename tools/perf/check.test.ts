@@ -154,9 +154,15 @@ test("matchMachine reads the platform, the CPU and the memory", () => {
 });
 
 test("allowing a full scan for an existing zero-scan query is a raise", () => {
-  expect(
-    raisedBudgets(BUDGETS, [{ kind: "query", statement: "bookmarks.get", max: 1, why: "test" }]),
-  ).toEqual([{ id: "query/bookmarks.get", change: "max 0 → 1", why: "test" }]);
+  const current = BUDGETS.map((budget) =>
+    budget.kind === "query" && budget.statement === "bookmarks.get"
+      ? { ...budget, max: 1, why: "test" }
+      : budget,
+  );
+
+  expect(raisedBudgets(BUDGETS, current)).toEqual([
+    { id: "query/bookmarks.get", change: "max 0 → 1", why: "test" },
+  ]);
 });
 
 test("dropping a platform override reports a raise if the fallback is higher", () => {
@@ -192,6 +198,12 @@ test("raisedBudgets reports a higher limit, a new waiver and a higher ceiling", 
   ]);
 });
 
+test("removing a budget reports its old reason", () => {
+  expect(raisedBudgets([count], [])).toEqual([
+    { id: "tabs-10/webContents.count", change: "budget removed", why: count.why },
+  ]);
+});
+
 test("commentTable puts main beside the branch and lists raised budgets", () => {
   const report = (value: number) => ({
     commit: "abc",
@@ -199,7 +211,7 @@ test("commentTable puts main beside the branch and lists raised budgets", () => 
     platform: "linux",
     machine: null,
     verdicts: [judge(count, linux, measured(value))],
-    raised: [{ id: "x", change: "max 1 → 2", why: "because" }],
+    raised: [{ id: "x", change: "max 1 → 2", why: "because" }, ...raisedBudgets([count], [])],
     runErrors: [],
   });
 
@@ -207,6 +219,7 @@ test("commentTable puts main beside the branch and lists raised budgets", () => 
 
   expect(table).toContain("| tabs-10/webContents.count | 12 | 13 | +8.3 % | 12 | **FAIL** |");
   expect(table).toContain("max 1 → 2. Why: because");
+  expect(table).toContain(`budget removed. Previous reason: ${count.why}`);
   expect(commentTable(report(12), undefined)).toContain("No run on main");
 
   const withReport = report(12);

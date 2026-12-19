@@ -254,10 +254,12 @@ async function checkCommand(args: ReadonlyArray<string>): Promise<void> {
   process.stdout.write(verdictTable(report.verdicts));
 
   if (report.raised.length > 0) {
-    process.stdout.write("\nBudgets raised compared with the base:\n");
+    process.stdout.write("\nBudgets raised or removed compared with the base:\n");
 
     for (const item of report.raised) {
-      process.stdout.write(`- ${item.id}: ${item.change}. Why: ${item.why}\n`);
+      const reason = item.change === "budget removed" ? "Previous reason" : "Why";
+
+      process.stdout.write(`- ${item.id}: ${item.change}. ${reason}: ${item.why}\n`);
     }
   }
 
