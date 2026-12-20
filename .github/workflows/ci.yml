@@ -7,18 +7,102 @@ on:
     branches: [main]
 
 jobs:
-  build:
+  checks:
+    name: Vite+ checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: ".node-version"
           cache: true
 
-      - run: vp run check
+      - name: Check formatting, lint and types
+        run: vp run check
+
+      - name: Run tests
+        run: vp run test
+
+  perf:
+    name: Performance budgets
+    runs-on: ubuntu-latest
+    concurrency:
+      group: perf-${{ github.ref }}-${{ github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: voidzero-dev/setup-vp@v1.22.1
+        with:
+          node-version-file: ".node-version"
+          cache: true
+
+      # Ubuntu 24.04 blocks the user namespaces that Chromium's sandbox needs.
+      - name: Install xvfb and allow the sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - run: vp run build
 
-      - run: vp run test
+      - name: Check the budgets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: xvfb-run -a node tools/perf/perf.ts check --no-adblock --json perf-check.json --base "$BASE"
+
+      - name: Save the main branch's numbers
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: perf-check
+          path: perf-check.json
+          if-no-files-found: ignore
+
+      - name: Compare with main
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          [ -f perf-check.json ] || exit 0
+          mkdir -p pr-report
+          cp perf-check.json pr-report/measurements.json
+          main=()
+          main_runs=$(gh run list --workflow ci.yml --branch main --event push --commit "$BASE" --limit 5 --json databaseId --jq '.[].databaseId') || main_runs=""
+          while IFS= read -r run_id; do
+            [ -n "$run_id" ] || continue
+            report="main-perf/$run_id/perf-check.json"
+            if gh run download "$run_id" --name perf-check --dir "main-perf/$run_id" 2>/dev/null &&
+              jq -e --arg base "$BASE" '.commit as $sha | ($sha | test("^[0-9a-f]{7,40}$")) and ($base | startswith($sha))' "$report" >/dev/null 2>&1; then
+              cp "$report" pr-report/baseline.json
+              main=(pr-report/baseline.json)
+              break
+            fi
+          done <<< "$main_runs"
+          node tools/perf/perf.ts check-report perf-check.json "${main[@]}" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${#main[@]}" -eq 0 ]; then
+            printf '\n_No saved report for PR base `%s`. No deltas were calculated._\n' "$BASE" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Save the pull request report
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: perf-pr-report-${{ github.run_attempt }}
+          path: pr-report/
+          if-no-files-found: ignore

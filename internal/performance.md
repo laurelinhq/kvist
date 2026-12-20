@@ -15,6 +15,9 @@ pnpm perf run --scenario heavy,keys --repeat 5
 pnpm perf show .perf/results/<file>.json
 pnpm perf compare <before.json> <after.json> [--changed] [--threshold 0.05]
 pnpm perf list
+pnpm perf check                           # fail when a budget is broken, about 1.5 min
+pnpm perf check --static                  # bundle sizes and query plans, in seconds
+pnpm perf check --timing                  # the timing and leak budgets too, about 30 min
 ```
 
 Results go to `.perf/results/<time>-<commit>.json`. A results file holds
@@ -24,7 +27,8 @@ min, max and spread. Spread is `(max − min) / median`.
 
 `compare` flags a headline metric when the runs of the two files do not
 overlap, and the medians differ by more than the threshold and by more than
-either file's spread. It never fails a build. Failing on a budget is KVI-97.
+either file's spread. It never fails a build. [Budgets](#budgets) do: use
+`pnpm perf check` for that.
 
 Headline metrics are listed in `HEADLINE` in `tools/perf/results.ts`:
 memory, heaps, startup paints, key and completion times, load times, snapshot
@@ -221,6 +225,10 @@ What the first numbers show:
   longer run to tell a slow leak from caches that settle.
 - **Key-to-screen p99 is above one frame.** The median is 1.6 ms. The slowest
   key of 60 takes about 20 ms.
+- **The GPU process depends on the display.** A later run of `idle` on the same
+  Mac measured 322 MB in total, not 292 MB. Main (121 MB), the chrome (32 MB)
+  and the tab (28 MB) matched the baseline. The GPU process went from 102 MB
+  to 135 MB. The budgets name each process for this reason.
 
 ## Lazy restore (KVI-88)
 
@@ -251,28 +259,105 @@ attached together in both opening orders. Do not rely on that: Electron
 also permits a debugger detach when DevTools opens. The freezer skips
 inspected views and never detaches a debugger it did not attach.
 
-## Proposed budgets
+## Budgets
 
-Starting points for KVI-97, from the baselines above. Memory budgets are for
-this machine; a CI machine needs its own.
+A budget is a limit on one number. `tools/perf/budgets.json` holds all of them,
+and `pnpm perf check` fails when one is broken. CI runs the check on every
+pull request. The output names each broken budget with its value and its
+limit.
 
-| Budget                                                         | Proposed  | Baseline | Today                    |
-| -------------------------------------------------------------- | --------- | -------- | ------------------------ |
-| Main event-loop p99, every scenario                            | < 10 ms   | 18.6 ms  | broken in `history-100k` |
-| Main event-loop max, every scenario                            | < 50 ms   | 114 ms   | broken in `history-100k` |
-| `keys.update.p99`                                              | < 1 ms    | 0.03 ms  | met                      |
-| `keys.screen.p50` (one frame at 120 Hz)                        | < 8 ms    | 1.6 ms   | met                      |
-| `keys.screen.p99` (one frame at 60 Hz)                         | < 16.7 ms | 21.1 ms  | broken                   |
-| `completion.omnibox.p50` at 100k rows                          | < 30 ms   | 20.2 ms  | met                      |
-| `completion.omnibox.p99` at 100k rows                          | < 30 ms   | 51.4 ms  | broken                   |
-| `adblock.beforeRequest.p99`                                    | < 0.5 ms  | 0.26 ms  | met                      |
-| `startup.first-tab-loaded`                                     | < 1.5 s   | 1.35 s   | met                      |
-| `idle` `memory.total`                                          | < 310 MB  | 292 MB   | met                      |
-| `tabs-50` `memory.tab.mean`                                    | < 25 MB   | 22 MB    | met                      |
-| `hidden.visible.count`, `hidden.raf.count`                     | 0         | 0        | met                      |
-| `churn-500` `webContents.delta.count`, `processes.delta.count` | 0         | 0        | met                      |
-| `churn-500` `memory.delta.main`                                | < 25 MB   | 17 MB    | met                      |
+### Kinds
 
-The deterministic counts (hidden-tab checks, churn counts, blocked requests,
-request counts) are good first gates. The timing budgets suit a trend, or a
-gate with a margin, on a fixed machine.
+| Kind      | What it limits                                                       | When it fails                                                            |
+| --------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `bundle`  | Bytes of a built file, or of a chrome document and its imports.      | Over `max`.                                                              |
+| `count`   | A count from a scenario, such as `webContents.count`.                | Over `max`. A `platforms` entry replaces `max` on one platform.          |
+| `bytes`   | A byte count that moves a little, such as an IPC payload.            | Over `max` plus its tolerance (2 % unless the budget says otherwise).    |
+| `machine` | A timing or memory number.                                           | Every run is over `max`, on the named machine, in a `--timing` run only. |
+| `query`   | Full-table scans in one repository statement's `EXPLAIN QUERY PLAN`. | More scans than `max`. New operations start with a zero-scan budget.     |
+
+Counts are the same on every run, and the same on macOS and Linux, so they
+gate on every machine. A few byte counts differ by platform and carry a
+`platforms` value. Timing and
+memory depend on the machine. A `machine` budget names a profile, such as
+`macos-m1-max-64gb`, matched on platform, CPU and memory. On any other
+machine it is reported and never fails. A run set fails only when every run
+is over, so one slow run cannot fail a build.
+
+### Run it
+
+| Command                    | Runs                                                                      | Time    |
+| -------------------------- | ------------------------------------------------------------------------- | ------- |
+| `pnpm perf check --static` | Bundle sizes and query plans. Electron does not start.                    | seconds |
+| `pnpm perf check`          | The above, then `startup`, `idle`, `tabs-10`, `keys`, `restore-50`, once. | 1.5 min |
+| `pnpm perf check --timing` | Every scenario a budget names, 3 runs each. Machine budgets gate.         | 30 min  |
+
+`pnpm build` first: the check measures `dist/`. Other options:
+`--results <file>` checks a results file from `pnpm perf run`, `--no-adblock`
+turns ad blocking off, `--json <file>` writes the verdicts,
+`--save-results <file>` also keeps the scenario results, and
+`--base <ref>` reports budget changes against the JSON catalog in that Git
+revision. It does not run code from the revision.
+
+Without `--timing`, a `machine` budget shows `report` with its number. Only a
+`--timing` run on the named machine gates on it.
+
+A budget whose scenario did not play shows `not run` and does not fail.
+The default check runs every scenario with a count or byte budget unless the
+budget sets `timingOnly`. Run `--timing` to include `churn-500` and the machine
+budgets. The check fails if a required scenario or metric is missing.
+
+### Waivers
+
+A budget that is broken today carries a waiver, `{ issue, ceiling }`. `max`
+stays the goal. The check fails only above `ceiling`, so a broken number
+cannot get worse. When every run meets `max`, the waiver is `STALE` and the
+check fails until you remove it. Remove it in the change that fixes the
+number.
+
+| Budget                                  | Goal      | Waiver |
+| --------------------------------------- | --------- | ------ |
+| `dist/preload/page.cjs`                 | 10 KB     | KVI-89 |
+| `history.search` query plan             | no scan   | KVI-94 |
+| `history-100k` `eld.p99`, `eld.max`     | 10, 50 ms | KVI-94 |
+| `history-100k` `completion.omnibox.p99` | 30 ms     | KVI-94 |
+| `keys` `keys.screen.p99`                | 16.7 ms   | KVI-98 |
+
+### Raising a budget
+
+A number may improve freely. To make a budget easier to meet, change its
+`max`, its tolerance, a platform value or its waiver in `budgets.json`, and
+rewrite its `why` in the same diff. The performance job summary lists raised
+and removed budgets. For a removed budget, it shows the reason for the old
+limit. Agents need the user's approval to raise or remove a budget.
+
+### Query plans
+
+`src/main/db/query-plans.test.ts` calls every method of every repository and
+runs `EXPLAIN QUERY PLAN` on each statement it sent. A repository member with
+no call or no budget fails the test. List new operations in the zero-scan
+group in `tools/perf/budgets.json`, so comparisons with main include their
+limits. A statement that reads a whole table on purpose gets a `query` budget with
+`max: 1` and a `why`. Only `src/main/db` may import the SQLite driver.
+
+### CI
+
+**Vite+ checks** verifies formatting, lint, types and tests. **Performance
+budgets** builds Kvist and runs `pnpm perf check --no-adblock` under xvfb
+on Ubuntu. Ad blocking is off because the filter lists change.
+
+The performance job uses a read-only token. A push to main saves the
+verdicts as the `perf-check` artifact. For a PR, the job looks for that
+artifact from the exact base commit. If none exists, the summary shows
+only the PR's measurements.
+
+Once `.github/workflows/perf-comment.yml` is on main, it posts the GitHub
+check result and a table of reported measurements as a PR comment. It never
+runs PR code or reposts PR-supplied Markdown. If the table cannot fit, the
+comment links to the full job summary. It skips stale PR revisions. Fork
+PRs get the job summary only.
+
+### Benchmarks of pure code
+
+`pnpm bench` runs Vitest benchmarks for `update`, `resolveKey`, omnibox
+completion and `parseSettings`. They are a trend only. Nothing gates on them.

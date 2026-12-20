@@ -435,6 +435,24 @@ point in `src/main/agent/perf.ts` returns at once otherwise, so call sites
 need no guard. Perf mode keeps Chromium's throttling of hidden tabs, unlike
 plain agent mode.
 
+## Performance budgets
+
+`tools/perf/budgets.json` holds every performance budget. A change that breaks
+one fails CI, like a failing test. Details are in
+[`internal/performance.md`](internal/performance.md#budgets).
+
+- Run `pnpm build && pnpm perf check` before you call a change done. It takes
+  about a minute and a half. Run `pnpm perf check --timing` too for a change
+  that aims at performance, or that could leak.
+- **Never raise a budget on your own.** That means a higher `max`, a wider
+  tolerance, a new waiver or a higher waiver ceiling. Report the broken budget
+  to the user and ask. If they approve, change the number and its `why` in
+  the same diff.
+- Remove a waiver in the change that fixes its number. A `STALE` waiver fails
+  the check.
+- A new repository query needs a call in
+  `src/main/db/query-plans.test.ts`, and a plan that uses an index.
+
 ## Extensions
 
 Extension support is planned, not implemented. Electron implements too little of

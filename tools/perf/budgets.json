@@ -1,0 +1,428 @@
+{
+  "budgets": [
+    {
+      "kind": "bundle",
+      "name": "main",
+      "source": {
+        "file": "dist/main/index.js"
+      },
+      "max": 481280,
+      "why": "Main's own code. Effect is external."
+    },
+    {
+      "kind": "bundle",
+      "name": "page-preload",
+      "source": {
+        "file": "dist/preload/page.cjs"
+      },
+      "max": 10240,
+      "why": "Every tab loads this file. It should hold only what every tab needs.",
+      "waiver": {
+        "issue": "KVI-89",
+        "ceiling": 168960
+      }
+    },
+    {
+      "kind": "bundle",
+      "name": "preload-chrome",
+      "source": {
+        "file": "dist/preload/index.cjs"
+      },
+      "max": 1024,
+      "why": "A port forwarder."
+    },
+    {
+      "kind": "bundle",
+      "name": "preload-overlay",
+      "source": {
+        "file": "dist/preload/overlay.cjs"
+      },
+      "max": 1024,
+      "why": "A port forwarder."
+    },
+    {
+      "kind": "bundle",
+      "name": "preload-palette",
+      "source": {
+        "file": "dist/preload/palette.cjs"
+      },
+      "max": 1024,
+      "why": "A port forwarder."
+    },
+    {
+      "kind": "bundle",
+      "name": "preload-setup",
+      "source": {
+        "file": "dist/preload/setup.cjs"
+      },
+      "max": 1024,
+      "why": "A port forwarder."
+    },
+    {
+      "kind": "bundle",
+      "name": "chrome",
+      "source": {
+        "entry": "index.html"
+      },
+      "max": 317440,
+      "why": "The chrome loads this on every launch."
+    },
+    {
+      "kind": "bundle",
+      "name": "overlay",
+      "source": {
+        "entry": "overlay.html"
+      },
+      "max": 261120,
+      "why": "The completion overlay, made on first use."
+    },
+    {
+      "kind": "bundle",
+      "name": "palette",
+      "source": {
+        "entry": "palette.html"
+      },
+      "max": 266240,
+      "why": "The command palette, made on first use."
+    },
+    {
+      "kind": "bundle",
+      "name": "setup",
+      "source": {
+        "entry": "setup.html"
+      },
+      "max": 276480,
+      "why": "The setup wizard, made on first run."
+    },
+    {
+      "kind": "count",
+      "scenario": "startup",
+      "metric": "webContents.count",
+      "max": 2,
+      "why": "The chrome and the first tab. Overlays wait for first use."
+    },
+    {
+      "kind": "count",
+      "scenario": "idle",
+      "metric": "webContents.count",
+      "max": 2,
+      "why": "The chrome and one blank tab."
+    },
+    {
+      "kind": "count",
+      "scenario": "tabs-10",
+      "metric": "webContents.count",
+      "max": 12,
+      "why": "The chrome, the first tab and ten more."
+    },
+    {
+      "kind": "count",
+      "scenario": "tabs-10",
+      "metric": "tab.created.count",
+      "max": 10,
+      "why": "One tab view for each tab opened."
+    },
+    {
+      "kind": "count",
+      "scenario": "tabs-10",
+      "metric": "hidden.visible.count",
+      "max": 0,
+      "why": "A hidden tab must report itself hidden."
+    },
+    {
+      "kind": "count",
+      "scenario": "tabs-10",
+      "metric": "hidden.raf.count",
+      "max": 0,
+      "why": "A hidden tab paints no frames."
+    },
+    {
+      "kind": "count",
+      "scenario": "restore-50",
+      "metric": "webContents.count",
+      "max": 2,
+      "why": "Restore makes the chrome and the active tab only."
+    },
+    {
+      "kind": "count",
+      "scenario": "restore-50",
+      "metric": "tab.created.count",
+      "max": 1,
+      "why": "Restore makes one tab view. The rest stay dormant."
+    },
+    {
+      "kind": "count",
+      "scenario": "keys",
+      "metric": "loop.main.update.count",
+      "max": 400,
+      "why": "Two Msgs in main for each key press."
+    },
+    {
+      "kind": "count",
+      "scenario": "keys",
+      "metric": "loop.main.cmd.count",
+      "max": 200,
+      "why": "One Cmd in main for each key press."
+    },
+    {
+      "kind": "count",
+      "scenario": "keys",
+      "metric": "loop.page.update.count",
+      "max": 202,
+      "why": "One Msg in the page for each key, and two to start."
+    },
+    {
+      "kind": "count",
+      "scenario": "keys",
+      "metric": "ipc.page.out.messages",
+      "max": 2,
+      "why": "A burst of keys sends the page no state."
+    },
+    {
+      "kind": "count",
+      "scenario": "churn-500",
+      "metric": "webContents.delta.count",
+      "max": 0,
+      "why": "Closing a tab frees its webContents.",
+      "timingOnly": true
+    },
+    {
+      "kind": "count",
+      "scenario": "churn-500",
+      "metric": "processes.delta.count",
+      "max": 0,
+      "why": "Closing a tab frees its process.",
+      "timingOnly": true
+    },
+    {
+      "kind": "bytes",
+      "scenario": "tabs-10",
+      "metric": "ipc.chrome.snapshot.bytes",
+      "max": 67584,
+      "platforms": {
+        "linux": 61440
+      },
+      "why": "Every change sends the chrome a full snapshot. KVI-96 sends patches."
+    },
+    {
+      "kind": "bytes",
+      "scenario": "restore-50",
+      "metric": "ipc.chrome.snapshot.bytes",
+      "max": 34304,
+      "why": "Restoring 50 tabs sends the chrome a few full snapshots. KVI-96 sends patches."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "startup",
+      "metric": "startup.first-tab-loaded",
+      "max": 1500,
+      "why": "A browser should open in under 1.5 s."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "idle",
+      "metric": "memory.main",
+      "max": 136314880,
+      "why": "Node, the app code and the ad-block engine. Idle is 121 MB."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "idle",
+      "metric": "memory.chrome",
+      "max": 37748736,
+      "why": "The chrome's renderer. Idle is 32 MB."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "idle",
+      "metric": "memory.tab",
+      "max": 34603008,
+      "why": "A blank tab's renderer. Idle is 29 MB."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "idle",
+      "metric": "memory.total",
+      "max": 356515840,
+      "why": "Every process. The GPU process swings with the display, from 102 to 136 MB."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "idle",
+      "metric": "eld.p99",
+      "max": 10,
+      "why": "Main's thread is the UI thread. Input waits when it is busy."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "tabs-50",
+      "metric": "memory.tab.mean",
+      "max": 26214400,
+      "why": "A light tab costs about 22 MB."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "tabs-50",
+      "metric": "eld.p99",
+      "max": 10,
+      "why": "Fifty open tabs must not make main busy."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "restore-50",
+      "metric": "eld.max",
+      "max": 50,
+      "why": "Lazy restore keeps main free."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "keys",
+      "metric": "keys.update.p99",
+      "max": 1,
+      "why": "Main's `update` must answer a key at once."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "keys",
+      "metric": "keys.screen.p50",
+      "max": 8,
+      "why": "A key reaches the screen within one frame at 120 Hz."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "heavy",
+      "metric": "adblock.beforeRequest.p99",
+      "max": 0.5,
+      "why": "Every request waits on main."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "churn-500",
+      "metric": "memory.delta.main",
+      "max": 41943040,
+      "why": "Main keeps caches after 500 tabs. With ad blocking it settles near 32 MB, not higher."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "churn-500",
+      "metric": "heap.delta.main.used",
+      "max": 8388608,
+      "why": "The JS heap after churn and a collection. A leak shows here first. It is 4.6 MB today."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "history-100k",
+      "metric": "completion.omnibox.p50",
+      "max": 30,
+      "why": "One omnibox query at 100k rows."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "history-100k",
+      "metric": "completion.omnibox.p99",
+      "max": 30,
+      "why": "One omnibox query at 100k rows.",
+      "waiver": {
+        "issue": "KVI-94",
+        "ceiling": 80
+      }
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "history-100k",
+      "metric": "eld.p99",
+      "max": 10,
+      "why": "Typing must not hold main's thread.",
+      "waiver": {
+        "issue": "KVI-94",
+        "ceiling": 30
+      }
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "history-100k",
+      "metric": "eld.max",
+      "max": 50,
+      "why": "Typing must not hold main's thread.",
+      "waiver": {
+        "issue": "KVI-94",
+        "ceiling": 120
+      }
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "keys",
+      "metric": "keys.screen.p99",
+      "max": 16.7,
+      "why": "The slowest key reaches the screen within one frame at 60 Hz.",
+      "waiver": {
+        "issue": "KVI-98",
+        "ceiling": 30
+      }
+    },
+    {
+      "kind": "query",
+      "statement": "history.search",
+      "max": 0,
+      "why": "History grows without limit. A search must use an index.",
+      "waiver": {
+        "issue": "KVI-94",
+        "ceiling": 1
+      }
+    },
+    {
+      "kind": "query",
+      "statement": "bookmarks.search",
+      "max": 1,
+      "why": "A person curates bookmarks by hand, so the table stays small. A substring search reads it all."
+    },
+    {
+      "kind": "query",
+      "statement": "bookmarks.list",
+      "max": 1,
+      "why": "Lists every bookmark, newest first. The table is small by design."
+    },
+    {
+      "kind": "query",
+      "statement": "zoom.all",
+      "max": 1,
+      "why": "Loads every saved zoom level once, at startup."
+    }
+  ],
+  "zeroScanOperations": [
+    "history.record",
+    "history.retitle",
+    "history.recent",
+    "bookmarks.add",
+    "bookmarks.remove",
+    "bookmarks.removeUrl",
+    "bookmarks.get",
+    "bookmarks.has",
+    "bookmarks.urls",
+    "bookmarks.changes",
+    "session.save",
+    "session.clear",
+    "session.load",
+    "zoom.get",
+    "zoom.set"
+  ]
+}
