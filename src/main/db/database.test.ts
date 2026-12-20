@@ -1,8 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 import { SqlClient } from "effect/sql";
 import { databaseLayer, prepareDatabaseFile, testDatabase } from "./database";
+import init from "./migrations/0001_init";
+import historyPages from "./migrations/0006_history_pages";
 
 const tables = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -21,6 +24,36 @@ describe("database", () => {
         expect.arrayContaining(["bookmarks", "effect_sql_migrations", "history", "session"]),
       );
     }).pipe(Effect.provide(testDatabase)),
+  );
+
+  it.effect("history migration indexes the latest visit and counts every visit", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* init;
+      yield* sql`
+        INSERT INTO history (url, title, visited_at) VALUES
+          ('https://a/', 'first', 10), ('https://a/', 'winner', 10),
+          ('https://a/', 'older', 5), ('https://b/', 'another', 4)
+      `;
+      yield* historyPages;
+
+      expect(yield* sql`SELECT id, visit_count FROM history_pages ORDER BY id`).toEqual([
+        { id: 2, visit_count: 3 },
+        { id: 4, visit_count: 1 },
+      ]);
+      expect(yield* sql`SELECT rowid FROM history_fts WHERE history_fts MATCH 'inn'`).toEqual([
+        { rowid: 2 },
+      ]);
+      yield* sql`
+        INSERT INTO history (url, title, visited_at) VALUES
+          ('https://a/', 'latest', 11), ('https://a/', 'late arrival', 7)
+      `;
+      expect(
+        yield* sql`SELECT id, visit_count FROM history_pages WHERE url = 'https://a/'`,
+      ).toEqual([{ id: 5, visit_count: 5 }]);
+      expect(yield* sql`SELECT count(*) AS visits FROM history`).toEqual([{ visits: 6 }]);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect("the session no longer keeps a tab orientation", () =>
