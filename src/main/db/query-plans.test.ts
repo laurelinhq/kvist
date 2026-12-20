@@ -215,7 +215,7 @@ test("no repository statement scans a whole table beyond its budget", async () =
     ]),
   );
   expect(found["history.retitle"]?.plans).toContainEqual(
-    expect.stringMatching(/^SEARCH history_index_ready\b/),
+    expect.stringMatching(/^SEARCH temp\.history_index_ready\b/),
   );
   expect(found["bookmarks.search"]?.scans).toBe(1);
   expect(found["bookmarks.changes"]).toEqual({ scans: 0, plans: [] });

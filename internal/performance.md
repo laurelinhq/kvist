@@ -283,10 +283,15 @@ The typing benchmark excludes setup. In a separate Node SQLite probe with
 100k distinct URLs from the same fixture, the initial index build took
 about 1.1 s and grew the database from 11 to 50 MB.
 
-Kvist builds the index after migrations commit. If an indexed write fails,
-Kvist rolls it back and retries once without indexing. The retry saves the
-visit or title and clears the readiness marker in one transaction. Without
-that marker, history suggestions stay off until a rebuild succeeds at startup.
+History search has its own migration ledger. If its schema or backfill
+does not fit, the core database still opens. The triggers and readiness
+marker belong to the connection. A failed indexed write rolls back and
+retries once, changing only the visit log on disk.
+
+Each launch checks the indexed visit counts and latest titles against the
+log before enabling suggestions. This costs a scan at startup, but detects
+missed visits and title changes without a persistent marker. Kvist rebuilds
+a stale index before using it.
 
 ## Budgets
 

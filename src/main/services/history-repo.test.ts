@@ -111,6 +111,11 @@ test("an index failure during retitle preserves the new title", () => {
   history.retitle(id!, "After");
   expect(history.recent()[0]?.title).toBe("After");
   expect(history.search("before")).toEqual([]);
+
+  runner.sql((sql) => sql`DROP TRIGGER fail_retitle`);
+  runner.sql(prepareHistoryIndex);
+  expect(history.search("after")).toEqual(history.recent());
+  expect(history.search("before")).toEqual([]);
 });
 
 test("a failed visit log write does not disable a healthy index", () => {
