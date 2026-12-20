@@ -15,6 +15,8 @@ export interface Model {
   /** Bumped on every opening, so the document starts over. */
   readonly seq: number;
   readonly options: SetupOptions | null;
+  /** Recover the draft without changing the original choices used to patch files. */
+  readonly resume: SetupChoices | null;
   /** The latest preview asked for. An older one that lands late is dropped. */
   readonly revision: number;
   readonly saving: boolean;
@@ -26,6 +28,7 @@ export const init: Model = {
   open: false,
   seq: 0,
   options: null,
+  resume: null,
   revision: 0,
   saving: false,
   error: null,
@@ -87,7 +90,7 @@ function preview(model: Model, choices: SetupChoices): Result {
   if (recipe === undefined) return next(model);
   const revision = model.revision + 1;
 
-  return next({ ...model, revision }, [
+  return next({ ...model, revision, resume: shown }, [
     Cmd.cases.PreviewSetup.make({
       mode: model.options.mode,
       choices: shown,
@@ -110,7 +113,7 @@ function save(model: Model, choices: SetupChoices): Result {
     return next({ ...model, error }, [], [warn(error)]);
   }
 
-  return next({ ...model, saving: true, error: null }, [
+  return next({ ...model, saving: true, error: null, resume: choices }, [
     Cmd.cases.WriteSetup.make({
       mode: model.options.mode,
       choices,
@@ -130,7 +133,7 @@ function skip(model: Model): Result {
   if (choices === undefined || recipe === undefined) return next(model);
 
   return next(
-    { ...model, saving: true, error: null },
+    { ...model, saving: true, error: null, resume: choices },
     [
       Cmd.cases.WriteSetup.make({
         mode: "first-run",
@@ -144,7 +147,13 @@ function skip(model: Model): Result {
   );
 }
 
-const close = (model: Model): Model => ({ ...model, open: false, saving: false, error: null });
+const close = (model: Model): Model => ({
+  ...model,
+  open: false,
+  saving: false,
+  error: null,
+  resume: null,
+});
 
 const PREVIEW_OWNER = "setup";
 const toPage = VimMsgs.cases.ModeRequested.make({ mode: "normal" });

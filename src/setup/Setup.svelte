@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { surfacePaint } from "../shared/perf/frames";
   import type { Attachment } from "svelte/attachments";
-  import "./Setup.css";
   import { SEARCH_ENGINES, type SetupChoices, type SetupOptions } from "../shared/setup";
   import Options from "./Options.svelte";
   import {
@@ -17,7 +17,7 @@
     type Choice,
   } from "./labels";
   import { Msg, type Model, STEPS, stepOf } from "./setup.program";
-  import { setup } from "./store.svelte";
+  import { app } from "../renderer/app/store.svelte";
 
   let {
     model,
@@ -55,7 +55,7 @@
     DENSITY_CHOICES.find((choice) => choice.value === choices.density)?.label ?? choices.density,
   );
 
-  const send = setup.dispatch;
+  const send = app.dispatch;
 
   function pickEngine(value: string): void {
     send(
@@ -91,16 +91,23 @@
       return;
     }
 
-    if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
+    const button = event.target && "tagName" in event.target && event.target.tagName === "BUTTON";
+
+    if (event.key === "Enter" && !button) {
       event.preventDefault();
       send(Msg.cases.NextRequested.make({}));
     }
   }
+
+  const keys: Attachment<HTMLElement> = (node) => {
+    const view = node.ownerDocument.defaultView;
+    view?.addEventListener("keydown", onkeydown);
+
+    return () => view?.removeEventListener("keydown", onkeydown);
+  };
 </script>
 
-<svelte:window {onkeydown} />
-
-<div class="kv-setup">
+<div class="kv-setup" {@attach keys} {@attach surfacePaint}>
   <form
     class="kv-panel kv-setup__panel"
     data-label="setup {model.step + 1}/{STEPS.length}"

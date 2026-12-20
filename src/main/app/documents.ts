@@ -24,28 +24,16 @@ export function isDocumentUrl(url: string, name: DocumentName): boolean {
   return actual.origin === base.origin && actual.pathname === base.pathname;
 }
 
-/**
- * Loads one of the chrome-side documents: from the Vite dev server in
- * development, from the build otherwise.
- */
-export function loadDocument(contents: WebContents, name: DocumentName): Promise<void> {
-  const loaded = load(contents, name);
-
-  return perfMode ? loaded.then(() => emulatePerfDocumentFocus(contents)) : loaded;
-}
-
-function load(contents: WebContents, name: DocumentName): Promise<void> {
-  const devServer = process.env.VITE_DEV_SERVER_URL;
-
-  if (devServer === undefined || devServer === "") {
-    return contents.loadFile(join(import.meta.dirname, `../renderer/${name}.html`), {
-      query: { ...agentDocumentQuery },
-    });
-  }
-
-  const url = new URL(`${name}.html`, devServer);
+export function documentUrl(name: DocumentName): string {
+  const url = documentBase(name);
 
   for (const [key, value] of Object.entries(agentDocumentQuery)) url.searchParams.set(key, value);
 
-  return contents.loadURL(url.href);
+  return url.href;
+}
+
+export function loadDocument(contents: WebContents, name: DocumentName): Promise<void> {
+  const loaded = contents.loadURL(documentUrl(name));
+
+  return perfMode ? loaded.then(() => emulatePerfDocumentFocus(contents)) : loaded;
 }

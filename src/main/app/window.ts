@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, BrowserWindow, shell, WebContentsView } from "electron";
+import { app, BrowserWindow, shell } from "electron";
 import type { UserConfig } from "../../shared/config";
 import { refreshCosmeticStyles } from "../adblock";
 import {
@@ -42,7 +42,7 @@ import {
 import type { PageContents } from "../page-host";
 import type { PageSenders } from "../links";
 import { isSettingsUrl } from "../tab";
-import { CompletionOverlay } from "../completion-overlay";
+import { placeCompletion } from "../completion-bounds";
 import { ViewStack } from "../view-stack";
 import {
   type KeyInput,
@@ -59,12 +59,9 @@ import { monitor } from "../features/tabs/tabs.effects";
 import { currentUnload, eligible } from "../features/tabs/lifecycle";
 import type { Fiber } from "effect";
 import { RpcServer } from "effect/rpc";
-import { ChromeIntent, ChromeRpcs } from "../../shared/rpc/chrome";
-import { OverlayIntent, OverlayRpcs } from "../../shared/rpc/overlay";
+import { ChromeEvent, ChromeIntent, ChromeRpcs } from "../../shared/rpc/chrome";
 import { PageIntent, PageRpcs } from "../../shared/rpc/page";
-import { chromeLink, overlayLink, type OverlaySenders, pageLink, paletteLink } from "../links";
-import { PaletteIntent, PaletteRpcs } from "../../shared/rpc/palette";
-import { PaletteOverlay, type PaletteSenders } from "../palette-overlay";
+import { chromeLink, pageLink } from "../links";
 import { Msg as ConfigMsg } from "../features/config/config.program";
 import { Msg as PaletteMsg } from "../features/palette/palette.program";
 import { Msg as WindowMsg, trafficLights } from "../features/window/window.program";
@@ -72,13 +69,15 @@ import { acceptOmnibox } from "../../shared/omnibox-action";
 import { resolveUrl } from "../../shared/url";
 import { isPalette, paletteSize, urlFocusOpensPalette } from "../../shared/layout";
 import { serve } from "../services/surface";
-import { mountSetupView } from "./setup-view";
 import { Msg as SetupMsg } from "../features/setup/setup.program";
 import { Msg as SettingsMsg } from "../features/settings/settings.program";
 import { activeSetupChoices } from "../setup-files";
 
 import { agentMode } from "../agent/mode";
 import { mark, timedEffect } from "../agent/perf";
+import { ChromeRecovery } from "./chrome-recovery";
+import { logError } from "../platform";
+import { ChildViews } from "./child-views";
 import { loadDocument } from "./documents";
 import { mainStore, runtime, useSync } from "./runtime";
 import { nextTurn } from "../../shared/tea/store";
@@ -98,8 +97,6 @@ const zoom: ZoomStoreAccess = {
 
 const preload = join(import.meta.dirname, "../preload/index.cjs");
 const pagePreload = join(import.meta.dirname, "../preload/page.cjs");
-const overlayPreload = join(import.meta.dirname, "../preload/overlay.cjs");
-const palettePreload = join(import.meta.dirname, "../preload/palette.cjs");
 const iconPath = join(app.getAppPath(), "images/icon.png");
 
 /** The echo area, as the imperative code that has not moved onto the store calls it. */
@@ -171,6 +168,51 @@ export function createWindow(saved: SessionState | null): void {
 
   const activity = runtime.runSync(Effect.service(TabActivity));
   const windowScope = Scope.makeUnsafe();
+
+  const recovery = new ChromeRecovery();
+
+  const children = new ChildViews(win.webContents, views, windowScope, {
+    publish: (event) => chromeEvents.publish(event),
+    attached: (surface, contents, current) => {
+      interceptKeys(contents, "chrome", onKey);
+
+      if (surface === "palette") {
+        contents.on("blur", () => {
+          if (current() && !win.isDestroyed() && !win.webContents.isCrashed())
+            dismissPalette(win.isFocused());
+        });
+      } else if (surface === "setup") {
+        contents.on("focus", () => {
+          if (current() && mainStore().get().setup.open)
+            vim.dispatch(VimMsgs.cases.ModeRequested.make({ mode: "insert" }));
+        });
+      } else {
+        contents.on("focus", () => {
+          runtime.runFork(
+            nextTurn.pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  if (
+                    current() &&
+                    !win.isDestroyed() &&
+                    mainStore().get().completion.state &&
+                    contents.isFocused()
+                  )
+                    win.webContents.focus();
+                }),
+              ),
+            ),
+          );
+        });
+      }
+    },
+  });
+
+  win.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+    if (!mainFrame || inPlace) return;
+    children.disconnect();
+    mainStore().dispatch(CompletionMsg.cases.CompletionReset.make({}));
+  });
 
   const connectPage = (contents: PageContents): PageSenders => {
     const page = pageLink();
@@ -358,63 +400,75 @@ export function createWindow(saved: SessionState | null): void {
 
   tabManagers.add(tabViews);
 
-  const completion = new CompletionOverlay(
-    () => {
-      const view = new WebContentsView({ webPreferences: { preload: overlayPreload } });
-      // The view drops this reference during destruction; cleanup still needs it.
-      const contents = view.webContents;
-      view.setBackgroundColor("#00000000");
-      views.addOverlay(view);
-
-      const loaded = loadDocument(contents, "overlay");
-
-      // Destroy failed loads so the next completion can build a fresh view.
-      void loaded.catch(() => {
-        if (!contents.isDestroyed()) contents.close();
-      });
-
-      const overlay = pageOverlay(contents);
-
-      return {
-        host: view,
-        link: overlay,
-        release: () => {
-          views.remove(view);
-
-          if (!contents.isDestroyed()) contents.close();
-        },
-      };
-    },
-    () => win.getContentBounds(),
-    () => themeCss(currentConfig()),
-    () => {
-      runtime.runFork(
-        nextTurn.pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              if (!win.isDestroyed()) win.webContents.focus();
-            }),
-          ),
-        ),
-      );
-    },
-  );
-
-  // The overlay is the completion slice's view: height first, so a list that
-  // just arrived is placed at the size it last measured.
   const completionFiber = runtime.runFork(
     project(
       (model) => model.completion,
       ({ state, height, reach }) => {
-        if (height !== null) completion.setMeasure(height, reach);
+        if (!state) {
+          children.render("overlay", null);
+          chromeEvents.publish(ChromeEvent.cases.CompletionInsetChanged.make({ inset: null }));
 
-        if (state === null) completion.hide();
-        else completion.show(state);
+          return;
+        }
+
+        const { bounds, inset } = placeCompletion(
+          state.anchor,
+          height ?? Number.POSITIVE_INFINITY,
+          state.grow,
+          win.getContentBounds(),
+          reach,
+        );
+
+        children.render("overlay", {
+          bounds,
+          publish: () =>
+            chromeEvents.publish(ChromeEvent.cases.CompletionInsetChanged.make({ inset })),
+        });
       },
     ),
   );
 
-  void loadDocument(win.webContents, "index");
+  const loadChrome = () =>
+    loadDocument(win.webContents, "index").catch((error) => {
+      if (!recovery.closing) logError("chrome load failed", error);
+    });
+
+  win.webContents.on("render-process-gone", (_event, details) => {
+    if (recovery.closing || win.isDestroyed() || details.reason === "clean-exit") return;
+    children.disconnect();
+    mainStore().dispatch(CompletionMsg.cases.CompletionReset.make({}));
+
+    if (!recovery.claim(performance.now())) {
+      logError("chrome crashed during recovery; not reloading again", details.reason);
+
+      return;
+    }
+
+    const { palette, setup, tabs: tabState } = mainStore().get();
+    const active = tabState.activeId;
+
+    const editingPage =
+      active !== null && tabState.editable.get(active) && tabViews.tab(active)?.isFocused();
+
+    if (!palette.open && !setup.open && !editingPage) {
+      mainStore().dispatch(VimMsgs.cases.ChromeInputClosed.make({}));
+    }
+
+    // Chromium may still be delivering the same crash to the child views.
+    runtime.runFork(
+      nextTurn.pipe(
+        Effect.andThen(
+          Effect.suspend(() =>
+            recovery.closing || win.isDestroyed() ? Effect.void : Effect.promise(loadChrome),
+          ),
+        ),
+        Effect.forkScoped,
+        Scope.provide(windowScope),
+      ),
+    );
+  });
+
+  void loadChrome();
 
   let idleFiber: Fiber.Fiber<void, unknown> | undefined;
 
@@ -438,9 +492,6 @@ export function createWindow(saved: SessionState | null): void {
   const applyToWindow = (next: UserConfig): void => {
     configureTabs(next);
     chrome.config(next);
-    completion.applyCss();
-    palette.applyCss();
-    setupView.applyCss();
   };
 
   // Throttled: a transfer reports far more often than the panel can show.
@@ -618,102 +669,76 @@ export function createWindow(saved: SessionState | null): void {
   const dismissPalette = (handBack: boolean): void =>
     mainStore().dispatch(PaletteMsg.cases.PaletteDismissed.make({ handBack }));
 
-  const palette = new PaletteOverlay(
-    () => {
-      const view = new WebContentsView({ webPreferences: { preload: palettePreload } });
-      const contents = view.webContents;
-      view.setBackgroundColor("#00000000");
-      views.addOverlay(view);
-
-      const loaded = loadDocument(contents, "palette");
-
-      void loaded.catch(() => {
-        if (!contents.isDestroyed()) contents.close();
-      });
-
-      // The palette types like the chrome does, so the mode machine sees its keys the same way.
-      interceptKeys(contents, "chrome", onKey);
-      // A click on the page or the chrome leaves the palette. Losing the whole
-      // window is not a reason to pull focus onto the page.
-      contents.on("blur", () => dismissPalette(win.isFocused()));
-
-      return {
-        host: view,
-        link: servePalette(contents),
-        release: () => {
-          views.remove(view);
-
-          if (!contents.isDestroyed()) contents.close();
-        },
-      };
-    },
-    () => themeCss(currentConfig()),
-  );
+  const E = ChromeEvent.cases;
 
   const paletteFiber = runtime.runFork(
     project(
-      (model) => ({
-        ...model.palette,
-        bounds: layout(model.tabs).bounds,
-        size: paletteSize((model.config.current ?? DEFAULT_CONFIG).settings.layout),
-      }),
-      (view) => palette.render(view),
+      (model) =>
+        model.palette.open
+          ? {
+              ...layout(model.tabs).bounds,
+              opening: model.palette,
+              size: paletteSize((model.config.current ?? DEFAULT_CONFIG).settings.layout),
+            }
+          : null,
+      (view) => {
+        if (!view) {
+          children.render("palette", null);
+          chromeEvents.publish(E.PaletteClosed.make({}));
+
+          return;
+        }
+
+        const {
+          opening: { text, seq },
+          size,
+          ...bounds
+        } = view;
+
+        children.render("palette", {
+          bounds,
+          focus: seq,
+          publish: () => chromeEvents.publish(E.PaletteOpened.make({ text, seq, size })),
+        });
+      },
     ),
   );
 
-  const setupView = mountSetupView({ views, onKey, css: () => themeCss(currentConfig()) });
+  const setupFiber = runtime.runFork(
+    project(
+      (model) =>
+        model.setup.open && model.setup.options
+          ? {
+              ...layout(model.tabs).bounds,
+              seq: model.setup.seq,
+              options: model.setup.options,
+              saving: model.setup.saving,
+              error: model.setup.error ?? undefined,
+            }
+          : null,
+      (view) => {
+        if (!view) {
+          children.render("setup", null);
+          chromeEvents.publish(E.SetupClosed.make({}));
 
-  /** The palette's own surface: it can ask for a destination, never drive tabs directly. */
-  function servePalette(contents: Electron.WebContents): PaletteSenders {
-    const link = paletteLink();
+          return;
+        }
 
-    serve(
-      "palette",
-      runtime,
-      contents,
-      RpcServer.make(PaletteRpcs).pipe(
-        Effect.provide(
-          PaletteRpcs.toLayer({
-            Subscribe: () => link.events.stream,
-            Suggestions: ({ query }) =>
-              timedEffect(
-                "completion.palette",
-                omniboxSuggestions(query, strip(mainStore().get().tabs)),
-              ),
-            CommandCompletions: ({ line }) => Effect.sync(() => completeCommand(line)),
-            Dispatch: (message) =>
-              Effect.sync(() =>
-                PaletteIntent.match(message, {
-                  Submitted: ({ text }) => {
-                    dismissPalette(true);
-
-                    if (text.trim() === "") return;
-                    tabs.active?.navigate(resolveUrl(text, currentConfig().settings.searchUrl));
-                  },
-                  SuggestionPicked: ({ candidate }) => {
-                    dismissPalette(true);
-                    acceptOmnibox(candidate, {
-                      navigate: (url) => tabs.active?.navigate(url),
-                      activate: (id) =>
-                        mainStore().dispatch(TabsMsg.cases.TabActivated.make({ id })),
-                    });
-                  },
-                  // Closed first, so a command that opens something else gets the focus.
-                  CommandEntered: ({ line }) => {
-                    dismissPalette(false);
-                    runCommand(line);
-                    vim.dispatch(VimMsgs.cases.ModeRequested.make({ mode: modeAfter(line) }));
-                  },
-                  Dismissed: () => dismissPalette(true),
-                }),
-              ),
-          }),
-        ),
-      ),
-    );
-
-    return link.send;
-  }
+        const { seq, options, saving, error, ...bounds } = view;
+        children.render("setup", {
+          bounds,
+          focus: seq,
+          publish: () => {
+            const choices = mainStore().get().setup.resume;
+            chromeEvents.publish(
+              E.SetupOpened.make({ seq, options: choices ? { ...options, choices } : options }),
+            );
+            chromeEvents.publish(E.SetupStatus.make({ saving, error }));
+          },
+        });
+      },
+    ),
+  );
 
   // Saves before `closed` because `getBounds` on a destroyed window is
   // undefined. `close` fires on every close path (user click, app quit,
@@ -721,6 +746,8 @@ export function createWindow(saved: SessionState | null): void {
   // most recently closed window is what the next launch restores.
   win.on("close", () => {
     if (win.isDestroyed()) return;
+    recovery.close();
+    children.disconnect();
 
     // A window closed mid-prompt, with no answer, is not a decision.
     // The chrome rendered the prompt, the user dismissed the window
@@ -790,6 +817,7 @@ export function createWindow(saved: SessionState | null): void {
     tabsFiber.interruptUnsafe();
     completionFiber.interruptUnsafe();
     paletteFiber.interruptUnsafe();
+    setupFiber.interruptUnsafe();
     mainStore().dispatch(TabsMsg.cases.TabWindowClosed.make({}));
   });
 
@@ -846,44 +874,6 @@ export function createWindow(saved: SessionState | null): void {
     }
   });
 
-  /** The overlay's own surface: a list's worth of API, so a dropdown cannot navigate tabs. */
-  function pageOverlay(contents: Electron.WebContents): OverlaySenders {
-    const overlay = overlayLink();
-
-    serve(
-      "overlay",
-      runtime,
-      contents,
-      RpcServer.make(OverlayRpcs).pipe(
-        Effect.provide(
-          OverlayRpcs.toLayer({
-            Subscribe: () => overlay.events.stream,
-            Dispatch: (message) =>
-              Effect.sync(() =>
-                OverlayIntent.match(message, {
-                  CompletionMeasured: ({ height, reach }) =>
-                    mainStore().dispatch(
-                      CompletionMsg.cases.CompletionMeasured.make({ height, reach }),
-                    ),
-                  CompletionClicked: ({ candidate }) => {
-                    chrome.completionAccept(candidate);
-                    // The click moved focus into the overlay's webContents.
-                    // Without this the keyboard is stranded there.
-                    win.webContents.focus();
-                  },
-                  // The press landed in the shadow's room, beside the list. It
-                  // took focus like a row click does, so it gives it back too.
-                  CompletionMarginPressed: () => win.webContents.focus(),
-                }),
-              ),
-          }),
-        ),
-      ),
-    );
-
-    return overlay.send;
-  }
-
   const releaseChrome = serve(
     "chrome",
     runtime,
@@ -892,9 +882,9 @@ export function createWindow(saved: SessionState | null): void {
       Effect.provide(
         ChromeRpcs.toLayer({
           Subscribe: () => chromeEvents.stream,
-          OmniboxSuggestions: ({ query }) =>
+          OmniboxSuggestions: ({ query, source }) =>
             timedEffect(
-              "completion.omnibox",
+              `completion.${source}`,
               omniboxSuggestions(query, strip(mainStore().get().tabs)),
             ),
           CommandCompletions: ({ line }) => Effect.sync(() => completeCommand(line)),
@@ -902,6 +892,38 @@ export function createWindow(saved: SessionState | null): void {
           Dispatch: (message) =>
             Effect.sync(() =>
               ChromeIntent.match(message, {
+                PaletteSubmitted: ({ text }) => {
+                  dismissPalette(true);
+
+                  if (text.trim() === "") return;
+                  tabs.active?.navigate(resolveUrl(text, currentConfig().settings.searchUrl));
+                },
+                PalettePicked: ({ candidate }) => {
+                  dismissPalette(true);
+                  acceptOmnibox(candidate, {
+                    navigate: (url) => tabs.active?.navigate(url),
+                    activate: (id) => mainStore().dispatch(TabsMsg.cases.TabActivated.make({ id })),
+                  });
+                },
+                // Closed first, so a command that opens something else gets the focus.
+                PaletteCommand: ({ line }) => {
+                  dismissPalette(false);
+                  runCommand(line);
+                  vim.dispatch(VimMsgs.cases.ModeRequested.make({ mode: modeAfter(line) }));
+                },
+                PaletteDismissed: () => dismissPalette(true),
+
+                SetupChoicesChanged: ({ choices }) =>
+                  mainStore().dispatch(SetupMsg.cases.SetupChoicesChanged.make({ choices })),
+                SetupFinished: ({ choices }) =>
+                  mainStore().dispatch(SetupMsg.cases.SetupFinished.make({ choices })),
+                SetupSkipped: () => mainStore().dispatch(SetupMsg.cases.SetupSkipped.make({})),
+                SetupCancelled: () => mainStore().dispatch(SetupMsg.cases.SetupCancelled.make({})),
+                ChromeConnected: () => {
+                  recovery.connected(performance.now());
+                  children.connect();
+                },
+                ChildPrepared: ({ surface, id, ready }) => children.prepared(surface, id, ready),
                 ContentRectMeasured: ({ rect, radius }) =>
                   mainStore().dispatch(TabsMsg.cases.ContentRectMeasured.make({ rect, radius })),
                 ChromeBackgroundMeasured: ({ color }) => win.setBackgroundColor(color),
@@ -937,6 +959,11 @@ export function createWindow(saved: SessionState | null): void {
                   // someone typing.
                   vim.dispatch(VimMsgs.cases.ModeRequested.make({ mode: modeAfter(line) }));
                 },
+                ChromeFocusRequested: () => win.webContents.focus(),
+                CompletionMeasured: ({ height, reach }) =>
+                  mainStore().dispatch(
+                    CompletionMsg.cases.CompletionMeasured.make({ height, reach }),
+                  ),
                 CompletionOverlayChanged: ({ state }) =>
                   mainStore().dispatch(CompletionMsg.cases.CompletionChanged.make({ state })),
               }),
@@ -954,8 +981,5 @@ export function createWindow(saved: SessionState | null): void {
     releaseMessages();
     releasePermissions();
     releaseBookmarks();
-    completion.release();
-    palette.release();
-    setupView.release();
   });
 }

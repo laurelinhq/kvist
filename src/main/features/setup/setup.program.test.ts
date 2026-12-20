@@ -270,6 +270,17 @@ describe("setup", () => {
     ]);
   });
 
+  test("recovery keeps the preview without replacing the original or repeating a write", () => {
+    const changed = update(Msg.cases.SetupChoicesChanged.make({ choices }), opened()).model;
+    expect(changed.resume).toEqual(choices);
+    expect(changed.options?.choices).toEqual(options.choices);
+
+    const saving = update(Msg.cases.SetupFinished.make({ choices }), changed).model;
+    expect(saving.resume).toEqual(choices);
+    expect(update(Msg.cases.SetupFinished.make({ choices }), saving).cmds).toEqual([]);
+    expect(update(Msg.cases.SetupWritten.make({}), saving).model.resume).toBeNull();
+  });
+
   test("nothing previews or saves while a save is in flight", () => {
     const saving = update(Msg.cases.SetupFinished.make({ choices }), opened()).model;
 

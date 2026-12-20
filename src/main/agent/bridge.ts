@@ -143,7 +143,7 @@ function callLocal(
   }
 }
 
-/** Calls a method on `main`, a chrome-side document's loop, or a tab's page loop. */
+/** Chrome owns its slices even before the first child opens. */
 function callLoop(
   surfaces: Surfaces,
   name: string,
@@ -157,12 +157,12 @@ function callLoop(
   }
 
   if (name.startsWith("tab")) return fail(`a tab has no loop of its own; use page${name.slice(3)}`);
-  const target = resolveTarget(surfaces, name);
+  const document = DOCUMENT_NAMES.find((known) => name === known);
+  const owner = resolveTarget(surfaces, document ? "chrome" : name);
 
-  if (typeof target === "string") return fail(target);
-  const inner = target.kind === "document" ? target.name : "page";
+  if (typeof owner === "string") return fail(owner);
 
-  return evaluate(target, loopScript(inner, method, args)).pipe(
+  return evaluate(owner, loopScript(document ?? "page", method, args)).pipe(
     Effect.flatMap((raw) => {
       const reply = decodeLoopReply(raw ?? { error: `${name} did not answer` });
 
@@ -177,7 +177,7 @@ function callLoop(
 
 /** Every loop that exists right now, by the name `state` and `log` take. */
 function loopNames(surfaces: Surfaces, includeFrozen = false): ReadonlyArray<string> {
-  const documents = DOCUMENT_NAMES.filter((name) => documentContents(surfaces, name) !== undefined);
+  const documents = documentContents(surfaces, "chrome") ? ["chrome"] : [];
 
   return [
     "main",
@@ -497,7 +497,7 @@ const collectRenderer = (contents: WebContents) =>
     catch: failure,
   });
 
-/** Collects garbage in main, every chrome-side document, and every tab that is not loading. */
+/** Chrome and its children share a heap. Collect once per live renderer. */
 function collectGarbage(surfaces: Surfaces) {
   return Effect.gen(function* () {
     // SAFETY: `gc` is a V8 extra that Node types do not declare.
@@ -506,13 +506,18 @@ function collectGarbage(surfaces: Surfaces) {
     gc?.();
     const collected = new Map<string, unknown>([["main", gc !== undefined]]);
 
+    const seen = new Set<number>();
+
     for (const target of listTargets(surfaces)) {
       if (target.loading) continue;
       const resolved = resolveTarget(surfaces, target.name);
 
       if (typeof resolved === "string") continue;
       const contents = resolved.contents;
+      const pid = contents.getOSProcessId();
 
+      if (seen.has(pid)) continue;
+      seen.add(pid);
       collected.set(
         target.name,
         yield* collectRenderer(contents).pipe(

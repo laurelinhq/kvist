@@ -1,71 +1,42 @@
 import { expect, test } from "vite-plus/test";
-import { OverlayEvent, OverlayIntent } from "../shared/rpc/overlay";
-import { Cmd, Msg, program } from "./overlay.program";
+import { Cmd, send } from "../renderer/features/link/link.program";
+import { ChromeIntent } from "../shared/rpc/chrome";
+import { init, Msg, update } from "./overlay.program";
 
-const state = {
-  candidates: [{ label: "a", value: "https://a/" }],
-  index: 0,
-  anchor: { x: 0, y: 0, width: 100, height: 20 },
-  grow: "down" as const,
-};
+const anchor = { x: 1.25, y: 0, width: 100, height: 20 };
+const candidate = { label: "a", value: "https://a/" };
+const state = { candidates: [candidate], index: -1, anchor, grow: "down" as const };
+const show = Msg.cases.CompletionStateChanged;
+const I = ChromeIntent.cases;
 
-test("the rows and the inset are whatever main last sent", () => {
-  const shown = program.update(
-    OverlayEvent.cases.CompletionStateChanged.make({ state }),
-    program.init.model,
-  );
-
-  expect(shown.model.state).toEqual(state);
-
-  const inset = { left: 0.25, width: 100, edge: "bottom" as const, offset: 0.5 };
-
-  const placed = program.update(
-    OverlayEvent.cases.CompletionInsetChanged.make({ inset }),
-    shown.model,
-  );
-
-  expect(placed.model.inset).toEqual(inset);
+test("only placement crosses the port; selection and rows stay local", () => {
+  const first = update(show.make({ state }), init);
+  expect(first.cmds).toEqual([
+    send(I.CompletionOverlayChanged.make({ state: { anchor, grow: "down" } })),
+  ]);
+  const selected = update(show.make({ state: { ...state, index: 0 } }), first.model);
+  expect(selected.cmds).toEqual([]);
+  expect(selected.model.state?.index).toBe(0);
 });
 
-test("a click reports the candidate itself, and a retheme is injected", () => {
-  const candidate = state.candidates[0]!;
-
-  expect(program.update(Msg.cases.RowClicked.make({ candidate }), program.init.model).cmds).toEqual(
-    [
-      Cmd.cases.SendToMain.make({
-        intent: OverlayIntent.cases.CompletionClicked.make({ candidate }),
-      }),
-    ],
-  );
-  expect(
-    program.update(OverlayEvent.cases.CompletionCssChanged.make({ css: "x" }), program.init.model)
-      .cmds,
-  ).toEqual([Cmd.cases.InjectCss.make({ css: "x" })]);
-});
-
-test("a measure carries the shadow's reach to main", () => {
-  const reach = { top: 0, right: 4, bottom: 4, left: 0 };
-
-  expect(
-    program.update(Msg.cases.ListMeasured.make({ height: 60, reach }), program.init.model).cmds,
-  ).toEqual([
-    Cmd.cases.SendToMain.make({
-      intent: OverlayIntent.cases.CompletionMeasured.make({ height: 60, reach }),
-    }),
+test("a click still carries the picked row after blur and a stale inset cannot reopen the menu", () => {
+  const first = update(show.make({ state }), init);
+  const closed = update(show.make({ state: null }), first.model);
+  const inset = { left: 0.25, width: 100, edge: "top" as const, offset: 0 };
+  const stale = update(Msg.cases.CompletionInsetChanged.make({ inset }), closed.model);
+  expect(stale.model).toEqual(init);
+  expect(update(Msg.cases.RowClicked.make({ candidate }), stale.model).cmds).toEqual([
+    Cmd.cases.AcceptCompletion.make({ candidate }),
+    send(I.ChromeFocusRequested.make({})),
+  ]);
+  expect(update(Msg.cases.MarginPressed.make({}), init).cmds).toEqual([
+    send(I.ChromeFocusRequested.make({})),
   ]);
 });
 
-test("a press beside the list is reported, so main can give focus back", () => {
-  expect(program.update(Msg.cases.MarginPressed.make({}), program.init.model).cmds).toEqual([
-    Cmd.cases.SendToMain.make({ intent: OverlayIntent.cases.CompletionMarginPressed.make({}) }),
+test("a measure keeps fractions and the shadow", () => {
+  const measure = { height: 60.5, reach: { top: 1, right: 2, bottom: 3, left: 4 } };
+  expect(update(Msg.cases.ListMeasured.make(measure), init).cmds).toEqual([
+    send(I.CompletionMeasured.make(measure)),
   ]);
-});
-
-test("a retheme bumps the theme, so the list measures its new shadow", () => {
-  const { model } = program.update(
-    OverlayEvent.cases.CompletionCssChanged.make({ css: "x" }),
-    program.init.model,
-  );
-
-  expect(model.theme).toBe(program.init.model.theme + 1);
 });

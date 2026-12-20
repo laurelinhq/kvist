@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
-import { SetupIntent } from "../shared/rpc/setup";
+import { ChromeIntent } from "../shared/rpc/chrome";
+import { Cmd } from "../renderer/features/link/link.program";
 import type { SetupOptions } from "../shared/setup";
-import { Cmd, init, type Model, Msg, program, stepOf } from "./setup.program";
+import { init, type Model, Msg, update, stepOf } from "./setup.program";
 
 const options: SetupOptions = {
   mode: "first-run",
@@ -48,7 +49,7 @@ function run(start: Model, ...msgs: Msg[]): { model: Model; cmds: Cmd[] } {
   const cmds: Cmd[] = [];
 
   for (const msg of msgs) {
-    const stepped = program.update(msg, model);
+    const stepped = update(msg, model);
 
     model = stepped.model;
     cmds.push(...stepped.cmds);
@@ -57,7 +58,7 @@ function run(start: Model, ...msgs: Msg[]): { model: Model; cmds: Cmd[] } {
   return { model, cmds };
 }
 
-const open = (): Model => run(init, Msg.cases.Opened.make({ seq: 1, options })).model;
+const open = (): Model => run(init, Msg.cases.SetupOpened.make({ seq: 1, options })).model;
 const nextStep = Msg.cases.NextRequested.make({});
 const back = Msg.cases.BackRequested.make({});
 
@@ -110,7 +111,7 @@ describe("setup wizard", () => {
 
     expect(cmds).toEqual([
       Cmd.cases.SendToMain.make({
-        intent: SetupIntent.cases.ChoicesChanged.make({
+        intent: ChromeIntent.cases.SetupChoicesChanged.make({
           choices: { ...open().choices!, tabs: "right" },
         }),
       }),
@@ -139,7 +140,7 @@ describe("setup wizard", () => {
 
     expect(finished.cmds).toEqual([
       Cmd.cases.SendToMain.make({
-        intent: SetupIntent.cases.Finished.make({ choices: model.choices! }),
+        intent: ChromeIntent.cases.SetupFinished.make({ choices: model.choices! }),
       }),
     ]);
     expect(cmds).toEqual([]);
@@ -163,7 +164,7 @@ describe("setup wizard", () => {
 
   test("Skip asks main to write the default", () => {
     expect(run(open(), Msg.cases.SkipRequested.make({})).cmds).toEqual([
-      Cmd.cases.SendToMain.make({ intent: SetupIntent.cases.Skipped.make({}) }),
+      Cmd.cases.SendToMain.make({ intent: ChromeIntent.cases.SetupSkipped.make({}) }),
     ]);
   });
 
@@ -174,17 +175,21 @@ describe("setup wizard", () => {
       choices: { ...options.choices, tabs: "left" as const },
     };
 
-    const model = run(init, Msg.cases.Opened.make({ seq: 1, options: reopened })).model;
+    const model = run(init, Msg.cases.SetupOpened.make({ seq: 1, options: reopened })).model;
     const cancelled = run(model, back);
 
     expect(cancelled.cmds).toEqual([
-      Cmd.cases.SendToMain.make({ intent: SetupIntent.cases.Cancelled.make({}) }),
+      Cmd.cases.SendToMain.make({ intent: ChromeIntent.cases.SetupCancelled.make({}) }),
     ]);
   });
 
   test("nothing finishes, skips, goes back or changes while a save is in flight", () => {
     const atColors = run(open(), nextStep).model;
-    const saving = run(atColors, Msg.cases.Status.make({ saving: true, error: undefined })).model;
+
+    const saving = run(
+      atColors,
+      Msg.cases.SetupStatus.make({ saving: true, error: undefined }),
+    ).model;
 
     const after = run(
       saving,
@@ -197,19 +202,19 @@ describe("setup wizard", () => {
     expect(after.cmds).toEqual([]);
     expect(after.model).toEqual(saving);
 
-    const failed = run(saving, Msg.cases.Status.make({ saving: false, error: "disk full" }));
+    const failed = run(saving, Msg.cases.SetupStatus.make({ saving: false, error: "disk full" }));
 
     expect(run(failed.model, back).model.step).toBe(0);
   });
 
   test("a new opening starts over; a replay of the same one keeps the choices", () => {
     const changed = run(open(), nextStep, Msg.cases.InputModePicked.make({ mode: "standard" }));
-    const replayed = run(changed.model, Msg.cases.Opened.make({ seq: 1, options })).model;
+    const replayed = run(changed.model, Msg.cases.SetupOpened.make({ seq: 1, options })).model;
 
     expect(replayed.choices?.inputMode).toBe("standard");
     expect(replayed.step).toBe(1);
 
-    const reopened = run(changed.model, Msg.cases.Opened.make({ seq: 2, options })).model;
+    const reopened = run(changed.model, Msg.cases.SetupOpened.make({ seq: 2, options })).model;
 
     expect(reopened.choices?.inputMode).toBe("vim");
     expect(reopened.step).toBe(0);
