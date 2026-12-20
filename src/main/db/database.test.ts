@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 import { SqlClient } from "effect/sql";
 import { databaseLayer, prepareDatabaseFile, testDatabase } from "./database";
+import { historyIndexReady, prepareHistoryIndex } from "./history-index";
 import init from "./migrations/0001_init";
 import historyPages from "./migrations/0006_history_pages";
 
@@ -37,6 +38,7 @@ describe("database", () => {
           ('https://a/', 'older', 5), ('https://b/', 'another', 4)
       `;
       yield* historyPages;
+      yield* prepareHistoryIndex(sql);
 
       expect(yield* sql`SELECT id, visit_count FROM history_pages ORDER BY id`).toEqual([
         { id: 2, visit_count: 3 },
@@ -53,6 +55,34 @@ describe("database", () => {
         yield* sql`SELECT id, visit_count FROM history_pages WHERE url = 'https://a/'`,
       ).toEqual([{ id: 5, visit_count: 5 }]);
       expect(yield* sql`SELECT count(*) AS visits FROM history`).toEqual([{ visits: 6 }]);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("a full disk during backfill leaves the database usable and the index retryable", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* init;
+      yield* historyPages;
+      yield* sql`
+        INSERT INTO history (url, title, visited_at)
+        VALUES ('https://a/', 'Example' || hex(zeroblob(8192)), 1)
+      `;
+      yield* sql`PRAGMA max_page_count = 1`;
+      yield* prepareHistoryIndex(sql);
+
+      expect(yield* historyIndexReady(sql)).toBe(false);
+      expect(yield* sql`SELECT id FROM history_pages`).toEqual([]);
+      yield* sql`INSERT INTO bookmarks (url, title, created_at) VALUES ('https://a/', 'A', 1)`;
+      expect(yield* sql`SELECT title FROM bookmarks`).toEqual([{ title: "A" }]);
+
+      yield* sql`PRAGMA max_page_count = 10000`;
+      yield* prepareHistoryIndex(sql);
+
+      expect(yield* historyIndexReady(sql)).toBe(true);
+      expect(yield* sql`SELECT rowid FROM history_fts WHERE history_fts MATCH 'example'`).toEqual([
+        { rowid: 1 },
+      ]);
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
   );
 

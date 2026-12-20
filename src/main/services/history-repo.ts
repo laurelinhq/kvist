@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { originOf } from "../../shared/url";
+import { historyIndexReady, writeHistory } from "../db/history-index";
 import { clampLimit, DEFAULT_LIMIT, escapeLike } from "../db/query";
 import { epochMillis, nonEmptyString, parse, urlString } from "../db/validation";
 import { errorPageTarget } from "../error-page";
@@ -69,6 +70,8 @@ export class HistoryRepo extends Context.Service<
             : sql``;
 
           return Effect.gen(function* () {
+            if (!(yield* historyIndexReady(sql))) return [];
+
             const recent = yield* sql`
               SELECT ${columns} FROM history_pages p
               WHERE ${matches} ${window}
@@ -115,9 +118,11 @@ export class HistoryRepo extends Context.Service<
 
           if (origin === null || errorPageTarget(url) !== null) return Effect.succeed(null);
 
-          return sql<{ id: number }>`
+          const insert = sql<{ id: number }>`
             INSERT INTO history ${sql.insert({ url, title, origin, visitedAt })} RETURNING id
-          `.pipe(
+          `;
+
+          return writeHistory(sql, insert).pipe(
             Effect.map((rows) => rows[0]?.id ?? null),
             Effect.catchCause((cause) =>
               Effect.as(Effect.logError("could not record a visit", cause), null),
@@ -127,7 +132,7 @@ export class HistoryRepo extends Context.Service<
         retitle: (id, title) => {
           if (parse(nonEmptyString, title).problem !== undefined) return Effect.void;
 
-          return sql`UPDATE history SET title = ${title} WHERE id = ${id}`.pipe(
+          return writeHistory(sql, sql`UPDATE history SET title = ${title} WHERE id = ${id}`).pipe(
             Effect.asVoid,
             Effect.catchCause((cause) => Effect.logError("could not retitle a visit", cause)),
           );

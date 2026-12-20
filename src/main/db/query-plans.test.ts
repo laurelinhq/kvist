@@ -24,8 +24,8 @@ const NEEDLE = "example";
 const CALLS: Readonly<Record<string, (repos: Repos) => Effect.Effect<unknown>>> = {
   "history.record": ({ history }) =>
     history.record({ url: "https://new.example/", title: "New", visitedAt: 10 }),
-  "history.retitle": ({ history }) => history.retitle(1, "Renamed"),
   "history.search": ({ history }) => Effect.andThen(history.search(NEEDLE), history.search("ex")),
+  "history.retitle": ({ history }) => history.retitle(1, "Renamed"),
   "history.recent": ({ history }) => history.recent(),
   "bookmarks.add": ({ bookmarks }) =>
     bookmarks.add({ url: "https://new.example/", title: "New", createdAt: 10 }),
@@ -100,6 +100,13 @@ const runPlans = Effect.gen(function* () {
   }
 
   yield* repos.zoom.set("https://a.example", 1);
+
+  // Exercise the retry that disables suggestions after an index failure.
+  yield* sql`
+    CREATE TEMP TRIGGER fail_retitle BEFORE UPDATE OF title ON history_pages BEGIN
+      SELECT RAISE(ABORT, 'index write failed');
+    END
+  `;
 
   const found: Record<string, { scans: number; plans: string[] }> = {};
 
@@ -206,6 +213,9 @@ test("no repository statement scans a whole table beyond its budget", async () =
       expect.stringMatching(/^SCAN p USING INDEX history_pages_recent/),
       expect.stringMatching(/^SEARCH p USING INDEX history_pages_recent/),
     ]),
+  );
+  expect(found["history.retitle"]?.plans).toContainEqual(
+    expect.stringMatching(/^SEARCH history_index_ready\b/),
   );
   expect(found["bookmarks.search"]?.scans).toBe(1);
   expect(found["bookmarks.changes"]).toEqual({ scans: 0, plans: [] });

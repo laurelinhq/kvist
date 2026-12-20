@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { prepareHistoryIndex } from "../db/history-index";
 import { repoRunner, type RepoRunner } from "../db/test-repos";
 import { formatErrorPageUrl } from "../error-page";
 import { HistoryRepo, type RecordInput } from "./history-repo";
@@ -69,6 +70,62 @@ test("record returns the id of the row it wrote, and null for a skipped one", ()
 
   expect(history.recent()[0]?.id).toBe(id);
   expect(history.record({ url: "data:text/html,hi", title: "x", visitedAt: 2 })).toBeNull();
+});
+
+test("an index failure saves the visit once and hides stale suggestions until rebuild", () => {
+  const url = "https://a.example/";
+
+  record(url, "Original", 1);
+  runner.sql(
+    (sql) => sql`
+      CREATE TEMP TRIGGER fail_projection BEFORE UPDATE ON history_pages BEGIN
+        SELECT RAISE(FAIL, 'index write failed');
+      END
+    `,
+  );
+
+  const id = history.record({ url, title: url, visitedAt: 2 });
+
+  expect(id).not.toBeNull();
+  history.retitle(id!, "Updated");
+  expect(history.recent().map((row) => row.title)).toEqual(["Updated", "Original"]);
+  expect(history.search("example")).toEqual([]);
+  expect(history.search("a")).toEqual([]);
+
+  runner.sql((sql) => sql`DROP TRIGGER fail_projection`);
+  runner.sql(prepareHistoryIndex);
+  expect(history.search("original")).toEqual([]);
+  expect(history.search("updated")).toEqual([history.recent()[0]]);
+});
+
+test("an index failure during retitle preserves the new title", () => {
+  const id = history.record({ url: "https://a.example/", title: "Before", visitedAt: 1 });
+
+  runner.sql(
+    (sql) => sql`
+      CREATE TEMP TRIGGER fail_retitle BEFORE UPDATE OF title ON history_pages BEGIN
+        SELECT RAISE(ABORT, 'index write failed');
+      END
+    `,
+  );
+  history.retitle(id!, "After");
+  expect(history.recent()[0]?.title).toBe("After");
+  expect(history.search("before")).toEqual([]);
+});
+
+test("a failed visit log write does not disable a healthy index", () => {
+  record("https://a.example/", "Saved");
+  runner.sql(
+    (sql) => sql`
+      CREATE TEMP TRIGGER fail_visit BEFORE INSERT ON history BEGIN
+        SELECT RAISE(ABORT, 'visit write failed');
+      END
+    `,
+  );
+
+  expect(record("https://b.example/", "Failed")).toBe(false);
+  expect(history.search("saved")).toEqual(history.recent());
+  expect(history.recent()).toHaveLength(1);
 });
 
 test("retitle names only the visit it is given", () => {

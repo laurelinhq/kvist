@@ -48,6 +48,10 @@ Each URL appears once, as the first kind that matched it. An open tab wins,
 because switching to it beats loading the page a second time. The active tab is
 left out: switching to it would do nothing.
 
+If Kvist cannot update its history index, it hides history suggestions.
+You can still search tabs and bookmarks. If your disk is full, free some
+space and restart Kvist to rebuild the index.
+
 Use the arrow keys to move, or Tab and Shift+Tab. Press Enter to pick, and
 Escape to close the list. A click works too. The arrows follow the rows: an
 upward list reverses them, so Up moves away from the bar.

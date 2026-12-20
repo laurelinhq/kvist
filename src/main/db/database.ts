@@ -1,6 +1,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Effect, FileSystem, Layer, Path, String } from "effect";
-import { Migrator, type SqlClient, type SqlError } from "effect/sql";
+import { Migrator, SqlClient, type SqlError } from "effect/sql";
+import { prepareHistoryIndex } from "./history-index";
 
 /**
  * Migrations are bundled, not read from disk: an eager glob turns each
@@ -34,7 +35,9 @@ export function databaseLayer(
     transformQueryNames: String.camelToSnake,
   });
 
-  return Layer.effectDiscard(Effect.asVoid(migrate)).pipe(Layer.provideMerge(client));
+  const prepare = Effect.flatMap(Effect.service(SqlClient.SqlClient), prepareHistoryIndex);
+
+  return Layer.effectDiscard(Effect.andThen(migrate, prepare)).pipe(Layer.provideMerge(client));
 }
 
 /** A private database for one test. Nothing touches the disk. */

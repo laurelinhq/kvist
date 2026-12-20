@@ -280,8 +280,13 @@ using trigrams. Shorter queries walk the recency index until the list fills.
 A rare short query can still read every URL.
 
 The typing benchmark excludes setup. In a separate Node SQLite probe with
-100k distinct URLs from the same fixture, the migration took about 1.1 s
-and grew the database from 11 to 50 MB.
+100k distinct URLs from the same fixture, the initial index build took
+about 1.1 s and grew the database from 11 to 50 MB.
+
+Kvist builds the index after migrations commit. If an indexed write fails,
+Kvist rolls it back and retries once without indexing. The retry saves the
+visit or title and clears the readiness marker in one transaction. Without
+that marker, history suggestions stay off until a rebuild succeeds at startup.
 
 ## Budgets
 
