@@ -126,6 +126,63 @@ test("search returns one row per URL, so repeat visits leave room for others", (
   ]);
 });
 
+test("only the latest visit supplies the searchable title, including late title updates", () => {
+  const url = "https://a.example/";
+  const first = history.record({ url, title: "Original", visitedAt: 10 });
+  const latest = history.record({ url, title: "Placeholder", visitedAt: 10 });
+
+  record(url, "Older", 5);
+  history.retitle(first!, "Obsolete");
+  history.retitle(latest!, "Corrected");
+
+  for (const stale of ["Original", "Placeholder", "Older", "Obsolete", "Ph"]) {
+    expect(history.search(stale)).toEqual([]);
+  }
+
+  expect(history.search("rrec")).toEqual([history.recent()[0]]);
+  expect(history.search("rr")).toEqual(history.search("rrec"));
+  expect(history.recent()).toHaveLength(3);
+  runner.sql(
+    (sql) => sql`INSERT INTO history_fts(history_fts, rank) VALUES ('integrity-check', 1)`,
+  );
+});
+
+test("search treats punctuation and FTS operators as literal text", () => {
+  record("https://a.example/", 'A "quote" OR 100%_off');
+  record("https://b.example/", "quote 10099off");
+
+  for (const query of ['"quo', 'te" OR', "100%_", "%_off"]) {
+    expect(history.search(query).map((row) => row.url)).toEqual(["https://a.example/"]);
+  }
+});
+
+test("short searches count Unicode code points, not UTF-16 units", () => {
+  record("https://a.example/", "🪵xY");
+
+  for (const query of ["🪵x", "🪵xy"]) {
+    expect(history.search(query)).toHaveLength(1);
+  }
+});
+
+test("trigram candidates still have to match SQLite's literal substring rules", () => {
+  record("https://a.example/", "Åland");
+  expect(history.search("åla")).toEqual([]);
+  expect(history.search("ÅLA")).toHaveLength(1);
+});
+
+test("a partly filled recent window falls back to all matches without duplicates", () => {
+  record("https://a.example/", "Needle", 1);
+
+  for (let i = 0; i < 300; i++) record(`https://b.example/${i}`, "Haystack", 1);
+
+  record("https://c.example/", "Needle again", 1);
+  expect(history.search("needle", 2).map((row) => row.title)).toEqual(["Needle again", "Needle"]);
+  expect(history.search("hay", 2).map((row) => row.url)).toEqual([
+    "https://b.example/299",
+    "https://b.example/298",
+  ]);
+});
+
 test("search respects the limit", () => {
   for (let i = 0; i < 10; i++) record(`https://x.example/${i}`, `X ${i}`, i);
   expect(history.search("example", 3)).toHaveLength(3);

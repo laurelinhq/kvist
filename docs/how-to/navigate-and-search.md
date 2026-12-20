@@ -41,7 +41,8 @@ As you type, a list opens under the bar. It holds, in this order:
 
 1. Open tabs whose title or URL matches. Picking one switches to that tab.
 2. Bookmarks that match. Picking one loads the URL.
-3. History entries that match. Picking one loads the URL.
+3. History entries whose URL or latest title matches, most recently visited
+   first. Picking one loads the URL.
 
 Each URL appears once, as the first kind that matched it. An open tab wins,
 because switching to it beats loading the page a second time. The active tab is

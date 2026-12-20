@@ -23,7 +23,9 @@ const RecordInput = Schema.Struct({
 
 export type RecordInput = typeof RecordInput.Type;
 
-const Search = Schema.Struct({ like: Schema.String, limit: Schema.Int });
+const Search = Schema.Struct({ pattern: Schema.String, limit: Schema.Int });
+const HAS_TRIGRAM = /^.../su;
+const RECENT_WINDOW = 256;
 
 export class HistoryRepo extends Context.Service<
   HistoryRepo,
@@ -37,8 +39,7 @@ export class HistoryRepo extends Context.Service<
     /** Names a visit that was recorded before its page had a title. */
     readonly retitle: (id: number, title: string) => Effect.Effect<void>;
     /**
-     * The newest matching visit per URL, by URL or title substring, newest
-     * first. `%`, `_` and `\` match literally.
+     * Matches the URL or its latest title by literal substring, newest first.
      */
     readonly search: (pattern: string, limit?: number) => Effect.Effect<ReadonlyArray<HistoryRow>>;
     readonly recent: (limit?: number) => Effect.Effect<ReadonlyArray<HistoryRow>>;
@@ -53,13 +54,41 @@ export class HistoryRepo extends Context.Service<
       const searchRows = SqlSchema.findAll({
         Request: Search,
         Result: HistoryRow,
-        // SQLite fills the bare columns from the row that holds the MAX.
-        execute: ({ like, limit }) => sql`
-          SELECT id, url, title, origin, MAX(visited_at) AS visited_at FROM history
-          WHERE url LIKE ${like} ESCAPE '\\' OR title LIKE ${like} ESCAPE '\\'
-          GROUP BY url
-          ORDER BY visited_at DESC, id DESC LIMIT ${limit}
-        `,
+        execute: ({ pattern, limit }) => {
+          const like = `%${escapeLike(pattern)}%`;
+          const matches = sql`(p.url LIKE ${like} ESCAPE '\\' OR p.title LIKE ${like} ESCAPE '\\')`;
+          const indexed = HAS_TRIGRAM.test(pattern);
+
+          // Common terms can match every URL. A full list from the newest
+          // pages is already final. Shorter terms cannot use FTS5 at all.
+          const window = indexed
+            ? sql`AND (p.visited_at, p.id) >= (
+                SELECT visited_at, id FROM history_pages
+                ORDER BY visited_at DESC, id DESC LIMIT 1 OFFSET ${RECENT_WINDOW - 1}
+              )`
+            : sql``;
+
+          return Effect.gen(function* () {
+            const recent = yield* sql`
+              SELECT ${columns} FROM history_pages p
+              WHERE ${matches} ${window}
+              ORDER BY visited_at DESC, id DESC LIMIT ${limit}
+            `;
+
+            if (!indexed || recent.length === limit) return recent;
+
+            // MATCH folds more Unicode characters than LIKE. Recheck candidates
+            // so results do not depend on which index supplied them.
+            const phrase = `"${pattern.replaceAll('"', '""')}"`;
+
+            return yield* sql`
+              SELECT p.id, p.url, p.title, p.origin, p.visited_at
+              FROM history_fts JOIN history_pages p ON p.id = history_fts.rowid
+              WHERE history_fts MATCH ${phrase} AND ${matches}
+              ORDER BY p.visited_at DESC, p.id DESC LIMIT ${limit}
+            `;
+          });
+        },
       });
 
       const recentRows = SqlSchema.findAll({
@@ -106,9 +135,7 @@ export class HistoryRepo extends Context.Service<
         search: (pattern, limit = DEFAULT_LIMIT) => {
           if (parse(nonEmptyString, pattern).problem !== undefined) return Effect.succeed([]);
 
-          return orNothing(
-            searchRows({ like: `%${escapeLike(pattern)}%`, limit: clampLimit(limit) }),
-          );
+          return orNothing(searchRows({ pattern, limit: clampLimit(limit) }));
         },
         recent: (limit = DEFAULT_LIMIT) => orNothing(recentRows(clampLimit(limit))),
       };
