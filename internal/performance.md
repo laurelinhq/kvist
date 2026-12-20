@@ -118,6 +118,10 @@ not retain those strings.
 | `keys`         | 200 × `j` on a long page in one burst, then 30 × `i` / `<Esc>`. |
 | `churn-500`    | Open and close 500 tabs, 10 at a time.                          |
 
+After timing `history-100k`, the runner searches for the last seeded URL by
+its unique number. The run fails unless the omnibox returns that URL as a
+history suggestion. An empty index cannot pass by answering quickly.
+
 Before measuring `restore-50`, the runner checks that Kvist saved the tab order
 and selection on quit. A missing or mismatched snapshot fails the scenario
 before relaunch. The fixture closes the initial homepage before saving so the

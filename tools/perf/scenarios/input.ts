@@ -1,7 +1,7 @@
 // Keys in normal mode, and typing in the omnibox against a large history.
 import { probeMetrics, screenMetrics, summaryMetrics } from "../metrics.ts";
 import type { Metrics } from "../results.ts";
-import { seedHistory } from "../seed.ts";
+import { hasHistorySuggestion, seedHistory } from "../seed.ts";
 import { type Scenario, VIM_CONFIG } from "./scenario.ts";
 
 const BURST = 200;
@@ -65,20 +65,28 @@ export const history100k: Scenario = {
   run: async ({ launch }) => {
     const kvist = await launch();
 
+    let expectedUrl = "";
+
     await kvist.settle();
-    await kvist.relaunch((dir) => seedHistory(dir, HISTORY_ROWS));
+    await kvist.relaunch((dir) => {
+      expectedUrl = seedHistory(dir, HISTORY_ROWS);
+    });
     await kvist.settle();
     await kvist.perf(true);
 
     const asked = async (): Promise<number> =>
       (await kvist.perf()).main.timers["completion.omnibox"]?.count ?? 0;
 
-    for (const query of QUERIES) {
+    const focus = async () => {
       // Focusing selects the whole draft, so the first key replaces it.
       const focused = await kvist.evaluate("chrome", REFOCUS);
 
       if (focused !== true) throw new Error("the omnibox did not take focus");
       await kvist.settle();
+    };
+
+    for (const query of QUERIES) {
+      await focus();
 
       for (const key of query) {
         const before = await asked();
@@ -89,6 +97,23 @@ export const history100k: Scenario = {
     }
 
     const perf = await kvist.perf();
+
+    // A disabled index answers quickly with no rows. Check a unique URL
+    // outside the timing window so a missing index cannot pass the budget.
+    await focus();
+    await kvist.keys(String(HISTORY_ROWS - 1), "chrome");
+
+    try {
+      await kvist.until(
+        async () =>
+          hasHistorySuggestion(await kvist.state("main", "completion.state"), expectedUrl),
+        5_000,
+      );
+    } catch (cause) {
+      throw new Error(`the omnibox did not suggest the seeded history URL ${expectedUrl}`, {
+        cause,
+      });
+    }
 
     return {
       ...summaryMetrics("completion.omnibox", perf.main.timers["completion.omnibox"]),
