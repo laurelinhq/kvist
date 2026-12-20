@@ -290,7 +290,9 @@ about 1.1 s and grew the database from 11 to 50 MB.
 History search has its own migration ledger. If its schema or backfill
 does not fit, the core database still opens. The triggers and readiness
 marker belong to the connection. A failed indexed write rolls back and
-retries once, changing only the visit log on disk.
+retries once, changing only the visit log on disk. This does not reclaim
+space the index already occupies. If the disk cannot fit the log write
+itself, the visit or title is lost.
 
 Each launch checks the indexed visit counts and latest titles against the
 log before enabling suggestions. This costs a scan at startup, but detects
