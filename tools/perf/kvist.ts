@@ -145,6 +145,17 @@ export class Kvist {
     return id;
   }
 
+  async openSetup(): Promise<void> {
+    await this.dispatch("chrome", {
+      _tag: "IntentSent",
+      intent: { _tag: "CommandEntered", line: "setup" },
+    });
+  }
+
+  async cancelSetup(): Promise<void> {
+    await this.dispatch("main", { _tag: "SetupCancelled" });
+  }
+
   async closeTab(id: number): Promise<void> {
     await this.dispatch("main", { _tag: "TabCloseRequested", id });
   }

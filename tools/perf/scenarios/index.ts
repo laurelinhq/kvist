@@ -1,5 +1,6 @@
 import { heavy, idle, startup } from "./basic.ts";
 import { history100k, keys } from "./input.ts";
+import { overlays } from "./overlays.ts";
 import type { Scenario } from "./scenario.ts";
 import { churn500, restore50, tabs10, tabs50 } from "./tabs.ts";
 
@@ -15,5 +16,6 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
   restore50,
   history100k,
   keys,
+  ...overlays,
   churn500,
 ];
