@@ -8,12 +8,7 @@ import { HistoryRepo } from "./services/history-repo";
 /** Rows asked of each source; the omnibox shows only a handful, so a deep search would be wasted work. */
 const SOURCE_LIMIT = 8;
 
-/**
- * Keeps the first row per URL. Both `History` (a reload is its own row)
- * and `Bookmarks` (two rows per URL is intentional, see `db/schema/
- * bookmarks.ts`) can return duplicates; both return newest first, so the
- * first occurrence is the newest.
- */
+/** Bookmarks can repeat a URL. Keep the newest one. */
 function dedupeByUrl<T extends { url: string }>(rows: ReadonlyArray<T>): T[] {
   const seen = new Set<string>();
   const deduped: T[] = [];
@@ -73,9 +68,7 @@ export const omniboxSuggestions = (
 
     const shown = new Set([...open, ...bookmarkRows.map((row) => row.url)]);
 
-    const historyRows = dedupeByUrl(
-      yield* timedEffect("history.search", history.search(trimmed, SOURCE_LIMIT)),
-    ).filter((row) => !shown.has(row.url));
+    const historyRows = yield* timedEffect("history.search", history.search(trimmed, SOURCE_LIMIT));
 
     return [
       ...tabRows,
@@ -84,10 +77,12 @@ export const omniboxSuggestions = (
         value: row.url,
         kind: "bookmark",
       })),
-      ...historyRows.map((row): OmniboxSuggestion => ({
-        label: row.title,
-        value: row.url,
-        kind: "history",
-      })),
+      ...historyRows
+        .filter((row) => !shown.has(row.url))
+        .map((row): OmniboxSuggestion => ({
+          label: row.title,
+          value: row.url,
+          kind: "history",
+        })),
     ];
   });

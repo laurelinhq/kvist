@@ -337,11 +337,7 @@
       "scenario": "history-100k",
       "metric": "completion.omnibox.p99",
       "max": 30,
-      "why": "One omnibox query at 100k rows.",
-      "waiver": {
-        "issue": "KVI-94",
-        "ceiling": 80
-      }
+      "why": "One omnibox query at 100k rows."
     },
     {
       "kind": "machine",
@@ -349,11 +345,7 @@
       "scenario": "history-100k",
       "metric": "eld.p99",
       "max": 10,
-      "why": "Typing must not hold main's thread.",
-      "waiver": {
-        "issue": "KVI-94",
-        "ceiling": 30
-      }
+      "why": "Typing must not hold main's thread."
     },
     {
       "kind": "machine",
@@ -361,11 +353,7 @@
       "scenario": "history-100k",
       "metric": "eld.max",
       "max": 50,
-      "why": "Typing must not hold main's thread.",
-      "waiver": {
-        "issue": "KVI-94",
-        "ceiling": 120
-      }
+      "why": "Typing must not hold main's thread."
     },
     {
       "kind": "machine",
@@ -383,11 +371,7 @@
       "kind": "query",
       "statement": "history.search",
       "max": 0,
-      "why": "History grows without limit. A search must use an index.",
-      "waiver": {
-        "issue": "KVI-94",
-        "ceiling": 1
-      }
+      "why": "History grows without limit. A search must use an index."
     },
     {
       "kind": "query",

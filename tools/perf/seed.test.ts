@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vite-plus/test";
 import type { BrowserState } from "../../src/shared/schema/browser.ts";
-import { databaseOf, dataDirOf, engineOf, seedEngine, verifySavedTabs } from "./seed.ts";
+import {
+  databaseOf,
+  dataDirOf,
+  engineOf,
+  hasHistorySuggestion,
+  seedEngine,
+  seedHistory,
+  verifySavedTabs,
+} from "./seed.ts";
 
 const browser: BrowserState = {
   tabs: ["http://localhost/page/1", "http://localhost/page/2"].map((url, id) => ({
@@ -58,6 +66,31 @@ test("seeds the pinned engine bytes after the source cache changes", () => {
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test("history timing requires the seeded URL as a history suggestion", () => {
+  withSession((profile, database) => {
+    database.exec("CREATE TABLE history (url TEXT, title TEXT, origin TEXT, visited_at INTEGER)");
+    const url = seedHistory(profile, 10);
+
+    expect(
+      database.prepare("SELECT url FROM history ORDER BY visited_at DESC LIMIT 1").get(),
+    ).toEqual({ url });
+    expect(hasHistorySuggestion(null, url)).toBe(false);
+    expect(hasHistorySuggestion({ candidates: [] }, url)).toBe(false);
+    expect(hasHistorySuggestion({ candidates: [{ kind: "bookmark", value: url }] }, url)).toBe(
+      false,
+    );
+    expect(
+      hasHistorySuggestion({ candidates: [{ kind: "history", value: "https://other/" }] }, url),
+    ).toBe(false);
+    const match = { kind: "history", value: url };
+
+    expect(
+      hasHistorySuggestion({ candidates: [match, { ...match, value: "https://other/" }] }, url),
+    ).toBe(false);
+    expect(hasHistorySuggestion({ candidates: [match] }, url)).toBe(true);
+  });
 });
 
 test("verifySavedTabs accepts the saved tab order and selection", () => {

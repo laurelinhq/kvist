@@ -59,6 +59,19 @@ export function verifySavedTabs(profile: string, browser: BrowserState): void {
   }
 }
 
+// Prefixes of the final number also match the last URL, but not uniquely.
+const isSingleHistoryRow = Schema.is(
+  Schema.Struct({
+    candidates: Schema.Tuple([
+      Schema.Struct({ kind: Schema.Literal("history"), value: Schema.String }),
+    ]),
+  }),
+);
+
+export function hasHistorySuggestion(state: unknown, url: string): boolean {
+  return isSingleHistoryRow(state) && state.candidates[0].value === url;
+}
+
 const HOSTS = [
   "example.org",
   "docs.example.com",
@@ -73,10 +86,10 @@ const HOSTS = [
 const PATH_WORDS = "guide release notes issue pull api reference install config theme".split(" ");
 
 /**
- * Adds `rows` history rows. The schema must already exist: launch Kvist once
- * in the profile so its migrations run, then seed.
+ * Adds visits after the first launch creates the schema. Returns the last URL
+ * so the runner can verify history suggestions after relaunch.
  */
-export function seedHistory(profile: string, rows: number): void {
+export function seedHistory(profile: string, rows: number): string {
   const path = databaseOf(profile);
 
   if (!existsSync(path)) throw new Error(`no database at ${path}; launch once first`);
@@ -89,17 +102,20 @@ export function seedHistory(profile: string, rows: number): void {
       "INSERT INTO history (url, title, origin, visited_at) VALUES (?, ?, ?, ?)",
     );
 
+    let lastUrl = "";
+
     database.exec("BEGIN");
 
     for (let i = 0; i < rows; i++) {
       const host = HOSTS[Math.floor(next() * HOSTS.length)]!;
       const word = PATH_WORDS[Math.floor(next() * PATH_WORDS.length)]!;
-      const url = `https://${host}/${word}/${i}`;
-
-      insert.run(url, `${word} ${i} – ${host}`, null, start + i * 60_000);
+      lastUrl = `https://${host}/${word}/${i}`;
+      insert.run(lastUrl, `${word} ${i} – ${host}`, null, start + i * 60_000);
     }
 
     database.exec("COMMIT");
+
+    return lastUrl;
   } finally {
     database.close();
   }

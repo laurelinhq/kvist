@@ -24,8 +24,8 @@ const NEEDLE = "example";
 const CALLS: Readonly<Record<string, (repos: Repos) => Effect.Effect<unknown>>> = {
   "history.record": ({ history }) =>
     history.record({ url: "https://new.example/", title: "New", visitedAt: 10 }),
+  "history.search": ({ history }) => Effect.andThen(history.search(NEEDLE), history.search("ex")),
   "history.retitle": ({ history }) => history.retitle(1, "Renamed"),
-  "history.search": ({ history }) => history.search(NEEDLE),
   "history.recent": ({ history }) => history.recent(),
   "bookmarks.add": ({ bookmarks }) =>
     bookmarks.add({ url: "https://new.example/", title: "New", createdAt: 10 }),
@@ -63,9 +63,13 @@ const layer = Layer.mergeAll(
   ZoomRepo.layer,
 ).pipe(Layer.provideMerge(testDatabase));
 
+// SQLite labels even a constrained FTS5 MATCH as SCAN. Only M denotes a match.
+const HISTORY_MATCH = /^SCAN history_fts VIRTUAL TABLE INDEX \d+:M\d+$/;
+
 const isFullScan = (detail: string): boolean =>
   detail.startsWith("SCAN ") &&
   !detail.includes(" USING ") &&
+  !HISTORY_MATCH.test(detail) &&
   !detail.startsWith("SCAN CONSTANT") &&
   !detail.startsWith("SCAN SUBQUERY");
 
@@ -96,6 +100,13 @@ const runPlans = Effect.gen(function* () {
   }
 
   yield* repos.zoom.set("https://a.example", 1);
+
+  // Exercise the retry that disables suggestions after an index failure.
+  yield* sql`
+    CREATE TEMP TRIGGER fail_retitle BEFORE UPDATE OF title ON history_pages BEGIN
+      SELECT RAISE(ABORT, 'index write failed');
+    END
+  `;
 
   const found: Record<string, { scans: number; plans: string[] }> = {};
 
@@ -195,6 +206,16 @@ test("no repository statement scans a whole table beyond its budget", async () =
   // Zero scans alone cannot tell an indexed query from a query we failed to capture.
   expect(found["bookmarks.get"]?.plans).toEqual(
     expect.arrayContaining([expect.stringMatching(/^SEARCH bookmarks\b/)]),
+  );
+  expect(found["history.search"]?.plans).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(HISTORY_MATCH),
+      expect.stringMatching(/^SCAN p USING INDEX history_pages_recent/),
+      expect.stringMatching(/^SEARCH p USING INDEX history_pages_recent/),
+    ]),
+  );
+  expect(found["history.retitle"]?.plans).toContainEqual(
+    expect.stringMatching(/^SEARCH temp\.history_index_ready\b/),
   );
   expect(found["bookmarks.search"]?.scans).toBe(1);
   expect(found["bookmarks.changes"]).toEqual({ scans: 0, plans: [] });

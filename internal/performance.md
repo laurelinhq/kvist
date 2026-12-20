@@ -118,6 +118,10 @@ not retain those strings.
 | `keys`         | 200 × `j` on a long page in one burst, then 30 × `i` / `<Esc>`. |
 | `churn-500`    | Open and close 500 tabs, 10 at a time.                          |
 
+After timing `history-100k`, the runner searches for the last seeded URL by
+its unique number. The run fails unless the omnibox returns that URL as a
+history suggestion. An empty index cannot pass by answering quickly.
+
 Before measuring `restore-50`, the runner checks that Kvist saved the tab order
 and selection on quit. A missing or mismatched snapshot fails the scenario
 before relaunch. The fixture closes the initial homepage before saving so the
@@ -213,7 +217,8 @@ What the first numbers show:
   view in one go. See the [lazy restore measurements](#lazy-restore-kvi-88).
 - **Completion blocks main.** With 100k history rows, a query takes 20 ms at
   the median and 51 ms at worst. All of it is `history.search`: SQLite runs on
-  main's thread, so typing raises the event-loop p99 to 18.6 ms. KVI-94 moves it off main.
+  main's thread, so typing raises the event-loop p99 to 18.6 ms. See the
+  [indexed history measurements](#indexed-history-kvi-94).
 - **The chrome gets full snapshots.** Opening 50 tabs pushes 1.4 MB to the
   chrome, about 13 KB a message at 50 tabs. KVI-96 targets this.
 - **Main is the largest fixed cost.** At idle, main uses 121 MB, more than
@@ -258,6 +263,41 @@ In a hidden window outside Drive, DevTools and the debugger stayed
 attached together in both opening orders. Do not rely on that: Electron
 also permits a debugger detach when DevTools opens. The freezer skips
 inspected views and never detaches a debugger it did not attach.
+
+## Indexed history (KVI-94)
+
+Medians from three runs of `history-100k` on the same Mac before and after
+indexing, starting from `1b34237`. Both versions ran SQLite on main.
+
+| Metric                    | Visit log | Indexed URLs |
+| ------------------------- | --------: | -----------: |
+| Completion p50            |  21.14 ms |      0.55 ms |
+| Completion p99            |  58.01 ms |      1.39 ms |
+| Main event-loop delay p99 |  19.07 ms |      1.90 ms |
+| Maximum main-loop delay   |  58.52 ms |      4.55 ms |
+
+The visit log keeps every visit. Triggers maintain one row per URL with the
+latest title, visit time and count. For three or more characters, search
+checks the newest 256 URLs first. If they fill the list, there is no need to
+sort every match. Otherwise, FTS5 finds candidates across all URLs and titles
+using trigrams. Shorter queries walk the recency index until the list fills.
+A rare short query can still read every URL.
+
+The typing benchmark excludes setup. In a separate Node SQLite probe with
+100k distinct URLs from the same fixture, the initial index build took
+about 1.1 s and grew the database from 11 to 50 MB.
+
+History search has its own migration ledger. If its schema or backfill
+does not fit, the core database still opens. The triggers and readiness
+marker belong to the connection. A failed indexed write rolls back and
+retries once, changing only the visit log on disk. This does not reclaim
+space the index already occupies. If the disk cannot fit the log write
+itself, the visit or title is lost.
+
+Each launch checks the indexed visit counts and latest titles against the
+log before enabling suggestions. This costs a scan at startup, but detects
+missed visits and title changes without a persistent marker. Kvist rebuilds
+a stale index before using it.
 
 ## Budgets
 
@@ -315,13 +355,10 @@ cannot get worse. When every run meets `max`, the waiver is `STALE` and the
 check fails until you remove it. Remove it in the change that fixes the
 number.
 
-| Budget                                  | Goal      | Waiver |
-| --------------------------------------- | --------- | ------ |
-| `dist/preload/page.cjs`                 | 10 KB     | KVI-89 |
-| `history.search` query plan             | no scan   | KVI-94 |
-| `history-100k` `eld.p99`, `eld.max`     | 10, 50 ms | KVI-94 |
-| `history-100k` `completion.omnibox.p99` | 30 ms     | KVI-94 |
-| `keys` `keys.screen.p99`                | 16.7 ms   | KVI-98 |
+| Budget                   | Goal    | Waiver |
+| ------------------------ | ------- | ------ |
+| `dist/preload/page.cjs`  | 10 KB   | KVI-89 |
+| `keys` `keys.screen.p99` | 16.7 ms | KVI-98 |
 
 ### Raising a budget
 

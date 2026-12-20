@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { prepareHistoryIndex } from "../db/history-index";
 import { repoRunner, type RepoRunner } from "../db/test-repos";
 import { formatErrorPageUrl } from "../error-page";
 import { HistoryRepo, type RecordInput } from "./history-repo";
@@ -71,6 +72,67 @@ test("record returns the id of the row it wrote, and null for a skipped one", ()
   expect(history.record({ url: "data:text/html,hi", title: "x", visitedAt: 2 })).toBeNull();
 });
 
+test("an index failure saves the visit once and hides stale suggestions until rebuild", () => {
+  const url = "https://a.example/";
+
+  record(url, "Original", 1);
+  runner.sql(
+    (sql) => sql`
+      CREATE TEMP TRIGGER fail_projection BEFORE UPDATE ON history_pages BEGIN
+        SELECT RAISE(FAIL, 'index write failed');
+      END
+    `,
+  );
+
+  const id = history.record({ url, title: url, visitedAt: 2 });
+
+  expect(id).not.toBeNull();
+  history.retitle(id!, "Updated");
+  expect(history.recent().map((row) => row.title)).toEqual(["Updated", "Original"]);
+  expect(history.search("example")).toEqual([]);
+  expect(history.search("a")).toEqual([]);
+
+  runner.sql((sql) => sql`DROP TRIGGER fail_projection`);
+  runner.sql(prepareHistoryIndex);
+  expect(history.search("original")).toEqual([]);
+  expect(history.search("updated")).toEqual([history.recent()[0]]);
+});
+
+test("an index failure during retitle preserves the new title", () => {
+  const id = history.record({ url: "https://a.example/", title: "Before", visitedAt: 1 });
+
+  runner.sql(
+    (sql) => sql`
+      CREATE TEMP TRIGGER fail_retitle BEFORE UPDATE OF title ON history_pages BEGIN
+        SELECT RAISE(ABORT, 'index write failed');
+      END
+    `,
+  );
+  history.retitle(id!, "After");
+  expect(history.recent()[0]?.title).toBe("After");
+  expect(history.search("before")).toEqual([]);
+
+  runner.sql((sql) => sql`DROP TRIGGER fail_retitle`);
+  runner.sql(prepareHistoryIndex);
+  expect(history.search("after")).toEqual(history.recent());
+  expect(history.search("before")).toEqual([]);
+});
+
+test("a failed visit log write does not disable a healthy index", () => {
+  record("https://a.example/", "Saved");
+  runner.sql(
+    (sql) => sql`
+      CREATE TEMP TRIGGER fail_visit BEFORE INSERT ON history BEGIN
+        SELECT RAISE(ABORT, 'visit write failed');
+      END
+    `,
+  );
+
+  expect(record("https://b.example/", "Failed")).toBe(false);
+  expect(history.search("saved")).toEqual(history.recent());
+  expect(history.recent()).toHaveLength(1);
+});
+
 test("retitle names only the visit it is given", () => {
   const url = "https://example.com/";
   const first = history.record({ url, title: url, visitedAt: 1 });
@@ -123,6 +185,63 @@ test("search returns one row per URL, so repeat visits leave room for others", (
   expect(history.search("example", 2).map((row) => [row.url, row.title, row.visitedAt])).toEqual([
     ["https://busy.example/", "Busy 11", 11],
     ["https://old.example/", "Old", 1],
+  ]);
+});
+
+test("only the latest visit supplies the searchable title, including late title updates", () => {
+  const url = "https://a.example/";
+  const first = history.record({ url, title: "Original", visitedAt: 10 });
+  const latest = history.record({ url, title: "Placeholder", visitedAt: 10 });
+
+  record(url, "Older", 5);
+  history.retitle(first!, "Obsolete");
+  history.retitle(latest!, "Corrected");
+
+  for (const stale of ["Original", "Placeholder", "Older", "Obsolete", "Ph"]) {
+    expect(history.search(stale)).toEqual([]);
+  }
+
+  expect(history.search("rrec")).toEqual([history.recent()[0]]);
+  expect(history.search("rr")).toEqual(history.search("rrec"));
+  expect(history.recent()).toHaveLength(3);
+  runner.sql(
+    (sql) => sql`INSERT INTO history_fts(history_fts, rank) VALUES ('integrity-check', 1)`,
+  );
+});
+
+test("search treats punctuation and FTS operators as literal text", () => {
+  record("https://a.example/", 'A "quote" OR 100%_off');
+  record("https://b.example/", "quote 10099off");
+
+  for (const query of ['"quo', 'te" OR', "100%_", "%_off"]) {
+    expect(history.search(query).map((row) => row.url)).toEqual(["https://a.example/"]);
+  }
+});
+
+test("short searches count Unicode code points, not UTF-16 units", () => {
+  record("https://a.example/", "🪵xY");
+
+  for (const query of ["🪵x", "🪵xy"]) {
+    expect(history.search(query)).toHaveLength(1);
+  }
+});
+
+test("trigram candidates still have to match SQLite's literal substring rules", () => {
+  record("https://a.example/", "Åland");
+  expect(history.search("åla")).toEqual([]);
+  expect(history.search("ÅLA")).toHaveLength(1);
+});
+
+test("a partly filled recent window falls back to all matches without duplicates", () => {
+  record("https://a.example/", "Needle", 1);
+
+  for (let i = 0; i < 300; i++) record(`https://b.example/${i}`, "Haystack", 1);
+
+  record("https://c.example/", "Needle again", 1);
+  expect(history.search("needle", 2).map((row) => row.title)).toEqual(["Needle again", "Needle"]);
+  expect(history.search("hay", 2).map((row) => row.url)).toEqual([
+    "https://b.example/299",
+    "https://b.example/298",
   ]);
 });
 
