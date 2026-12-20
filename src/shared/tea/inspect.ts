@@ -382,6 +382,34 @@ export function unregisterLoop(name: string, loop: Loop): void {
 /** A loop registered in this process. */
 export const loopNamed = (name: string): Loop | undefined => loops.get(name);
 
+/** A Drive name for one slice. The parent still owns decoding, commands and timings. */
+export function sliceLoop(loop: Loop, name: string, tags: ReadonlySet<string>): Loop {
+  return {
+    ...loop,
+    state: (path) => loop.state(path && path !== "." ? `${name}.${path}` : name),
+    dispatch(input) {
+      const tag = pick(input, "_tag");
+
+      return typeof tag === "string" && tags.has(tag)
+        ? loop.dispatch(input)
+        : { error: `not a ${name} message` };
+    },
+    log(since = 0) {
+      const ids = new Set<number>();
+
+      return loop.log().filter((entry) => {
+        if (entry.kind === "cmd-end") return ids.has(entry.id) && entry.seq > since;
+
+        if (!tags.has(entry.tag)) return false;
+
+        for (const cmd of entry.cmds) ids.add(cmd.id);
+
+        return entry.seq > since;
+      });
+    },
+  };
+}
+
 /**
  * Runs a program as `make` does, plus a registered inspector unless `inspection` is off. Off, it is
  * plain `make`: nothing is recorded and nothing is exposed.
@@ -392,14 +420,29 @@ export function inspectable<Model, Msg extends Tagged, Cmd extends Tagged, E, R>
   inspection: Inspection,
   program: Program<Model, Msg, Cmd>,
   interpret: Interpret<Msg, Cmd, E, R>,
+  slices: Readonly<Record<string, ReadonlySet<string>>> = {},
 ): Effect.Effect<Store<Model, Msg>, never, R | Scope.Scope> {
   if (inspection === "off") return make(program, interpret);
   const inspect = inspector<Model, Msg, Cmd>({ lean: inspection === "lean" });
 
   return Effect.tap(make(program, interpret, inspect), (store) =>
     Effect.acquireRelease(
-      Effect.sync(() => registerLoop(name, store, schema, inspect)),
-      (loop) => Effect.sync(() => unregisterLoop(name, loop)),
+      Effect.sync(() => {
+        const loop = registerLoop(name, store, schema, inspect);
+        const registered = new Map([[name, loop]]);
+
+        for (const [slice, tags] of Object.entries(slices)) {
+          const alias = sliceLoop(loop, slice, tags);
+          globalLoops()[slice] = alias;
+          registered.set(slice, alias);
+        }
+
+        return registered;
+      }),
+      (registered) =>
+        Effect.sync(() => {
+          for (const [key, loop] of registered) unregisterLoop(key, loop);
+        }),
     ),
   );
 }
