@@ -23,14 +23,11 @@ flowchart LR
   I -- "result Msg" --> S
 ```
 
-There is one loop per process:
+There are three kinds of loop:
 
-- main
-- the chrome
-- the completion overlay
-- the command palette
-- the setup wizard
-- each tab's page preload
+- Main owns the browser and native views.
+- One chrome loop per window owns its UI, including completion, palette and setup.
+- Each tab runs a page loop in its isolated preload.
 
 The settings page and the other static local pages are not loops. They are
 plain documents that talk to main over the `kvist://` scheme.
@@ -148,25 +145,49 @@ long-running interpreter. `update` stays pure.
 
 ## IPC
 
-- One `RpcGroup` per surface: `ChromeRpcs`, `OverlayRpcs`, `PaletteRpcs`,
-  `SetupRpcs`, and `PageRpcs`. Each webContents gets a `MessagePort` that serves
-  only its own group. **The port is the capability**: a webContents can only
-  call what its port serves, so there are no sender checks.
-- Main → renderer is one streaming RPC per surface that returns full snapshots.
-  Renderer → main is `dispatch(intent)`, where the intent is a Schema union of
-  the Msgs that surface may send. Questions that need an answer are plain
-  request/response RPCs.
-- The chrome, overlay, palette, and setup preloads forward one port to their own
-  document through a shared `forward-port` helper. The page preload never
-  forwards its port to the main world. It uses the port inside the isolated
-  world.
+- **The port is the capability.** The chrome preload forwards a `ChromeRpcs`
+  port to chrome. Each page preload holds its own `PageRpcs` port in the
+  isolated world. A website never receives either port.
+- Main streams snapshots and events. Renderers send `dispatch(intent)` or ask
+  a question through a request/response RPC. The three child documents have
+  no preload, port or RPC group.
 - Everything that crosses a boundary is decoded with Schema: IPC, `config.toml`,
   style files, SQL rows, and JSON columns.
 
+## UI documents and recovery
+
+Tab views paint above the window's HTML. Each overlay needs its own native
+view to cover a tab, but it doesn't need its own renderer process. The four
+UI documents share one trust boundary: only load Kvist's own UI there.
+
+1. `ChildViews` in main issues a one-use request for an exact URL and frame
+   name. Only the current chrome may open it. Electron 45 passes the new
+   webContents to `createWindow` at runtime. Adopt it rather than navigating
+   a second time. Reject child popups, redirects and further navigation.
+2. Main checks the loaded URL and process ID. Chrome's `ChildDocuments`
+   imports the view, injects the current theme and mounts it in the child's
+   document. Each child loads its own layered stylesheet. Read DOM APIs from
+   the node's owner document, not the opener's globals.
+3. On readiness, `OverlaySlot` applies the latest bounds and visibility
+   before sending placement or opening state and focusing the view. Hidden
+   children stay mounted at zero size. Retiring a request closes its scope;
+   a late reply cannot affect its replacement.
+
+The UI also shares a crash boundary. Only chrome's `render-process-gone`
+handler starts recovery. Main retires children, drops completion geometry
+and resets orphaned input modes. It reloads chrome without running window
+startup or restoring the session again. Tabs stay alive.
+
+`serve` replaces the port and `EventLink` replays current snapshots. Once
+chrome has applied its theme, main reconciles open views. A palette starts
+from its original text. Setup resumes with the last accepted choices and
+save status, without starting another write. Main won't retry during
+reconnection, for 30 seconds afterwards, or during shutdown.
+
 ## Renderer (Svelte)
 
-- Each renderer has its own root program. Main's snapshot arrives as a
-  `MainChanged` Msg. Local UI state lives in the renderer model.
+- Chrome combines the feature programs in one root program. Each event from
+  main is a Msg routed to the feature that owns it.
 - One adapter holds the model in `$state.raw` and exposes `model` and `dispatch`.
   Updates keep structural sharing, so derived slices that did not change do not
   propagate.
@@ -207,8 +228,8 @@ src/main/*.ts                Electron-facing modules: tab views, view stack,
 src/renderer/app/            root program, interpreter, store adapter
 src/renderer/features/<f>/   same convention, plus Component.svelte and .css
 src/renderer/lib/            shared chrome components and stores
-src/overlay/, src/palette/, src/setup/   their own view, program, and store
-src/preload/                 five preloads; page.ts hosts the page program
+src/overlay/, src/palette/, src/setup/   lazy views and chrome feature programs
+src/preload/                 index.ts for chrome, page.ts for the page program
 public/                      static local pages: newtab, error, settings
 ```
 

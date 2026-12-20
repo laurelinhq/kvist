@@ -33,6 +33,16 @@ not a Rust project. Lightness is not the goal.
 The goal is a browser you can reshape: keys, theme, layout, and the behaviour
 of the chrome itself, all from plain text.
 
+## If the browser controls crash
+
+The address bar, suggestions, floating palette and setup wizard share a
+process to use less memory. If that process crashes, Kvist tries to reload
+the controls once. Your tabs keep running in separate processes.
+
+You may lose text you were typing in the address bar or command line.
+An open palette returns to its starting text. The setup wizard reopens
+with the last choices Kvist accepted.
+
 ## Who it is for
 
 People who want a browser they can shape:
