@@ -106,17 +106,20 @@ not retain those strings.
 
 ## Scenarios
 
-| Name           | What it does                                                    |
-| -------------- | --------------------------------------------------------------- |
-| `startup`      | Launch and wait for the first tab.                              |
-| `idle`         | One blank tab, quiet for 5 s.                                   |
-| `heavy`        | Open a generated heavy page: 10k nodes, 300 images, 1.5 MB JS.  |
-| `tabs-10`      | Open 10 light pages, all but the last in the background.        |
-| `tabs-50`      | The same with 50.                                               |
-| `restore-50`   | Open 50 tabs, quit, relaunch, and answer yes to restoring.      |
-| `history-100k` | Seed 100k history rows, then type two words in the omnibox.     |
-| `keys`         | 200 × `j` on a long page in one burst, then 30 × `i` / `<Esc>`. |
-| `churn-500`    | Open and close 500 tabs, 10 at a time.                          |
+| Name           | What it does                                                      |
+| -------------- | ----------------------------------------------------------------- |
+| `startup`      | Launch and wait for the first tab.                                |
+| `idle`         | One blank tab, quiet for 5 s.                                     |
+| `heavy`        | Open a generated heavy page: 10k nodes, 300 images, 1.5 MB JS.    |
+| `tabs-10`      | Open 10 light pages, all but the last in the background.          |
+| `tabs-50`      | The same with 50.                                                 |
+| `restore-50`   | Open 50 tabs, quit, relaunch, and answer yes to restoring.        |
+| `history-100k` | Seed 100k history rows, then type two words in the omnibox.       |
+| `keys`         | 200 × `j` on a long page in one burst, then 30 × `i` / `<Esc>`.   |
+| `churn-500`    | Open and close 500 tabs, 10 at a time.                            |
+| `ui-overlay`   | Type `z` at the command line, dismiss the suggestions and repeat. |
+| `ui-palette`   | Summon the floating URL bar with `o`, dismiss it and repeat.      |
+| `ui-setup`     | Open setup, cancel and repeat.                                    |
 
 After timing `history-100k`, the runner searches for the last seeded URL by
 its unique number. The run fails unless the omnibox returns that URL as a
@@ -128,6 +131,52 @@ before relaunch. The fixture closes the initial homepage before saving so the
 session has exactly 50 tabs. After restore it checks the order, selection,
 49 dormant tabs, one tab view creation and a single live tab target. Count
 views rather than renderer processes: several views can share one process.
+
+### Shared UI renderer (KVI-90)
+
+Run `pnpm perf run --scenario ui-overlay,ui-palette,ui-setup --repeat 3`.
+Each run uses a fresh profile. At each stage the runner collects garbage,
+waits one second, then takes three physical footprint samples 250 ms apart.
+It counts each OS PID once and checks that the expected UI roles share one
+nonzero PID. A separate layout-switch check found all four roles together
+and the tabs in separate processes.
+
+Medians on the same Mac, Electron 45.6.1, before → after. Each cell below
+shows **chrome alone / all UI renderers** in MB. GPU and tabs are separate.
+
+| Surface    | Untouched idle            | Visible                   | After closing             |
+| ---------- | ------------------------- | ------------------------- | ------------------------- |
+| Completion | 36.3 / 36.3 → 35.1 / 35.1 | 37.0 / 62.1 → 38.2 / 38.2 | 37.1 / 62.4 → 38.4 / 38.4 |
+| Palette    | 33.3 / 33.3 → 32.8 / 32.8 | 33.4 / 56.8 → 34.8 / 34.8 | 33.5 / 57.0 → 34.9 / 34.9 |
+| Setup      | 36.0 / 36.0 → 35.3 / 35.3 | 36.2 / 61.8 → 38.8 / 38.8 | 36.3 / 36.3 → 38.8 / 38.8 |
+
+Previously, each open surface used two UI processes including chrome.
+Completion and palette kept both after closing. Setup released its second
+process. Now every stage uses one UI process. Retaining the hidden setup
+document costs 2.5 MB more than closing it used to.
+
+The GPU process measured **200.5 → 263.5 MB** with the palette visible
+and **163.0 → 157.0 MB** after closing. With setup visible it measured
+158.3 → 274.3 MB, and with completion visible, 193.0 → 219.4 MB.
+These are whole-process readings. Visible palette GPU spread was 34%
+before and 16% after. The UI savings alone don't establish a reduction in
+total browser memory.
+
+Open times include the Drive request through the first post-paint task
+for the expected content in the child document. Loading the HTML or
+settling the loop alone doesn't count. The current runner calibrates the
+child's clock after the paint so it can compare the timestamp with the
+runner's request. The table records the original comparison, before this
+calibration was added.
+
+| Surface    | First open (ms) | Reopen (ms) |
+| ---------- | --------------- | ----------- |
+| Completion | 342 → 51.43     | 6.58 → 5.99 |
+| Palette    | 158 → 27.03     | 1.80 → 4.41 |
+| Setup      | 139 → 50.36     | 125 → 16.26 |
+
+First opens got faster across all three surfaces. A warm palette took
+2.61 ms longer. These are trends, not new budget limits.
 
 ## Metrics
 
@@ -301,6 +350,10 @@ a stale index before using it.
 
 ## Budgets
 
+For each child, the bundle check follows the Vite manifest from both its
+HTML and the lazy Svelte component. It counts the child's styles but skips
+JavaScript dependencies already loaded by chrome.
+
 A budget is a limit on one number. `tools/perf/budgets.json` holds all of them,
 and `pnpm perf check` fails when one is broken. CI runs the check on every
 pull request. The output names each broken budget with its value and its
@@ -310,7 +363,7 @@ limit.
 
 | Kind      | What it limits                                                       | When it fails                                                            |
 | --------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `bundle`  | Bytes of a built file, or of a chrome document and its imports.      | Over `max`.                                                              |
+| `bundle`  | Bytes of a built file or document, including imports and styles.     | Over `max`.                                                              |
 | `count`   | A count from a scenario, such as `webContents.count`.                | Over `max`. A `platforms` entry replaces `max` on one platform.          |
 | `bytes`   | A byte count that moves a little, such as an IPC payload.            | Over `max` plus its tolerance (2 % unless the budget says otherwise).    |
 | `machine` | A timing or memory number.                                           | Every run is over `max`, on the named machine, in a `--timing` run only. |

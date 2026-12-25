@@ -42,8 +42,6 @@
     }
   });
 
-  // Rows are painted in main's overlay view, above the page, since chrome
-  // HTML cannot overlap a tab. Snapshotted: a `$state` proxy cannot cross IPC.
   $effect(() => {
     const box = anchor.current;
 

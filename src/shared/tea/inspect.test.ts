@@ -8,6 +8,7 @@ import {
   PAYLOAD_LIMIT,
   pick,
   registerLoop,
+  sliceLoop,
   toJson,
 } from "./inspect";
 import { next } from "./program";
@@ -78,6 +79,32 @@ describe("inspector", () => {
 
     expect(watch.log().map((entry) => entry.seq)).toEqual([4, 5]);
     expect(watch.log(4).length).toBe(1);
+  });
+
+  it("attributes a command completion even after its originating message is evicted", () => {
+    const Cmd = Schema.TaggedUnion({ Go: {} });
+    const watch = inspector<number, Msg, typeof Cmd.Type>({ limit: 1 });
+
+    const slice = sliceLoop(
+      {
+        log: watch.log,
+        busy: watch.busy,
+        timings: watch.timings,
+        state: () => null,
+        dispatch: () => ({ ok: true }),
+      },
+      "test",
+      new Set(["Set"]),
+    );
+
+    const [cmd] = watch.handled(Msg.cases.Set.make({ value: 1 }), 0, 1, [Cmd.cases.Go.make({})], 0);
+    watch.handled(Msg.cases.Said.make({ text: "unrelated" }), 1, 1, [], 0);
+    expect(slice.log()).toEqual([]);
+
+    cmd!.ended(Exit.void);
+
+    expect(slice.log(2)).toEqual([expect.objectContaining({ kind: "cmd-end", tag: "Go", seq: 3 })]);
+    expect(slice.log()).toEqual(slice.log(2));
   });
 
   it("cuts a long payload", () => {

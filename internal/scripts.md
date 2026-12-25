@@ -76,6 +76,13 @@ history is not touched. The window never comes to the front and has no dock
 icon. It keeps rendering while covered, minimised or on another Space, and DOM
 focus events fire in the background. `pnpm drive help` lists every command.
 
+Use `overlay`, `palette` and `setup` with `state`, `dispatch` or `log` to
+inspect a slice of the chrome loop. For example, `pnpm drive state overlay
+state` reads the same value as `pnpm drive state chrome overlay.state`.
+Merged logs, `settle` and perf count the loop once. With `eval`, `keys`
+and `shot` the same names target the child documents, which only exist
+after their first use. Check `pnpm drive targets` for visibility.
+
 A few paths need native focus, which cannot be emulated: the palette's `blur`
 dismiss, the setup wizard's `focus` handler, and insert mode on a focused page
 field. Run `pnpm drive raise` before testing those.

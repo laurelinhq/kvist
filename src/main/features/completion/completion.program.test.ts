@@ -2,13 +2,11 @@ import { expect, test } from "vite-plus/test";
 import { init, Msg, update } from "./completion.program";
 
 const state = {
-  candidates: [{ label: "a", value: "a" }],
-  index: -1,
   anchor: { x: 0, y: 0, width: 100, height: 20 },
   grow: "down" as const,
 };
 
-test("the list mirrors what the chrome sent, and null hides it", () => {
+test("the view follows the anchor, and null hides it", () => {
   const shown = update(Msg.cases.CompletionChanged.make({ state }), init).model;
 
   expect(shown.state).toEqual(state);
@@ -22,6 +20,13 @@ test("a measure keeps the height and the shadow's reach", () => {
 
   expect(measured.height).toBe(60);
   expect(measured.reach).toEqual(reach);
+});
+
+test("a new chrome document cannot inherit the last list or measurements", () => {
+  const shown = update(Msg.cases.CompletionChanged.make({ state }), init).model;
+  const measured = update(Msg.cases.CompletionMeasured.make({ height: 42, reach }), shown).model;
+
+  expect(update(Msg.cases.CompletionReset.make({}), measured).model).toEqual(init);
 });
 
 test("a zero height keeps the last measure, shadow and all", () => {

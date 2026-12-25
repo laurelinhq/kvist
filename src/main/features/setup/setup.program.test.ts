@@ -63,6 +63,7 @@ const opened = (): Model => {
   return update(Msg.cases.SetupOptionsLoaded.make({ options }), first).model;
 };
 
+const draft = { choices, touched: ["omnibox"] as const };
 const toPage = VimMsg.cases.ModeRequested.make({ mode: "normal" });
 
 describe("setup", () => {
@@ -85,7 +86,7 @@ describe("setup", () => {
   });
 
   test("a change is previewed, and only the latest preview is shown", () => {
-    const changed = update(Msg.cases.SetupChoicesChanged.make({ choices }), opened());
+    const changed = update(Msg.cases.SetupChoicesChanged.make(draft), opened());
     const [preview] = changed.cmds;
 
     expect(preview !== undefined && Cmd.guards.PreviewSetup(preview)).toBe(true);
@@ -157,7 +158,10 @@ describe("setup", () => {
 
   test("a half-typed search URL still previews the rest", () => {
     const changed = update(
-      Msg.cases.SetupChoicesChanged.make({ choices: { ...choices, searchUrl: "https://x" } }),
+      Msg.cases.SetupChoicesChanged.make({
+        ...draft,
+        choices: { ...choices, searchUrl: "https://x" },
+      }),
       opened(),
     );
 
@@ -165,7 +169,7 @@ describe("setup", () => {
   });
 
   test("Finish writes the choices, then closes and hands the keyboard to the page", () => {
-    const finished = update(Msg.cases.SetupFinished.make({ choices }), opened());
+    const finished = update(Msg.cases.SetupFinished.make(draft), opened());
 
     expect(finished.model.saving).toBe(true);
     const [write] = finished.cmds;
@@ -187,7 +191,7 @@ describe("setup", () => {
 
   test("Finish refuses bad choices and says why", () => {
     const refused = update(
-      Msg.cases.SetupFinished.make({ choices: { ...choices, searchUrl: "https://x" } }),
+      Msg.cases.SetupFinished.make({ ...draft, choices: { ...choices, searchUrl: "https://x" } }),
       opened(),
     );
 
@@ -244,13 +248,13 @@ describe("setup", () => {
       update(Msg.cases.SetupOpened.make({ active: options.choices }), init).model,
     ).model;
 
-    const saving = update(Msg.cases.SetupFinished.make({ choices }), reopen).model;
+    const saving = update(Msg.cases.SetupFinished.make(draft), reopen).model;
 
     expect(update(Msg.cases.SetupCancelled.make({}), saving).model).toEqual(saving);
   });
 
   test("a failed write keeps the wizard open with the reason", () => {
-    const saving = update(Msg.cases.SetupFinished.make({ choices }), opened()).model;
+    const saving = update(Msg.cases.SetupFinished.make(draft), opened()).model;
     const failed = update(Msg.cases.SetupNotSaved.make({ reason: "disk full" }), saving);
 
     expect(failed.model).toMatchObject({ open: true, saving: false, error: "disk full" });
@@ -260,7 +264,7 @@ describe("setup", () => {
   });
 
   test("a config.toml written meanwhile wins: the wizard closes without saving", () => {
-    const saving = update(Msg.cases.SetupFinished.make({ choices }), opened()).model;
+    const saving = update(Msg.cases.SetupFinished.make(draft), opened()).model;
     const superseded = update(Msg.cases.SetupSuperseded.make({ reason: "exists" }), saving);
 
     expect(superseded.model.open).toBe(false);
@@ -270,10 +274,61 @@ describe("setup", () => {
     ]);
   });
 
-  test("nothing previews or saves while a save is in flight", () => {
-    const saving = update(Msg.cases.SetupFinished.make({ choices }), opened()).model;
+  test("recovery keeps the preview without replacing the original or repeating a write", () => {
+    const changed = update(Msg.cases.SetupChoicesChanged.make(draft), opened()).model;
+    expect(changed.resume).toEqual(draft);
+    expect(changed.options?.choices).toEqual(options.choices);
 
-    expect(update(Msg.cases.SetupChoicesChanged.make({ choices }), saving).cmds).toEqual([]);
+    const saving = update(Msg.cases.SetupFinished.make(draft), changed).model;
+    expect(saving.resume).toEqual(draft);
+    expect(update(Msg.cases.SetupFinished.make(draft), saving).cmds).toEqual([]);
+    expect(update(Msg.cases.SetupWritten.make({}), saving).model.resume).toBeNull();
+  });
+
+  test.each(["first-run", "reopen"] as const)(
+    "losing the %s wizard reverts the preview without a write",
+    (mode) => {
+      const active = { ...opened(), options: { ...options, mode } };
+      const lost = update(Msg.cases.SetupViewLost.make({}), active);
+
+      expect(lost.model).toMatchObject({ open: false, saving: false, resume: null });
+      expect(lost.cmds).toEqual([]);
+      expect(lost.msgs).toContainEqual(
+        ConfigMsg.cases.PreviewEnded.make({ owner: "setup", saved: false }),
+      );
+
+      const late = update(
+        Msg.cases.SetupPreviewLoaded.make({ config: DEFAULT_CONFIG, revision: active.revision }),
+        lost.model,
+      );
+
+      expect(late.msgs).toEqual([]);
+    },
+  );
+
+  test("losing the wizard does not interrupt or repeat a write", () => {
+    const saving = update(Msg.cases.SetupFinished.make(draft), opened()).model;
+    const lost = update(Msg.cases.SetupViewLost.make({}), saving);
+
+    expect(lost.model).toMatchObject({ open: false, saving: true });
+    expect(lost.cmds).toEqual([]);
+    expect(lost.msgs).toEqual([toPage]);
+    expect(update(Msg.cases.SetupOpened.make({}), lost.model).model).toBe(lost.model);
+    expect(update(Msg.cases.SetupWritten.make({}), lost.model).msgs).toEqual([
+      ConfigMsg.cases.PreviewEnded.make({ owner: "setup", saved: true }),
+    ]);
+
+    const failed = update(Msg.cases.SetupNotSaved.make({ reason: "disk full" }), lost.model);
+    expect(failed.model).toMatchObject({ open: false, saving: false });
+    expect(failed.msgs).toContainEqual(
+      ConfigMsg.cases.PreviewEnded.make({ owner: "setup", saved: false }),
+    );
+  });
+
+  test("nothing previews or saves while a save is in flight", () => {
+    const saving = update(Msg.cases.SetupFinished.make(draft), opened()).model;
+
+    expect(update(Msg.cases.SetupChoicesChanged.make(draft), saving).cmds).toEqual([]);
     expect(update(Msg.cases.SetupSkipped.make({}), saving).cmds).toEqual([]);
   });
 });

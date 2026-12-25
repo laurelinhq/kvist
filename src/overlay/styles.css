@@ -8,6 +8,8 @@
 @import "../shared/styles/reset.css";
 @import "../shared/styles/tokens.css";
 @import "../shared/styles/icons.css";
+@import "../shared/icons/Icon.css";
+@import "../shared/completion/CompletionMenu.css";
 
 @layer kvist.reset {
   html,

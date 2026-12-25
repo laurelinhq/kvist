@@ -33,33 +33,6 @@
     },
     {
       "kind": "bundle",
-      "name": "preload-overlay",
-      "source": {
-        "file": "dist/preload/overlay.cjs"
-      },
-      "max": 1024,
-      "why": "A port forwarder."
-    },
-    {
-      "kind": "bundle",
-      "name": "preload-palette",
-      "source": {
-        "file": "dist/preload/palette.cjs"
-      },
-      "max": 1024,
-      "why": "A port forwarder."
-    },
-    {
-      "kind": "bundle",
-      "name": "preload-setup",
-      "source": {
-        "file": "dist/preload/setup.cjs"
-      },
-      "max": 1024,
-      "why": "A port forwarder."
-    },
-    {
-      "kind": "bundle",
       "name": "chrome",
       "source": {
         "entry": "index.html"
@@ -71,7 +44,8 @@
       "kind": "bundle",
       "name": "overlay",
       "source": {
-        "entry": "overlay.html"
+        "entry": "overlay.html",
+        "lazy": "src/overlay/App.svelte"
       },
       "max": 261120,
       "why": "The completion overlay, made on first use."
@@ -80,7 +54,8 @@
       "kind": "bundle",
       "name": "palette",
       "source": {
-        "entry": "palette.html"
+        "entry": "palette.html",
+        "lazy": "src/palette/App.svelte"
       },
       "max": 266240,
       "why": "The command palette, made on first use."
@@ -89,7 +64,8 @@
       "kind": "bundle",
       "name": "setup",
       "source": {
-        "entry": "setup.html"
+        "entry": "setup.html",
+        "lazy": "src/setup/App.svelte"
       },
       "max": 276480,
       "why": "The setup wizard, made on first run."

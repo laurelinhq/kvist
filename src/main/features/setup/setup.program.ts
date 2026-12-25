@@ -1,7 +1,13 @@
 import { Schema } from "effect";
 import { DEFAULT_SETTINGS } from "../../../shared/config";
 import { UserConfig } from "../../../shared/schema/config";
-import { RecipeOption, SetupChoices, SetupMode, SetupOptions } from "../../../shared/schema/setup";
+import {
+  RecipeOption,
+  SetupChoices,
+  SetupDraft,
+  SetupMode,
+  SetupOptions,
+} from "../../../shared/schema/setup";
 import { initialChoices } from "../../../shared/setup";
 import { next, type Next } from "../../../shared/tea/program";
 import { choicesProblem, isSearchUrl } from "../../setup-files";
@@ -15,6 +21,8 @@ export interface Model {
   /** Bumped on every opening, so the document starts over. */
   readonly seq: number;
   readonly options: SetupOptions | null;
+  /** Recover the draft without changing the original choices used to patch files. */
+  readonly resume: SetupDraft | null;
   /** The latest preview asked for. An older one that lands late is dropped. */
   readonly revision: number;
   readonly saving: boolean;
@@ -26,6 +34,7 @@ export const init: Model = {
   open: false,
   seq: 0,
   options: null,
+  resume: null,
   revision: 0,
   saving: false,
   error: null,
@@ -34,12 +43,13 @@ export const init: Model = {
 export const Msg = Schema.TaggedUnion({
   SetupOpened: { active: Schema.optionalKey(SetupChoices) },
   SetupOptionsLoaded: { options: SetupOptions },
-  SetupChoicesChanged: { choices: SetupChoices },
+  SetupChoicesChanged: SetupDraft.fields,
   SetupPreviewLoaded: { config: UserConfig, revision: Schema.Int },
   SetupPreviewFailed: { reason: Schema.String, revision: Schema.Int },
-  SetupFinished: { choices: SetupChoices },
+  SetupFinished: SetupDraft.fields,
   SetupSkipped: {},
   SetupCancelled: {},
+  SetupViewLost: {},
   SetupWritten: {},
   SetupNotSaved: { reason: Schema.String },
   /** A config.toml appeared while first-run setup was up. The user's file wins. */
@@ -75,7 +85,7 @@ function selection(model: Model, choices: SetupChoices): RecipeOption | undefine
   return model.options?.recipes.find((option) => option.id === choices.recipe);
 }
 
-function preview(model: Model, choices: SetupChoices): Result {
+function preview(model: Model, { choices, touched }: SetupDraft): Result {
   if (!model.open || model.saving || model.options === null) return next(model);
 
   const shown = isSearchUrl(choices.searchUrl)
@@ -87,7 +97,7 @@ function preview(model: Model, choices: SetupChoices): Result {
   if (recipe === undefined) return next(model);
   const revision = model.revision + 1;
 
-  return next({ ...model, revision }, [
+  return next({ ...model, revision, resume: { choices: shown, touched } }, [
     Cmd.cases.PreviewSetup.make({
       mode: model.options.mode,
       choices: shown,
@@ -99,7 +109,7 @@ function preview(model: Model, choices: SetupChoices): Result {
   ]);
 }
 
-function save(model: Model, choices: SetupChoices): Result {
+function save(model: Model, { choices, touched }: SetupDraft): Result {
   if (!model.open || model.saving || model.options === null) return next(model);
   const problem = choicesProblem(choices, model.options);
   const recipe = selection(model, choices);
@@ -110,7 +120,7 @@ function save(model: Model, choices: SetupChoices): Result {
     return next({ ...model, error }, [], [warn(error)]);
   }
 
-  return next({ ...model, saving: true, error: null }, [
+  return next({ ...model, saving: true, error: null, resume: { choices, touched } }, [
     Cmd.cases.WriteSetup.make({
       mode: model.options.mode,
       choices,
@@ -130,7 +140,7 @@ function skip(model: Model): Result {
   if (choices === undefined || recipe === undefined) return next(model);
 
   return next(
-    { ...model, saving: true, error: null },
+    { ...model, saving: true, error: null, resume: { choices, touched: [] } },
     [
       Cmd.cases.WriteSetup.make({
         mode: "first-run",
@@ -144,14 +154,23 @@ function skip(model: Model): Result {
   );
 }
 
-const close = (model: Model): Model => ({ ...model, open: false, saving: false, error: null });
+const close = (model: Model): Model => ({
+  ...model,
+  open: false,
+  saving: false,
+  error: null,
+  resume: null,
+});
 
 const PREVIEW_OWNER = "setup";
 const toPage = VimMsgs.cases.ModeRequested.make({ mode: "normal" });
+const revertPreview = ConfigMsgs.cases.PreviewEnded.make({ owner: PREVIEW_OWNER, saved: false });
 
 export function update(msg: Msg, model: Model): Result {
   return Msg.match(msg, {
     SetupOpened: ({ active }) => {
+      if (model.saving) return next(model);
+
       const load =
         active === undefined
           ? Cmd.cases.LoadSetupOptions.make({})
@@ -160,12 +179,13 @@ export function update(msg: Msg, model: Model): Result {
       return next({ ...init, open: true, seq: model.seq + 1, revision: model.revision }, [load]);
     },
     SetupOptionsLoaded: ({ options }) => {
+      if (!model.open) return next(model);
       const loaded = { ...model, options };
       const choices = initialChoices(options);
 
-      return choices === undefined ? next(loaded) : preview(loaded, choices);
+      return choices === undefined ? next(loaded) : preview(loaded, { choices, touched: [] });
     },
-    SetupChoicesChanged: ({ choices }) => preview(model, choices),
+    SetupChoicesChanged: ({ choices, touched }) => preview(model, { choices, touched }),
     SetupPreviewLoaded: ({ config, revision }) =>
       model.open && !model.saving && revision === model.revision
         ? next(
@@ -178,33 +198,37 @@ export function update(msg: Msg, model: Model): Result {
       !model.open || model.saving || revision !== model.revision || reason === model.error
         ? next(model)
         : next({ ...model, error: reason }, [], [warn(reason)]),
-    SetupFinished: ({ choices }) => save(model, choices),
+    SetupFinished: ({ choices, touched }) => save(model, { choices, touched }),
     SetupSkipped: () => skip(model),
     SetupCancelled: () =>
-      model.options?.mode === "reopen" && !model.saving
-        ? next(
+      model.open && model.options?.mode === "reopen" && !model.saving
+        ? next(close(model), [], [revertPreview, toPage])
+        : next(model),
+    SetupViewLost: () => {
+      if (!model.open) return next(model);
+
+      return model.saving
+        ? next({ ...model, open: false, resume: null }, [], [toPage])
+        : next(
             close(model),
             [],
-            [ConfigMsgs.cases.PreviewEnded.make({ owner: PREVIEW_OWNER, saved: false }), toPage],
-          )
-        : next(model),
+            [revertPreview, toPage, warn("setup could not open; preview reverted")],
+          );
+    },
     SetupWritten: () =>
       next(
         close(model),
         [],
-        [ConfigMsgs.cases.PreviewEnded.make({ owner: PREVIEW_OWNER, saved: true }), toPage],
-      ),
-    SetupNotSaved: ({ reason }) =>
-      next({ ...model, saving: false, error: reason }, [], [warn(reason)]),
-    SetupSuperseded: ({ reason }) =>
-      next(
-        close(model),
-        [],
         [
-          ConfigMsgs.cases.PreviewEnded.make({ owner: PREVIEW_OWNER, saved: false }),
-          toPage,
-          warn(reason),
+          ConfigMsgs.cases.PreviewEnded.make({ owner: PREVIEW_OWNER, saved: true }),
+          ...(model.open ? [toPage] : []),
         ],
       ),
+    SetupNotSaved: ({ reason }) =>
+      model.open
+        ? next({ ...model, saving: false, error: reason }, [], [warn(reason)])
+        : next(close(model), [], [revertPreview, warn(reason)]),
+    SetupSuperseded: ({ reason }) =>
+      next(close(model), [], [revertPreview, ...(model.open ? [toPage] : []), warn(reason)]),
   });
 }

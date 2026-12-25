@@ -105,6 +105,14 @@ describe("events from main are Msgs", () => {
   });
 });
 
+test("a palette resize preserves the draft and a close clears it", () => {
+  const opening = E.PaletteOpened.make({ text: ":", seq: 1, size: undefined });
+  const first = run([opening]).model;
+
+  expect(run([opening], first).model.palette).toBe(first.palette);
+  expect(run([E.PaletteClosed.make({})], first).model.palette.opening).toBeNull();
+});
+
 describe("the downloads panel", () => {
   test("the first list is history, not a settle; a later settle lingers and is pinned by :downloads", () => {
     const first = run([E.DownloadsChanged.make({ downloads: [row(1, "completed")] })]);

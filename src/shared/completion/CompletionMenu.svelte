@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { surfacePaint } from "../perf/frames";
   import type { Attachment } from "svelte/attachments";
-  import "./CompletionMenu.css";
   import Icon from "../icons/Icon.svelte";
   import { kindBadge, kindBadgeStyle, kindIcon } from "./badge";
   import type { CompletionCandidate, CompletionGrow } from "../schema/completion";
@@ -10,10 +10,12 @@
     index,
     grow = "down",
     onaccept,
+    acceptOnPress = false,
   }: {
     candidates: CompletionCandidate[];
     index: number;
     grow?: CompletionGrow;
+    acceptOnPress?: boolean;
     onaccept: (candidate: CompletionCandidate) => void;
   } = $props();
 
@@ -39,16 +41,23 @@
     class={["kv-completion", { "is-up": grow === "up" }]}
     role="listbox"
     {@attach revealActive(index)}
+    {@attach surfacePaint}
   >
     {#each candidates as candidate, row (row)}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <li
-        class="kv-completion__item"
-        class:is-active={row === index}
+        class={["kv-completion__item", { "is-active": row === index }]}
         role="option"
         aria-selected={row === index}
         data-index={row}
-        onclick={() => onaccept(candidate)}
+        onpointerdown={(event) => {
+          if (!acceptOnPress || event.button !== 0) return;
+          event.preventDefault();
+          onaccept(candidate);
+        }}
+        onclick={(event) => {
+          if (!acceptOnPress || event.detail === 0) onaccept(candidate);
+        }}
       >
         <span class="kv-completion__badge" style={kindBadgeStyle(candidate)}
           ><Icon image={kindIcon(candidate)} glyph={kindBadge(candidate)} />{#if candidate.kind}<span

@@ -1,14 +1,15 @@
 import { Effect, Exit, Scope, Stream } from "effect";
-import { ChromeRpcs } from "../../shared/rpc/chrome";
+import { ChromeIntent, ChromeRpcs } from "../../shared/rpc/chrome";
 import { openClient, receivePort } from "../../shared/rpc/client";
-import { injectUserCss } from "../../shared/inject-css";
+import { ChildDocuments } from "./child-documents";
+import type { ChildRequest } from "../../shared/schema/surface";
 import type { CompletionCandidate } from "../../shared/schema/completion";
 import { interpretAll, interpretersFor, type Store } from "../../shared/tea/store";
 import * as Bookmarks from "../features/bookmarks/bookmarks.program";
 import * as Downloads from "../features/downloads/downloads.program";
 import * as Layout from "../features/layout/layout.program";
 import * as Link from "../features/link/link.program";
-import { type Cmd, type Model, Msg, program } from "./program";
+import { type Cmd, type Model, Msg, program, surfaceTags } from "./program";
 import { documentInspection, perfDocument } from "../../shared/agent-document";
 import { watchFrames } from "../../shared/perf/frames";
 import { inspectable } from "../../shared/tea/inspect";
@@ -23,6 +24,18 @@ const elements = new Map<string, HTMLElement>();
 /** Whoever showed the completion list last; a picked row goes to it. */
 let acceptCompletion: ((candidate: CompletionCandidate) => void) | null = null;
 
+const documentScope = Effect.runSync(Scope.make());
+const children = new ChildDocuments(documentScope);
+let connected = false;
+
+function prepared({ surface, id }: ChildRequest, ready: boolean): void {
+  app.dispatch(
+    Link.Msg.cases.IntentSent.make({
+      intent: ChromeIntent.cases.ChildPrepared.make({ surface, id, ready }),
+    }),
+  );
+}
+
 const interpreter = interpretersFor<Msg, Cmd, never, never>();
 
 const interpret = interpretAll<Msg, Cmd, never, never>([
@@ -33,7 +46,29 @@ const interpret = interpretAll<Msg, Cmd, never, never>([
           Effect.flatMap((rpc) => rpc.Dispatch(intent)),
           Effect.ignore,
         ),
-      InjectCss: ({ css }) => Effect.sync(() => injectUserCss(css)),
+      InjectCss: ({ css }) =>
+        Effect.sync(() => {
+          children.applyCss(css);
+
+          if (!connected) {
+            connected = true;
+            app.dispatch(
+              Link.Msg.cases.IntentSent.make({
+                intent: ChromeIntent.cases.ChromeConnected.make({}),
+              }),
+            );
+          }
+        }),
+      OpenChild: ({ request }) =>
+        Effect.sync(() => {
+          if (!children.open(request)) prepared(request, false);
+        }),
+      MountChild: ({ request }) =>
+        Effect.promise(async () => {
+          const ready = await children.mount(request).catch(() => false);
+          prepared(request, ready);
+        }),
+      ForgetChild: ({ request }) => Effect.sync(() => children.forget(request)),
       FocusElement: ({ name }) => Effect.sync(() => elements.get(name)?.focus()),
       AcceptCompletion: ({ candidate }) => Effect.sync(() => acceptCompletion?.(candidate)),
     }),
@@ -77,11 +112,8 @@ const interpret = interpretAll<Msg, Cmd, never, never>([
 // so a slice that did not change does not propagate.
 let model = $state.raw<Model>(program.init.model);
 
-/** Lives as long as the document; nothing in the chrome outlives it. */
-const documentScope = Effect.runSync(Scope.make());
-
 const store: Store<Model, Msg> = Effect.runSync(
-  inspectable("chrome", Msg, documentInspection(), program, interpret).pipe(
+  inspectable("chrome", Msg, documentInspection(), program, interpret, surfaceTags).pipe(
     Scope.provide(documentScope),
   ),
 );
@@ -120,7 +152,9 @@ export const app = {
 /** Questions main answers, for completion sources; components never hold the client. */
 export const queries = {
   omniboxSuggestions: (query: string) =>
-    client.then((rpc) => Effect.runPromise(rpc.OmniboxSuggestions({ query }))),
+    client.then((rpc) => Effect.runPromise(rpc.OmniboxSuggestions({ query, source: "omnibox" }))),
+  paletteSuggestions: (query: string) =>
+    client.then((rpc) => Effect.runPromise(rpc.OmniboxSuggestions({ query, source: "palette" }))),
   commandCompletions: (line: string) =>
     client.then((rpc) => Effect.runPromise(rpc.CommandCompletions({ line }))),
 };

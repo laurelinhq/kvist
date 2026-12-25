@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { ChildRequest } from "../../../shared/schema/surface";
 import { ChromeIntent } from "../../../shared/rpc/chrome";
 import { CompletionCandidate } from "../../../shared/schema/completion";
 import { next, type Next } from "../../../shared/tea/program";
@@ -12,17 +13,21 @@ export interface Model {
 export const init: Model = { sent: 0 };
 
 export const Msg = Schema.TaggedUnion({
+  ChildRequested: { request: ChildRequest },
+  ChildLoaded: { request: ChildRequest },
+  ChildRetired: { request: ChildRequest },
   /** A button, a key or an input asked main for something. */
   IntentSent: { intent: ChromeIntent },
   /** Main asks the chrome to focus its own omnibox; main only moves window focus. */
   OmniboxFocusRequested: {},
-  /** A row clicked in the overlay, relayed back by main. */
-  CompletionPicked: { candidate: CompletionCandidate },
 });
 
 export type Msg = typeof Msg.Type;
 
 export const Cmd = Schema.TaggedUnion({
+  OpenChild: { request: ChildRequest },
+  MountChild: { request: ChildRequest },
+  ForgetChild: { request: ChildRequest },
   SendToMain: { intent: ChromeIntent },
   InjectCss: { css: Schema.String },
   FocusElement: { name: Schema.String },
@@ -35,6 +40,9 @@ export const send = (intent: ChromeIntent): Cmd => Cmd.cases.SendToMain.make({ i
 
 export function update(msg: Msg, model: Model): Next<Model, LayoutMsg, Cmd> {
   return Msg.match(msg, {
+    ChildRequested: ({ request }) => next(model, [Cmd.cases.OpenChild.make({ request })]),
+    ChildLoaded: ({ request }) => next(model, [Cmd.cases.MountChild.make({ request })]),
+    ChildRetired: ({ request }) => next(model, [Cmd.cases.ForgetChild.make({ request })]),
     IntentSent: ({ intent }) => next({ sent: model.sent + 1 }, [send(intent)]),
     // Summoned too: a hidden omnibox has no input to focus until it renders.
     OmniboxFocusRequested: () =>
@@ -43,7 +51,5 @@ export function update(msg: Msg, model: Model): Next<Model, LayoutMsg, Cmd> {
         [Cmd.cases.FocusElement.make({ name: "omnibox" })],
         [LayoutMsg.cases.OmniboxSummoned.make({})],
       ),
-    CompletionPicked: ({ candidate }) =>
-      next(model, [Cmd.cases.AcceptCompletion.make({ candidate })]),
   });
 }

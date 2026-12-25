@@ -12,9 +12,13 @@ import {
 } from "../schema/browser";
 import {
   CompletionCandidate,
-  CompletionOverlayState,
+  CompletionGeometry,
+  CompletionInset,
+  CompletionReach,
   OmniboxSuggestion,
 } from "../schema/completion";
+import { SetupDraft, SetupOptions } from "../schema/setup";
+import { ChildRequest, Surface } from "../schema/surface";
 import { Bookmark } from "../schema/bookmarks";
 import { UserConfig } from "../schema/config";
 import { DownloadState } from "../schema/downloads";
@@ -27,6 +31,14 @@ const HexColor = Schema.String.check(
 
 /** What main tells the chrome. State-like events are replayed to a new subscriber. */
 export const ChromeEvent = Schema.TaggedUnion({
+  PaletteOpened: { text: Schema.String, seq: Schema.Int, size: Schema.UndefinedOr(Schema.String) },
+  PaletteClosed: {},
+  SetupOpened: { seq: Schema.Int, options: SetupOptions, draft: Schema.NullOr(SetupDraft) },
+  SetupStatus: { saving: Schema.Boolean, error: Schema.UndefinedOr(Schema.String) },
+  SetupClosed: {},
+  ChildRequested: { request: ChildRequest },
+  ChildLoaded: { request: ChildRequest },
+  ChildRetired: { request: ChildRequest },
   StateChanged: { state: BrowserState },
   ConfigChanged: { config: UserConfig },
   ModeChanged: { mode: Mode },
@@ -38,8 +50,7 @@ export const ChromeEvent = Schema.TaggedUnion({
   DownloadsToggled: {},
   MessageChanged: { message: Schema.NullOr(Message) },
   PromptChanged: { prompt: Schema.NullOr(PromptWire) },
-  /** A row clicked in the completion overlay, relayed back to accept. */
-  CompletionPicked: { candidate: CompletionCandidate },
+  CompletionInsetChanged: { inset: Schema.NullOr(CompletionInset) },
   /** `:bookmarks`: open the panel with an empty filter. Main has already focused the chrome. */
   BookmarksOpenRequested: {},
   /** A bookmark was added or removed anywhere; an open panel asks for its rows again. */
@@ -51,6 +62,16 @@ export type ChromeEvent = typeof ChromeEvent.Type;
 
 /** What the chrome asks of main. */
 export const ChromeIntent = Schema.TaggedUnion({
+  PaletteSubmitted: { text: Schema.String },
+  PalettePicked: { candidate: CompletionCandidate },
+  PaletteCommand: { line: Schema.String },
+  PaletteDismissed: {},
+  SetupChoicesChanged: SetupDraft.fields,
+  SetupFinished: SetupDraft.fields,
+  SetupSkipped: {},
+  SetupCancelled: {},
+  ChromeConnected: {},
+  ChildPrepared: { surface: Surface, id: Schema.Int, ready: Schema.Boolean },
   /** `radius` rounds the page's corners, so it fits a rounded frame. */
   ContentRectMeasured: { rect: Rect, radius: Schema.Number },
   /** What the chrome painted, so a resize shows the theme's colour before the next frame. */
@@ -75,8 +96,9 @@ export const ChromeIntent = Schema.TaggedUnion({
   BookmarkRemoveRequested: { id: Schema.Int },
   /** An answer for the prompt with this id; anything else is stale and ignored. */
   PromptAnswered: { id: Schema.Int, allow: Schema.Boolean },
-  /** What the completion overlay should show, or null to close it. */
-  CompletionOverlayChanged: { state: Schema.NullOr(CompletionOverlayState) },
+  CompletionOverlayChanged: { state: Schema.NullOr(CompletionGeometry) },
+  CompletionMeasured: { height: Schema.Finite, reach: CompletionReach },
+  ChromeFocusRequested: {},
   /** The slot kept for the window's buttons, or null when the chrome shows none. */
   WindowControlsMeasured: { rect: Schema.NullOr(Rect) },
   WindowControlPressed: { control: WindowControl },
@@ -88,7 +110,7 @@ export class ChromeRpcs extends RpcGroup.make(
   Rpc.make("Subscribe", { success: ChromeEvent, stream: true }),
   Rpc.make("Dispatch", { payload: ChromeIntent }),
   Rpc.make("OmniboxSuggestions", {
-    payload: { query: Schema.String },
+    payload: { query: Schema.String, source: Schema.Literals(["omnibox", "palette"]) },
     success: Schema.Array(OmniboxSuggestion),
   }),
   Rpc.make("CommandCompletions", {

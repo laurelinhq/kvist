@@ -1,17 +1,15 @@
 import { Schema } from "effect";
-import { SetupIntent } from "../shared/rpc/setup";
+import { ChromeIntent } from "../shared/rpc/chrome";
+import { type Cmd, send } from "../renderer/features/link/link.program";
 import { Appearance, InputMode } from "../shared/schema/config";
 import { Region } from "../shared/schema/layout";
-import { Density, SetupOptions } from "../shared/schema/setup";
+import { Density, type RecipeField, SetupDraft, SetupOptions } from "../shared/schema/setup";
 import { choicesFor, initialChoices, SEARCH_ENGINES, type SetupChoices } from "../shared/setup";
-import { next, type Next, type Program } from "../shared/tea/program";
+import { next, type Next } from "../shared/tea/program";
 
 export const STEPS = ["recipe", "colors", "input", "urlbar", "tabs", "search", "done"] as const;
 
 export type Step = (typeof STEPS)[number];
-
-/** The choices a recipe brings. Picking one by hand keeps it through a later recipe change. */
-type RecipeField = "colorscheme" | "appearance" | "inputMode" | "omnibox" | "tabs";
 
 export interface Model {
   /** The opening this document is showing; a new one starts over. */
@@ -38,9 +36,9 @@ export const init: Model = {
 };
 
 export const Msg = Schema.TaggedUnion({
-  Opened: { seq: Schema.Int, options: SetupOptions },
-  Status: { saving: Schema.Boolean, error: Schema.UndefinedOr(Schema.String) },
-  CssChanged: { css: Schema.String },
+  SetupOpened: { seq: Schema.Int, options: SetupOptions, draft: Schema.NullOr(SetupDraft) },
+  SetupStatus: { saving: Schema.Boolean, error: Schema.UndefinedOr(Schema.String) },
+  SetupClosed: {},
   RecipePicked: { id: Schema.String },
   ColorschemePicked: { id: Schema.String },
   AppearancePicked: { appearance: Appearance },
@@ -61,17 +59,9 @@ export const Msg = Schema.TaggedUnion({
 
 export type Msg = typeof Msg.Type;
 
-export const Cmd = Schema.TaggedUnion({
-  InjectCss: { css: Schema.String },
-  SendToMain: { intent: SetupIntent },
-});
-
-export type Cmd = typeof Cmd.Type;
-
 type Result = Next<Model, never, Cmd>;
 
-const I = SetupIntent.cases;
-const send = (intent: SetupIntent): Cmd => Cmd.cases.SendToMain.make({ intent });
+const I = ChromeIntent.cases;
 
 export const stepOf = (model: Model): Step => STEPS[model.step] ?? "recipe";
 
@@ -82,7 +72,7 @@ const isEngine = (url: string): boolean => SEARCH_ENGINES.some((engine) => engin
 
 function change(model: Model, choices: SetupChoices, touched = model.touched): Result {
   return next({ ...model, choices, touched, error: undefined }, [
-    send(I.ChoicesChanged.make({ choices })),
+    send(I.SetupChoicesChanged.make({ choices, touched })),
   ]);
 }
 
@@ -114,18 +104,26 @@ function forward(model: Model): Result {
   if (model.step < STEPS.length - 1)
     return next({ ...model, step: model.step + 1, error: undefined });
 
-  return next({ ...model, error: undefined }, [send(I.Finished.make({ choices: model.choices }))]);
+  return next({ ...model, error: undefined }, [
+    send(I.SetupFinished.make({ choices: model.choices, touched: model.touched })),
+  ]);
 }
 
-function opened(model: Model, seq: number, options: SetupOptions): Result {
+function opened(
+  model: Model,
+  seq: number,
+  options: SetupOptions,
+  draft: SetupDraft | null,
+): Result {
   if (seq === model.seq) return next({ ...model, options });
-  const choices = initialChoices(options) ?? null;
+  const choices = draft?.choices ?? initialChoices(options) ?? null;
 
   return next({
     ...init,
     seq,
     options,
     choices,
+    touched: draft?.touched ?? init.touched,
     customSearch: choices !== null && !isEngine(choices.searchUrl),
   });
 }
@@ -148,14 +146,14 @@ const isEdit = Schema.is(
   ]),
 );
 
-function update(msg: Msg, model: Model): Result {
+export function update(msg: Msg, model: Model): Result {
   if (model.saving && isEdit(msg)) return next(model);
 
   return Msg.match(msg, {
-    Opened: ({ seq, options }) => opened(model, seq, options),
-    Status: ({ saving, error }) =>
+    SetupOpened: ({ seq, options, draft }) => opened(model, seq, options, draft),
+    SetupStatus: ({ saving, error }) =>
       next({ ...model, saving, error: error ?? (saving ? undefined : model.error) }),
-    CssChanged: ({ css }) => next(model, [Cmd.cases.InjectCss.make({ css })]),
+    SetupClosed: () => next(init),
     RecipePicked: ({ id }) => pickRecipe(model, id),
     ColorschemePicked: ({ id }) => pick(model, "colorscheme", id),
     AppearancePicked: ({ appearance }) => pick(model, "appearance", appearance),
@@ -176,12 +174,12 @@ function update(msg: Msg, model: Model): Result {
       if (model.step > 0) return next({ ...model, step: model.step - 1, error: undefined });
 
       return model.options?.mode === "reopen"
-        ? next(model, [send(I.Cancelled.make({}))])
+        ? next(model, [send(I.SetupCancelled.make({}))])
         : next(model);
     },
-    SkipRequested: () => (model.saving ? next(model) : next(model, [send(I.Skipped.make({}))])),
-    CancelRequested: () => (model.saving ? next(model) : next(model, [send(I.Cancelled.make({}))])),
+    SkipRequested: () =>
+      model.saving ? next(model) : next(model, [send(I.SetupSkipped.make({}))]),
+    CancelRequested: () =>
+      model.saving ? next(model) : next(model, [send(I.SetupCancelled.make({}))]),
   });
 }
-
-export const program: Program<Model, Msg, Cmd> = { init: next(init), update };

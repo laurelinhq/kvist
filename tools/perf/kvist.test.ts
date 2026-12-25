@@ -1,6 +1,23 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test } from "vite-plus/test";
-import { pollUntil } from "./kvist.ts";
+import { calibrateClock, pollUntil } from "./kvist.ts";
+
+test("calibrates a remote clock using the shortest round trip", async () => {
+  const local = [100, 120, 130, 132, 140, 150, 160, 170, 180, 190];
+  const remote = [85, 106, 115, 135, 155];
+
+  const clock = await calibrateClock(
+    async () => remote.shift(),
+    () => local.shift()!,
+  );
+
+  expect(clock).toEqual({ roundTrip: 2, offset: -25 });
+  expect(100 - clock.offset - 120).toBe(5);
+});
+
+test("rejects a clock with no usable reading", async () => {
+  await expect(calibrateClock(async () => null)).rejects.toThrow("could not calibrate");
+});
 
 test("pollUntil resolves when a check passes", async () => {
   let checks = 0;

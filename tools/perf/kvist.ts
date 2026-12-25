@@ -145,6 +145,17 @@ export class Kvist {
     return id;
   }
 
+  async openSetup(): Promise<void> {
+    await this.dispatch("chrome", {
+      _tag: "IntentSent",
+      intent: { _tag: "CommandEntered", line: "setup" },
+    });
+  }
+
+  async cancelSetup(): Promise<void> {
+    await this.dispatch("main", { _tag: "SetupCancelled" });
+  }
+
   async closeTab(id: number): Promise<void> {
     await this.dispatch("main", { _tag: "TabCloseRequested", id });
   }
@@ -255,6 +266,28 @@ export class Kvist {
       this.#options.traceFailed?.(`${path}: ${String(error)}`);
     }
   }
+}
+
+export const epochNow = (): number => performance.timeOrigin + performance.now();
+
+/** Align a remote paint clock with the runner's clock. The shortest round limits the error. */
+export async function calibrateClock(read: () => Promise<unknown>, now = epochNow) {
+  let best = { roundTrip: Infinity, offset: 0 };
+
+  for (let i = 0; i < 5; i++) {
+    const sent = now();
+    const remote = await read();
+    const received = now();
+    const roundTrip = received - sent;
+
+    if (typeof remote === "number" && Number.isFinite(remote) && roundTrip < best.roundTrip) {
+      best = { roundTrip, offset: remote - (sent + received) / 2 };
+    }
+  }
+
+  if (!Number.isFinite(best.roundTrip)) throw new Error("could not calibrate the paint clock");
+
+  return best;
 }
 
 export async function pollUntil(

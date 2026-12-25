@@ -313,15 +313,7 @@ export default defineConfig({
           },
         },
       },
-      // index is the chrome's bridge; page runs in every tab and exposes
-      // nothing; overlay, palette and setup back their own views.
-      preload: [
-        preload("index"),
-        preload("page"),
-        preload("overlay"),
-        preload("palette"),
-        preload("setup"),
-      ],
+      preload: [preload("index"), preload("page")],
     }),
   ],
 });
