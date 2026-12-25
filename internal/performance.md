@@ -164,7 +164,10 @@ total browser memory.
 
 Open times include the Drive request through the first post-paint task
 for the expected content in the child document. Loading the HTML or
-settling the loop alone doesn't count.
+settling the loop alone doesn't count. The current runner calibrates the
+child's clock after the paint so it can compare the timestamp with the
+runner's request. The table records the original comparison, before this
+calibration was added.
 
 | Surface    | First open (ms) | Reopen (ms) |
 | ---------- | --------------- | ----------- |

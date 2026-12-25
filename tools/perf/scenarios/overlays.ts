@@ -1,4 +1,4 @@
-import type { Kvist, ProcessInfo } from "../kvist.ts";
+import { calibrateClock, epochNow, type Kvist, type ProcessInfo } from "../kvist.ts";
 import { sampleMemory } from "../metrics.ts";
 import type { Metrics } from "../results.ts";
 import { type Scenario, VIM_CONFIG } from "./scenario.ts";
@@ -10,25 +10,26 @@ const paint = `(() => {
   return mark && document.visibilityState === "visible" ? performance.timeOrigin + mark.startTime : 0;
 })()`;
 
-async function open(kvist: Kvist, name: Surface): Promise<number> {
+async function open(kvist: Kvist, name: Surface, stage: "cold" | "warm"): Promise<Metrics> {
   if (name === "overlay") {
     await kvist.keys(":", "tab");
     await kvist.settle();
   }
 
-  const start = performance.timeOrigin + performance.now();
+  if (stage === "warm") await kvist.evaluate(name, 'performance.clearMarks("kvist-surface")');
+  const start = epochNow();
 
   if (name === "setup") await kvist.openSetup();
   else if (name === "palette") await kvist.keys("o", "tab");
   else await kvist.keys("z", "chrome");
 
-  let elapsed = 0;
+  let paintedAt = 0;
   await kvist
     .until(async () => {
       const at = await kvist.evaluate(name, paint).catch(() => 0);
 
-      if (typeof at !== "number" || at <= start) return false;
-      elapsed = at - start;
+      if (typeof at !== "number" || at <= 0) return false;
+      paintedAt = at;
 
       return true;
     })
@@ -43,7 +44,19 @@ async function open(kvist: Kvist, name: Surface): Promise<number> {
       throw new Error(`${name} paint missing: ${JSON.stringify(state)}`, { cause });
     });
 
-  return elapsed;
+  const clock = await calibrateClock(() =>
+    kvist.evaluate(name, "performance.timeOrigin + performance.now()"),
+  );
+
+  const elapsed = paintedAt - clock.offset - start;
+
+  if (elapsed < -clock.roundTrip / 2) throw new Error(`${name} painted before the request`);
+
+  return {
+    [`open.${stage}`]: Math.max(0, elapsed),
+    [`clock.${stage}.offset`]: clock.offset,
+    [`clock.${stage}.roundTrip`]: clock.roundTrip,
+  };
 }
 
 async function close(kvist: Kvist, name: Surface): Promise<void> {
@@ -95,14 +108,14 @@ function scenario(name: Surface): Scenario {
       const layout = name === "palette" ? '[layout.omnibox]\nregion = "floating"\n' : "";
       const kvist = await launch({ config: VIM_CONFIG + layout });
       const idle = await footprint(kvist, "idle");
-      const cold = await open(kvist, name);
+      const cold = await open(kvist, name, "cold");
       const visible = await footprint(kvist, "visible", name);
       await close(kvist, name);
       const hidden = await footprint(kvist, "hidden", name);
-      const warm = await open(kvist, name);
+      const warm = await open(kvist, name, "warm");
       await close(kvist, name);
 
-      return { ...idle, ...visible, ...hidden, "open.cold": cold, "open.warm": warm };
+      return { ...idle, ...visible, ...hidden, ...cold, ...warm };
     },
   };
 }
