@@ -190,6 +190,7 @@ describe("Store observer", () => {
           at: 0,
           id: 1,
           tag: "Echo",
+          origin: "Added",
           outcome: "done",
           msgs: ["Echoed"],
         },

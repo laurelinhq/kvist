@@ -25,6 +25,7 @@ export interface CmdEndEntry {
   readonly at: number;
   readonly id: number;
   readonly tag: string;
+  readonly origin: string;
   readonly outcome: Outcome;
   readonly cause: string | undefined;
   readonly msgs: ReadonlyArray<string>;
@@ -198,7 +199,7 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>({
     if (entries.length > limit) entries.splice(0, entries.length - limit);
   };
 
-  const watch = (id: number, tag: string): CmdWatch<Msg> => {
+  const watch = (id: number, tag: string, origin: string): CmdWatch<Msg> => {
     const msgs: string[] = [];
     const started = clock();
 
@@ -217,6 +218,7 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>({
           at: now(),
           id,
           tag,
+          origin,
           outcome,
           cause:
             outcome === "failed" && Exit.isFailure(exit) ? Cause.pretty(exit.cause) : undefined,
@@ -242,7 +244,7 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>({
         changed: lean ? [] : changedPaths(before, after),
       });
 
-      return started.map((cmd) => watch(cmd.id, cmd.tag));
+      return started.map((cmd) => watch(cmd.id, cmd.tag, tag));
     },
     busy: () => [...running.values()],
     log: (since = 0) => entries.filter((entry) => entry.seq > since),
@@ -394,19 +396,10 @@ export function sliceLoop(loop: Loop, name: string, tags: ReadonlySet<string>): 
         ? loop.dispatch(input)
         : { error: `not a ${name} message` };
     },
-    log(since = 0) {
-      const ids = new Set<number>();
-
-      return loop.log().filter((entry) => {
-        if (entry.kind === "cmd-end") return ids.has(entry.id) && entry.seq > since;
-
-        if (!tags.has(entry.tag)) return false;
-
-        for (const cmd of entry.cmds) ids.add(cmd.id);
-
-        return entry.seq > since;
-      });
-    },
+    log: (since) =>
+      loop
+        .log(since)
+        .filter((entry) => tags.has(entry.kind === "cmd-end" ? entry.origin : entry.tag)),
   };
 }
 
