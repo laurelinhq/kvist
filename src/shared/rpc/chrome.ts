@@ -17,7 +17,7 @@ import {
   CompletionReach,
   OmniboxSuggestion,
 } from "../schema/completion";
-import { SetupChoices, SetupOptions } from "../schema/setup";
+import { SetupDraft, SetupOptions } from "../schema/setup";
 import { ChildRequest, Surface } from "../schema/surface";
 import { Bookmark } from "../schema/bookmarks";
 import { UserConfig } from "../schema/config";
@@ -33,7 +33,7 @@ const HexColor = Schema.String.check(
 export const ChromeEvent = Schema.TaggedUnion({
   PaletteOpened: { text: Schema.String, seq: Schema.Int, size: Schema.UndefinedOr(Schema.String) },
   PaletteClosed: {},
-  SetupOpened: { seq: Schema.Int, options: SetupOptions },
+  SetupOpened: { seq: Schema.Int, options: SetupOptions, draft: Schema.NullOr(SetupDraft) },
   SetupStatus: { saving: Schema.Boolean, error: Schema.UndefinedOr(Schema.String) },
   SetupClosed: {},
   ChildRequested: { request: ChildRequest },
@@ -66,8 +66,8 @@ export const ChromeIntent = Schema.TaggedUnion({
   PalettePicked: { candidate: CompletionCandidate },
   PaletteCommand: { line: Schema.String },
   PaletteDismissed: {},
-  SetupChoicesChanged: { choices: SetupChoices },
-  SetupFinished: { choices: SetupChoices },
+  SetupChoicesChanged: SetupDraft.fields,
+  SetupFinished: SetupDraft.fields,
   SetupSkipped: {},
   SetupCancelled: {},
   ChromeConnected: {},

@@ -3,16 +3,13 @@ import { ChromeIntent } from "../shared/rpc/chrome";
 import { type Cmd, send } from "../renderer/features/link/link.program";
 import { Appearance, InputMode } from "../shared/schema/config";
 import { Region } from "../shared/schema/layout";
-import { Density, SetupOptions } from "../shared/schema/setup";
+import { Density, type RecipeField, SetupDraft, SetupOptions } from "../shared/schema/setup";
 import { choicesFor, initialChoices, SEARCH_ENGINES, type SetupChoices } from "../shared/setup";
 import { next, type Next } from "../shared/tea/program";
 
 export const STEPS = ["recipe", "colors", "input", "urlbar", "tabs", "search", "done"] as const;
 
 export type Step = (typeof STEPS)[number];
-
-/** The choices a recipe brings. Picking one by hand keeps it through a later recipe change. */
-type RecipeField = "colorscheme" | "appearance" | "inputMode" | "omnibox" | "tabs";
 
 export interface Model {
   /** The opening this document is showing; a new one starts over. */
@@ -39,7 +36,7 @@ export const init: Model = {
 };
 
 export const Msg = Schema.TaggedUnion({
-  SetupOpened: { seq: Schema.Int, options: SetupOptions },
+  SetupOpened: { seq: Schema.Int, options: SetupOptions, draft: Schema.NullOr(SetupDraft) },
   SetupStatus: { saving: Schema.Boolean, error: Schema.UndefinedOr(Schema.String) },
   SetupClosed: {},
   RecipePicked: { id: Schema.String },
@@ -75,7 +72,7 @@ const isEngine = (url: string): boolean => SEARCH_ENGINES.some((engine) => engin
 
 function change(model: Model, choices: SetupChoices, touched = model.touched): Result {
   return next({ ...model, choices, touched, error: undefined }, [
-    send(I.SetupChoicesChanged.make({ choices })),
+    send(I.SetupChoicesChanged.make({ choices, touched })),
   ]);
 }
 
@@ -108,19 +105,25 @@ function forward(model: Model): Result {
     return next({ ...model, step: model.step + 1, error: undefined });
 
   return next({ ...model, error: undefined }, [
-    send(I.SetupFinished.make({ choices: model.choices })),
+    send(I.SetupFinished.make({ choices: model.choices, touched: model.touched })),
   ]);
 }
 
-function opened(model: Model, seq: number, options: SetupOptions): Result {
+function opened(
+  model: Model,
+  seq: number,
+  options: SetupOptions,
+  draft: SetupDraft | null,
+): Result {
   if (seq === model.seq) return next({ ...model, options });
-  const choices = initialChoices(options) ?? null;
+  const choices = draft?.choices ?? initialChoices(options) ?? null;
 
   return next({
     ...init,
     seq,
     options,
     choices,
+    touched: draft?.touched ?? init.touched,
     customSearch: choices !== null && !isEngine(choices.searchUrl),
   });
 }
@@ -147,7 +150,7 @@ export function update(msg: Msg, model: Model): Result {
   if (model.saving && isEdit(msg)) return next(model);
 
   return Msg.match(msg, {
-    SetupOpened: ({ seq, options }) => opened(model, seq, options),
+    SetupOpened: ({ seq, options, draft }) => opened(model, seq, options, draft),
     SetupStatus: ({ saving, error }) =>
       next({ ...model, saving, error: error ?? (saving ? undefined : model.error) }),
     SetupClosed: () => next(init),

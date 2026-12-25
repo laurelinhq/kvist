@@ -28,6 +28,24 @@ export const SetupChoices = Schema.Struct({
 
 export type SetupChoices = typeof SetupChoices.Type;
 
+export const RecipeField = Schema.Literals([
+  "colorscheme",
+  "appearance",
+  "inputMode",
+  "omnibox",
+  "tabs",
+]);
+
+export type RecipeField = typeof RecipeField.Type;
+
+/** A recipe change leaves fields picked by hand as they are. */
+export const SetupDraft = Schema.Struct({
+  choices: SetupChoices,
+  touched: Schema.Array(RecipeField),
+});
+
+export type SetupDraft = typeof SetupDraft.Type;
+
 /** A recipe as the wizard offers it: what to call it, and the settings it brings. */
 export const RecipeOption = Schema.Struct({
   id: Schema.String,

@@ -58,7 +58,9 @@ function run(start: Model, ...msgs: Msg[]): { model: Model; cmds: Cmd[] } {
   return { model, cmds };
 }
 
-const open = (): Model => run(init, Msg.cases.SetupOpened.make({ seq: 1, options })).model;
+const open = (): Model =>
+  run(init, Msg.cases.SetupOpened.make({ seq: 1, options, draft: null })).model;
+
 const nextStep = Msg.cases.NextRequested.make({});
 const back = Msg.cases.BackRequested.make({});
 
@@ -113,6 +115,7 @@ describe("setup wizard", () => {
       Cmd.cases.SendToMain.make({
         intent: ChromeIntent.cases.SetupChoicesChanged.make({
           choices: { ...open().choices!, tabs: "right" },
+          touched: ["tabs"],
         }),
       }),
     ]);
@@ -140,7 +143,7 @@ describe("setup wizard", () => {
 
     expect(finished.cmds).toEqual([
       Cmd.cases.SendToMain.make({
-        intent: ChromeIntent.cases.SetupFinished.make({ choices: model.choices! }),
+        intent: ChromeIntent.cases.SetupFinished.make({ choices: model.choices!, touched: [] }),
       }),
     ]);
     expect(cmds).toEqual([]);
@@ -175,7 +178,11 @@ describe("setup wizard", () => {
       choices: { ...options.choices, tabs: "left" as const },
     };
 
-    const model = run(init, Msg.cases.SetupOpened.make({ seq: 1, options: reopened })).model;
+    const model = run(
+      init,
+      Msg.cases.SetupOpened.make({ seq: 1, options: reopened, draft: null }),
+    ).model;
+
     const cancelled = run(model, back);
 
     expect(cancelled.cmds).toEqual([
@@ -207,14 +214,36 @@ describe("setup wizard", () => {
     expect(run(failed.model, back).model.step).toBe(0);
   });
 
+  test("a recipe change after recovery still keeps manual choices", () => {
+    const draft = {
+      choices: { ...options.choices, inputMode: "vim" as const },
+      touched: ["inputMode"] as const,
+    };
+
+    const { model } = run(
+      init,
+      Msg.cases.SetupOpened.make({ seq: 1, options, draft }),
+      Msg.cases.RecipePicked.make({ id: "test" }),
+    );
+
+    expect(model.choices).toMatchObject({ recipe: "test", inputMode: "vim", tabs: "left" });
+  });
+
   test("a new opening starts over; a replay of the same one keeps the choices", () => {
     const changed = run(open(), nextStep, Msg.cases.InputModePicked.make({ mode: "standard" }));
-    const replayed = run(changed.model, Msg.cases.SetupOpened.make({ seq: 1, options })).model;
+
+    const replayed = run(
+      changed.model,
+      Msg.cases.SetupOpened.make({ seq: 1, options, draft: null }),
+    ).model;
 
     expect(replayed.choices?.inputMode).toBe("standard");
     expect(replayed.step).toBe(1);
 
-    const reopened = run(changed.model, Msg.cases.SetupOpened.make({ seq: 2, options })).model;
+    const reopened = run(
+      changed.model,
+      Msg.cases.SetupOpened.make({ seq: 2, options, draft: null }),
+    ).model;
 
     expect(reopened.choices?.inputMode).toBe("vim");
     expect(reopened.step).toBe(0);

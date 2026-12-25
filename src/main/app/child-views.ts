@@ -1,5 +1,5 @@
 import { webContents, WebContentsView, type WebContents } from "electron";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, type Fiber, Scope } from "effect";
 import type { ChildRequest, Surface } from "../../shared/schema/surface";
 import { emulatePerfDocumentFocus } from "../agent/mode";
 import { HIDDEN, OverlaySlot, type Presentation } from "../overlay-host";
@@ -12,10 +12,12 @@ interface Slot {
   readonly request: ChildRequest;
   readonly scope: Scope.Closeable;
   view?: WebContentsView;
+  deadline?: Fiber.Fiber<void>;
 }
 
 export interface ChildHooks {
   readonly publish: (event: ChromeEvent) => void;
+  readonly lost: (surface: Surface) => void;
   readonly attached: (surface: Surface, contents: WebContents, current: () => boolean) => void;
 }
 
@@ -75,7 +77,7 @@ export class ChildViews {
               contents.getOSProcessId() <= 0 ||
               contents.getOSProcessId() !== chrome.getOSProcessId()
             ) {
-              this.retire(request.surface, request.id);
+              this.#fail(request);
 
               return;
             }
@@ -85,7 +87,10 @@ export class ChildViews {
           });
           hooks.attached(request.surface, contents, current);
 
-          const retire = () => this.retire(request.surface, request.id);
+          const retire = () => {
+            if (!chrome.isDestroyed() && !chrome.isCrashed()) this.#fail(request);
+          };
+
           contents.once("destroyed", retire);
           contents.once("did-fail-load", retire);
           Effect.runSync(
@@ -131,20 +136,22 @@ export class ChildViews {
   disconnect(): void {
     this.#connected = false;
 
-    for (const [surface, slot] of this.#slots) this.retire(surface, slot.request.id);
+    for (const [surface, slot] of this.#slots) this.#retire(surface, slot.request.id);
   }
 
   prepared(surface: Surface, id: number, ready: boolean): void {
     const slot = this.#slots.get(surface);
 
-    if (slot?.request.id !== id) return;
+    if (slot?.request.id !== id || !slot.deadline) return;
 
     if (!ready || !slot.view) {
-      this.retire(surface, id);
+      this.#fail(slot.request);
 
       return;
     }
 
+    slot.deadline.interruptUnsafe();
+    delete slot.deadline;
     this.#hosts.get(surface)?.ready(id, slot.view);
   }
 
@@ -152,12 +159,13 @@ export class ChildViews {
     const scope = Scope.forkUnsafe(this.#scope);
     const request = this.#requests.issue(surface, documentUrl(surface));
 
-    const slot = { request, scope };
+    const slot: Slot = { request, scope };
     this.#slots.set(surface, slot);
     Effect.runSync(
       Scope.addFinalizer(
         scope,
         Effect.sync(() => {
+          slot.deadline?.interruptUnsafe();
           this.#requests.cancel(request);
 
           if (this.#slots.get(surface) === slot) this.#slots.delete(surface);
@@ -168,12 +176,31 @@ export class ChildViews {
       ),
     );
 
+    slot.deadline = Effect.runSync(
+      Effect.sleep("10 seconds").pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            delete slot.deadline;
+            this.#fail(request);
+          }),
+        ),
+        Effect.forkScoped,
+        Scope.provide(this.#scope),
+      ),
+    );
     this.hooks.publish(ChromeEvent.cases.ChildRequested.make({ request }));
 
     return request.id;
   }
 
-  retire(surface: Surface, id: number): void {
+  #fail({ surface, id }: ChildRequest): void {
+    if (this.#slots.get(surface)?.request.id !== id) return;
+    this.#retire(surface, id);
+
+    if (this.#connected && this.#desired.get(surface)) this.hooks.lost(surface);
+  }
+
+  #retire(surface: Surface, id: number): void {
     const slot = this.#slots.get(surface);
 
     if (slot?.request.id !== id) return;

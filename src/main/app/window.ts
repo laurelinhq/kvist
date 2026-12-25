@@ -170,9 +170,13 @@ export function createWindow(saved: SessionState | null): void {
   const windowScope = Scope.makeUnsafe();
 
   const recovery = new ChromeRecovery();
+  const setupViewLost = () => mainStore().dispatch(SetupMsg.cases.SetupViewLost.make({}));
 
   const children = new ChildViews(win.webContents, views, windowScope, {
     publish: (event) => chromeEvents.publish(event),
+    lost: (surface) => {
+      if (surface === "setup") setupViewLost();
+    },
     attached: (surface, contents, current) => {
       interceptKeys(contents, "chrome", onKey);
 
@@ -430,7 +434,9 @@ export function createWindow(saved: SessionState | null): void {
 
   const loadChrome = () =>
     loadDocument(win.webContents, "index").catch((error) => {
-      if (!recovery.closing) logError("chrome load failed", error);
+      if (recovery.closing) return;
+      logError("chrome load failed", error);
+      setupViewLost();
     });
 
   win.webContents.on("render-process-gone", (_event, details) => {
@@ -440,6 +446,7 @@ export function createWindow(saved: SessionState | null): void {
 
     if (!recovery.claim(performance.now())) {
       logError("chrome crashed during recovery; not reloading again", details.reason);
+      setupViewLost();
 
       return;
     }
@@ -453,6 +460,18 @@ export function createWindow(saved: SessionState | null): void {
     if (!palette.open && !setup.open && !editingPage) {
       mainStore().dispatch(VimMsgs.cases.ChromeInputClosed.make({}));
     }
+
+    runtime.runFork(
+      Effect.sleep("10 seconds").pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (recovery.reconnecting) setupViewLost();
+          }),
+        ),
+        Effect.forkScoped,
+        Scope.provide(windowScope),
+      ),
+    );
 
     // Chromium may still be delivering the same crash to the child views.
     runtime.runFork(
@@ -564,7 +583,7 @@ export function createWindow(saved: SessionState | null): void {
       open: () => {
         const model = mainStore().get();
 
-        if (model.setup.open) {
+        if (model.setup.open || model.setup.saving) {
           messages.warn("finish or cancel setup before opening settings");
 
           return;
@@ -729,9 +748,8 @@ export function createWindow(saved: SessionState | null): void {
           bounds,
           focus: seq,
           publish: () => {
-            const choices = mainStore().get().setup.resume;
             chromeEvents.publish(
-              E.SetupOpened.make({ seq, options: choices ? { ...options, choices } : options }),
+              E.SetupOpened.make({ seq, options, draft: mainStore().get().setup.resume }),
             );
             chromeEvents.publish(E.SetupStatus.make({ saving, error }));
           },
@@ -913,10 +931,12 @@ export function createWindow(saved: SessionState | null): void {
                 },
                 PaletteDismissed: () => dismissPalette(true),
 
-                SetupChoicesChanged: ({ choices }) =>
-                  mainStore().dispatch(SetupMsg.cases.SetupChoicesChanged.make({ choices })),
-                SetupFinished: ({ choices }) =>
-                  mainStore().dispatch(SetupMsg.cases.SetupFinished.make({ choices })),
+                SetupChoicesChanged: ({ choices, touched }) =>
+                  mainStore().dispatch(
+                    SetupMsg.cases.SetupChoicesChanged.make({ choices, touched }),
+                  ),
+                SetupFinished: ({ choices, touched }) =>
+                  mainStore().dispatch(SetupMsg.cases.SetupFinished.make({ choices, touched })),
                 SetupSkipped: () => mainStore().dispatch(SetupMsg.cases.SetupSkipped.make({})),
                 SetupCancelled: () => mainStore().dispatch(SetupMsg.cases.SetupCancelled.make({})),
                 ChromeConnected: () => {

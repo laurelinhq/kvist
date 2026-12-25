@@ -41,7 +41,8 @@ the controls once. Your tabs keep running in separate processes.
 
 You may lose text you were typing in the address bar or command line.
 An open palette returns to its starting text. The setup wizard reopens
-with the last choices Kvist accepted.
+with the last choices Kvist accepted, including those you picked by hand.
+If the wizard cannot reopen, Kvist reverts the unsaved preview.
 
 ## Who it is for
 

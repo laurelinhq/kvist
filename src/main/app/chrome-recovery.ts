@@ -18,6 +18,10 @@ export class ChromeRecovery {
     this.#closing = true;
   }
 
+  get reconnecting(): boolean {
+    return !this.#closing && this.#retryAfter === Infinity;
+  }
+
   get closing(): boolean {
     return this.#closing;
   }

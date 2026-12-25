@@ -180,9 +180,11 @@ startup or restoring the session again. Tabs stay alive.
 
 `serve` replaces the port and `EventLink` replays current snapshots. Once
 chrome has applied its theme, main reconciles open views. A palette starts
-from its original text. Setup resumes with the last accepted choices and
-save status, without starting another write. Main won't retry during
-reconnection, for 30 seconds afterwards, or during shutdown.
+from its original text. Setup resumes with the last accepted choices,
+manual overrides and save status. If chrome cannot reconnect or the
+wizard cannot mount, main reverts the preview. A write already in progress
+runs to completion. Main won't retry during reconnection, for 30 seconds
+afterwards, or during shutdown.
 
 ## Renderer (Svelte)
 
