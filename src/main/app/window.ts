@@ -192,6 +192,17 @@ export function createWindow(saved: SessionState | null): void {
       interceptKeys(contents, "chrome", onKey);
 
       if (surface === "palette") {
+        contents.on("focus", () => {
+          if (!current()) return;
+          const { palette } = mainStore().get();
+
+          if (palette.open)
+            vim.dispatch(
+              VimMsgs.cases.ModeRequested.make({
+                mode: palette.text === ":" ? "command" : "insert",
+              }),
+            );
+        });
         contents.on("blur", () => {
           if (current() && !win.isDestroyed() && !win.webContents.isCrashed())
             dismissPalette(win.isFocused());

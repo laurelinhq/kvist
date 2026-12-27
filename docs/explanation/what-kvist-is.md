@@ -40,10 +40,12 @@ process to use less memory. If that process crashes, Kvist tries to reload
 the controls once. Your tabs keep running in separate processes.
 
 You may lose text you were typing in the address bar or command line.
-An open palette returns to its starting text. If it cannot reopen, Kvist
-dismisses it and exits typing mode. The setup wizard reopens with your last
-choices, including any search URL you were still typing.
-If the wizard cannot reopen, Kvist reverts the unsaved preview.
+When the palette reopens, you can type again from its starting text. If it
+cannot reopen, Kvist dismisses it and exits typing mode.
+
+The setup wizard reopens with your last choices, including any search URL you
+were still typing. If the wizard cannot reopen, Kvist reverts the unsaved
+preview.
 
 ## Who it is for
 
