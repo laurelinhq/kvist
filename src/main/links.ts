@@ -81,16 +81,22 @@ export interface PageSenders {
   contextMenu(menu: ContextMenuState | null): void;
 }
 
-export function pageLink(): Link<PageEvent, PageSenders> & {
+interface PageLink {
+  send: PageSenders;
   checkedEdits(request: number, clean: boolean): void;
-} {
-  const events = new EventLink<PageEvent>(["ContextMenuChanged"]);
+  disconnect(): void;
+}
+
+export function pageLink(publish: (event: PageEvent) => boolean): PageLink {
   const event = PageEvent.cases;
   const waiting = new Map<number, Deferred.Deferred<boolean>>();
   let nextRequest = 0;
 
   return {
-    events,
+    disconnect: () => {
+      for (const reply of waiting.values()) Deferred.doneUnsafe(reply, Effect.succeed(false));
+      waiting.clear();
+    },
     checkedEdits: (request, clean) => {
       const reply = waiting.get(request);
 
@@ -106,8 +112,11 @@ export function pageLink(): Link<PageEvent, PageSenders> & {
             return { request, reply };
           }),
           ({ request, reply }) =>
-            Effect.sync(() => events.publish(event.TabUnloadCheckRequested.make({ request }))).pipe(
-              Effect.andThen(Deferred.await(reply)),
+            Effect.suspend(() =>
+              publish(event.TabUnloadCheckRequested.make({ request }))
+                ? Deferred.await(reply)
+                : Effect.succeed(false),
+            ).pipe(
               Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(false) }),
             ),
           ({ request }) =>
@@ -115,12 +124,12 @@ export function pageLink(): Link<PageEvent, PageSenders> & {
               waiting.delete(request);
             }),
         ),
-      pageBlur: () => events.publish(event.BlurRequested.make({})),
-      pageScroll: (command) => events.publish(event.ScrollRequested.make({ command })),
-      hintsShow: () => events.publish(event.HintsShown.make({})),
-      hintsKey: (key) => events.publish(event.HintKeyPressed.make({ key })),
-      hintsHide: () => events.publish(event.HintsHidden.make({})),
-      contextMenu: (menu) => events.publish(event.ContextMenuChanged.make({ menu })),
+      pageBlur: () => void publish(event.BlurRequested.make({})),
+      pageScroll: (command) => void publish(event.ScrollRequested.make({ command })),
+      hintsShow: () => void publish(event.HintsShown.make({})),
+      hintsKey: (key) => void publish(event.HintKeyPressed.make({ key })),
+      hintsHide: () => void publish(event.HintsHidden.make({})),
+      contextMenu: (menu) => void publish(event.ContextMenuChanged.make({ menu })),
     },
   };
 }

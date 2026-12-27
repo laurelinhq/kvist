@@ -71,7 +71,7 @@ export interface TabCallbacks {
    * means nothing asked (a typed URL has no page).
    */
   externalRequest(url: string, scheme: string, origin: string | null, selfInitiated: boolean): void;
-  /** Serves this tab's page its RPC surface; what main says to the page goes through the result. */
+  /** Binds this tab to the isolated page bridge. */
   connect(page: PageContents): PageSenders;
 }
 
@@ -263,7 +263,11 @@ export class Tab {
   }
 
   setVisible(visible: boolean): void {
-    if (!this.#closed) this.#host.setVisible(visible);
+    if (this.#closed) return;
+
+    if (!visible) this.#toPage.hintsHide();
+
+    this.#host.setVisible(visible);
   }
 
   setBounds(rect: Rect): void {

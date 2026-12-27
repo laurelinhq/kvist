@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, BrowserWindow, shell } from "electron";
+import { app, BrowserWindow, MessageChannelMain, shell, type WebContents } from "electron";
 import type { UserConfig } from "../../shared/config";
 import { refreshCosmeticStyles } from "../adblock";
 import {
@@ -39,7 +39,6 @@ import {
   sessionTabs,
   strip,
 } from "../features/tabs/tabs.program";
-import type { PageContents } from "../page-host";
 import type { PageSenders } from "../links";
 import { isSettingsUrl } from "../tab";
 import { placeCompletion } from "../completion-bounds";
@@ -60,8 +59,9 @@ import { currentUnload, eligible } from "../features/tabs/lifecycle";
 import type { Fiber } from "effect";
 import { RpcServer } from "effect/rpc";
 import { ChromeEvent, ChromeIntent, ChromeRpcs } from "../../shared/rpc/chrome";
-import { PageIntent, PageRpcs } from "../../shared/rpc/page";
-import { chromeLink, pageLink } from "../links";
+import { PageIntent } from "../../shared/rpc/page";
+import { chromeLink } from "../links";
+import { watchPage } from "../services/page-bridge";
 import { Msg as ConfigMsg } from "../features/config/config.program";
 import { Msg as PaletteMsg } from "../features/palette/palette.program";
 import { Msg as WindowMsg, trafficLights } from "../features/window/window.program";
@@ -240,35 +240,36 @@ export function createWindow(saved: SessionState | null): void {
     mainStore().dispatch(CompletionMsg.cases.CompletionReset.make({}));
   });
 
-  const connectPage = (contents: PageContents): PageSenders => {
-    const page = pageLink();
+  const connectPage = (contents: WebContents, scope: Scope.Scope): PageSenders =>
+    runtime.runSync(
+      Scope.provide(scope)(
+        watchPage(
+          contents,
+          () => new MessageChannelMain(),
+          (message) =>
+            PageIntent.match(message, {
+              EditsChanged: ({ dirty }) => activity.current(contents)?.edits(dirty),
+              TabUnloadChecked: () => {},
+              PageBatchApplied: () => {},
+              EditableChanged: ({ editable }) => tabViews.setEditable(contents, editable),
+              HintClicked: ({ point }) => {
+                const model = mainStore().get();
 
-    serve(
-      "page",
-      runtime,
-      contents,
-      RpcServer.make(PageRpcs).pipe(
-        Effect.provide(
-          PageRpcs.toLayer({
-            Subscribe: () => page.events.stream,
-            Dispatch: (message) =>
-              Effect.sync(() =>
-                PageIntent.match(message, {
-                  EditsChanged: ({ dirty }) => activity.current(contents)?.edits(dirty),
-                  TabUnloadChecked: ({ request, clean }) => page.checkedEdits(request, clean),
-                  EditableChanged: ({ editable }) => tabViews.setEditable(contents, editable),
-                  HintClicked: ({ point }) => tabViews.tabFor(contents)?.click(point),
-                  HintsEnded: () => vim.dispatch(VimMsgs.cases.HintsEnded.make({})),
-                  ContextMenuPicked: ({ id }) => tabViews.tabFor(contents)?.pickContextMenu(id),
-                }),
-              ),
-          }),
+                if (
+                  model.vim.mode === "hint" &&
+                  tabViews.tab(model.tabs.activeId)?.contents === contents
+                )
+                  tabViews.tabFor(contents)?.click(point);
+              },
+              HintsEnded: () => {
+                if (tabViews.tab(mainStore().get().tabs.activeId)?.contents === contents)
+                  vim.dispatch(VimMsgs.cases.HintsEnded.make({}));
+              },
+              ContextMenuPicked: ({ id }) => tabViews.tabFor(contents)?.pickContextMenu(id),
+            }),
         ),
       ),
     );
-
-    return page.send;
-  };
 
   const tabViews = new TabViews(win, views, pagePreload, zoom, {
     watch: (id, contents) => {

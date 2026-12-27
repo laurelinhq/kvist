@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { Deferred, Effect, Exit, Redacted, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Redacted, Scope } from "effect";
 import { expect, test, vi } from "vite-plus/test";
 import type { FindResult } from "../shared/schema/browser";
 import { PageEvent } from "../shared/rpc/page";
@@ -49,8 +49,6 @@ function createHost() {
     once: (event: string, listener: (...args: unknown[]) => void) => events.once(event, listener),
     removeListener: (event: string, listener: (...args: unknown[]) => void) =>
       events.removeListener(event, listener),
-    postMessage: () => {},
-    off: () => {},
     loadURL: (url: string) => {
       loaded.push(url);
       state.url = url;
@@ -437,26 +435,15 @@ test("same-URL replaceState keeps Back and Forward alongside new fallback state"
 });
 
 test("the unload check waits for a reply with the same request ID", async () => {
-  const page = pageLink();
+  const page = pageLink((event) => {
+    if (!PageEvent.guards.TabUnloadCheckRequested(event)) return false;
+    page.checkedEdits(event.request - 1, false);
+    page.checkedEdits(event.request, true);
 
-  const clean = await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* page.events.stream.pipe(
-          Stream.runForEach((event) =>
-            Effect.sync(() => {
-              if (!PageEvent.guards.TabUnloadCheckRequested(event)) return;
-              page.checkedEdits(event.request - 1, false);
-              page.checkedEdits(event.request, true);
-            }),
-          ),
-          Effect.forkScoped({ startImmediately: true }),
-        );
+    return true;
+  });
 
-        return yield* page.send.checkEdits();
-      }),
-    ),
-  );
+  const clean = await Effect.runPromise(page.send.checkEdits());
 
   expect(clean).toBe(true);
 });

@@ -6,10 +6,35 @@ import electron from "vite-plugin-electron/simple";
  * Each preload is built on its own: the plugin bundles a preload to a single
  * file, which rules out sharing one build across several entries.
  */
-function preload(name: string) {
+function preload(name: string, browserGlobal?: string, guard = browserGlobal !== undefined) {
   return {
     input: `src/preload/${name}.ts`,
     vite: {
+      plugins: guard
+        ? [
+            {
+              name: "page-script-imports",
+              generateBundle() {
+                for (const id of this.getModuleIds()) {
+                  const file = id.replaceAll("\\\\", "/");
+
+                  if (file.endsWith(`/src/preload/${name}.ts`)) continue;
+
+                  if (
+                    name === "page" &&
+                    (id === "electron" ||
+                      file.endsWith("/src/preload/page-bridge.ts") ||
+                      file.endsWith("/src/preload/page-inspect.ts") ||
+                      file.endsWith("/src/shared/perf/stats.ts") ||
+                      file.endsWith("/src/shared/page-channel.ts"))
+                  )
+                    continue;
+                  this.error(`${name} must not bundle ${id}`);
+                }
+              },
+            } satisfies import("vite-plus").Plugin,
+          ]
+        : [],
       build: {
         outDir: "dist/preload",
         // Entries land in one directory, so a later build must not wipe the
@@ -17,7 +42,17 @@ function preload(name: string) {
         emptyOutDir: false,
         // The plugin emits CommonJS but names it .mjs when the package is
         // type: module, which Electron then refuses to load as ESM.
-        rolldownOptions: { output: { entryFileNames: "[name].cjs" } },
+        rolldownOptions:
+          browserGlobal === undefined
+            ? { output: { entryFileNames: "[name].cjs" } }
+            : {
+                preserveEntrySignatures: "strict" as const,
+                output: {
+                  format: "iife" as const,
+                  name: browserGlobal,
+                  entryFileNames: "[name].js",
+                },
+              },
       },
     },
   };
@@ -138,6 +173,24 @@ export default defineConfig({
           "anti-slop/no-unknown-parameters": "off",
           "anti-slop/no-unsafe-dictionary-type": "off",
         },
+      },
+      {
+        // These isolated scripts use the wire types without the Effect runtime.
+        files: [
+          "src/preload/page.ts",
+          "src/preload/page-bridge.ts",
+          "src/preload/hints.ts",
+          "src/preload/menu.ts",
+        ],
+        rules: {
+          "anti-slop-effect/no-manual-tagged-construction": "off",
+          "anti-slop-effect/no-manual-tag-comparison": "off",
+          "anti-slop-effect/prefer-effect-match": "off",
+        },
+      },
+      {
+        files: ["src/main/services/page-bridge.ts"],
+        rules: { "anti-slop/no-unknown-parameters": "off" },
       },
       {
         // Agent tooling: it turns any model into JSON and decodes JSON that
@@ -313,7 +366,12 @@ export default defineConfig({
           },
         },
       },
-      preload: [preload("index"), preload("page")],
+      preload: [
+        preload("index"),
+        preload("page", undefined, true),
+        preload("hints", "kvistHints"),
+        preload("menu", "kvistMenu"),
+      ],
     }),
   ],
 });

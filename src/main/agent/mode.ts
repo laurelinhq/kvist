@@ -25,6 +25,8 @@ export const agentMode = agentRequested && isolated;
  */
 export const perfMode = agentMode && process.env.KVIST_PERF === "1";
 
+export const perfWithoutPagePreload = perfMode && process.env.KVIST_PERF_NO_PAGE_PRELOAD === "1";
+
 /** How much main's loop records for `pnpm drive` and `pnpm perf`. */
 export const mainInspection: Inspection = perfMode ? "lean" : agentMode ? "full" : "off";
 

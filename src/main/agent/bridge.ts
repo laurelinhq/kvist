@@ -11,11 +11,14 @@ import {
 import { Clock, Effect, FiberSet, FileSystem, Option, Result, Schema } from "effect";
 import type { Scope } from "effect";
 import { loopNamed, type Loop } from "../../shared/tea/inspect";
+import { PRELOAD_WORLD } from "../../shared/page-channel";
+import { PageEvent } from "../../shared/rpc/page";
+import { pageInspection } from "../services/page-bridge";
 import { adblockStatus } from "../adblock";
 import { type Bitmap, composite, placeAt } from "./composite";
 import { keyEvents } from "./keys";
 import { processes, startTrace, stopTrace } from "./measure";
-import { perfMode } from "./mode";
+import { perfMode, perfWithoutPagePreload } from "./mode";
 import { epochNow, readProbe } from "./perf";
 import {
   parseRequest,
@@ -39,9 +42,6 @@ import {
 export class BridgeFailed extends Schema.TaggedError<BridgeFailed>()("BridgeFailed", {
   message: Schema.String,
 }) {}
-
-/** Electron runs a preload in this isolated world. */
-const PRELOAD_WORLD = 999;
 
 const fail = (message: string) => Effect.fail(new BridgeFailed({ message }));
 
@@ -108,6 +108,7 @@ const LoopReply = Schema.Struct({
 });
 
 const decodeLoopReply = Schema.decodeUnknownResult(LoopReply);
+const decodePageEvent = Schema.decodeUnknownResult(PageEvent);
 
 /** The script that calls one loop's method inside a renderer, where `__kvist` lives. */
 const loopScript = (name: string, method: Method, args: ReadonlyArray<unknown>): string =>
@@ -161,6 +162,17 @@ function callLoop(
   const owner = resolveTarget(surfaces, document ? "chrome" : name);
 
   if (typeof owner === "string") return fail(owner);
+  const inspection = owner.kind === "page" ? pageInspection(owner.contents) : undefined;
+
+  if (inspection && method === "dispatch") {
+    const decoded = decodePageEvent(args[0]);
+
+    if (Result.isFailure(decoded)) return fail(decoded.failure.message);
+
+    return inspection.dispatch(decoded.success)
+      ? Effect.succeed(null)
+      : fail("page is not connected");
+  }
 
   return evaluate(owner, loopScript(document ?? "page", method, args)).pipe(
     Effect.flatMap((raw) => {
@@ -168,9 +180,14 @@ function callLoop(
 
       if (Result.isFailure(reply)) return fail(`unexpected loop reply: ${reply.failure.message}`);
 
-      return reply.success.error === undefined
-        ? Effect.succeed(reply.success.value ?? null)
-        : fail(reply.success.error);
+      if (reply.success.error !== undefined) return fail(reply.success.error);
+      const value = reply.success.value;
+
+      return Effect.succeed(
+        method === "busy" && inspection && Array.isArray(value)
+          ? [...value, ...inspection.busy()]
+          : (value ?? null),
+      );
     }),
   );
 }
@@ -182,9 +199,11 @@ function loopNames(surfaces: Surfaces, includeFrozen = false): ReadonlyArray<str
   return [
     "main",
     ...documents,
-    ...surfaces
-      .tabIds()
-      .flatMap((id) => (!includeFrozen && surfaces.frozen(id) ? [] : [`page:${id}`])),
+    ...(perfWithoutPagePreload
+      ? []
+      : surfaces
+          .tabIds()
+          .flatMap((id) => (!includeFrozen && surfaces.frozen(id) ? [] : [`page:${id}`]))),
   ];
 }
 

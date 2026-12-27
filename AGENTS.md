@@ -46,10 +46,10 @@ every boundary.
 
 Where things are, with the _why_ living next to the code it constrains.
 
-- **Three loop types.** Main (`src/main/app/`), chrome (`src/renderer/app/`)
-  and each tab's page preload use the `Store` in `src/shared/tea/`. Completion,
-  palette and setup are slices of chrome's program. They share its Svelte
-  runtime, RPC connection and crash boundary.
+- **Three loop types.** Main (`src/main/app/`) and chrome (`src/renderer/app/`)
+  use the `Store` in `src/shared/tea/`. The page preload uses small typed
+  handlers without Effect. Completion, palette and setup are slices of chrome's
+  program. They share its Svelte runtime, RPC connection and crash boundary.
 - **Two preloads.** `src/preload/index.ts` forwards the chrome port through
   `window.kvist.connect()`. `src/preload/page.ts` keeps its port in the
   isolated world. Each has one entry in `vite.config.ts`.
@@ -75,9 +75,10 @@ Where things are, with the _why_ living next to the code it constrains.
   (`:not(:has(> *))`), so no list of open conditions lives anywhere else.
   The chrome's own visibility state (tab-strip auto-hide, a summoned hidden
   omnibox) is `features/layout/layout.program.ts`.
-- **IPC is Effect RPC over a `MessagePort` per chrome or page loop**, full snapshots
-  main → renderer and `dispatch(intent)` back. The port is the capability:
-  see [IPC](internal/architecture.md#ipc).
+- **Chrome IPC is Effect RPC over a `MessagePort`**, full snapshots main →
+  renderer and `dispatch(intent)` back. Tabs use a private command port and raw
+  IPC reports checked by main. See [IPC](internal/architecture.md#ipc) and
+  [Tab preload](internal/architecture.md#tab-preload).
 - **The mode machine lives in main** (`features/vim`). `before-input-event`
   is synchronous and per-webContents, so keys are intercepted on both the
   page and the chrome, and `resolveKey` answers "consumed?" on the same tick.
@@ -284,14 +285,15 @@ new slot before the old one is destroyed, and the old one's null must not win.
 
 ## In-page vim
 
-Hints live in the preload, mode stays in main. Hint labels are inline-styled
-rather than classed: the page's own stylesheet is hostile territory, and a
-class is one `!important` away from being hidden.
+Main owns hint mode and loads the hint script on first use in each document.
+The script matches keys and draws labels in the isolated world. Labels are
+inline-styled because a page stylesheet could hide a class with `!important`.
 
 ## Context menu
 
-Rendered in the page, not native. A native `Menu` was considered and rejected
-because it cannot be themed, and themeability is the product.
+Main loads the menu script in the page's isolated world on first use. A
+native `Menu` cannot be themed, so the script renders it in a closed shadow
+root.
 
 ## Ad blocking
 

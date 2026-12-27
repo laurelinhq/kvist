@@ -64,12 +64,13 @@ on every click.
 
 ## The page's half
 
-Hints live in the page preload, not in main. Matching a hint key locally keeps a
-keystroke from costing a round trip, and the labels must be drawn in the page
-anyway.
+Main owns hint mode. The first hint command in a document loads the hint
+script into the tab's isolated world. Main queues keys while it loads, so
+typing a label right after `f` still works. The script draws labels, matches
+keys locally, and reports what the user selected.
 
-Main still owns the mode. It tells the preload to show hints and feeds it keys;
-the preload renders labels and says what a key selected.
+The hint script listens for scrolling only while labels are visible. A scroll
+dismisses them because they no longer line up with their targets.
 
 Hint labels are inline-styled rather than classed. The page's own stylesheet is
 hostile territory, and a class is one `!important` away from being hidden.

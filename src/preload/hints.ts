@@ -5,7 +5,28 @@
  */
 
 import type { Point } from "../shared/schema/browser";
-import { HINT_ALPHABET } from "./page.program";
+import type { PageHandler, PageReceiver, PageReporter } from "../shared/rpc/page";
+
+export const HINT_ALPHABET = "asdfghjkl";
+
+export type HintKey =
+  | { readonly action: "ignore" | "dismiss" }
+  | { readonly action: "activate"; readonly label: string }
+  | { readonly action: "dim"; readonly typed: string };
+
+export function hintKey(labels: ReadonlyArray<string>, typed: string, key: string): HintKey {
+  if (key !== "Backspace" && (key.length !== 1 || !HINT_ALPHABET.includes(key)))
+    return { action: "ignore" };
+
+  const prefix = key === "Backspace" ? typed.slice(0, -1) : typed + key;
+  const matches = labels.filter((label) => label.startsWith(prefix));
+
+  if (matches.length === 0) return { action: "dismiss" };
+
+  if (matches.length === 1 && matches[0] === prefix) return { action: "activate", label: prefix };
+
+  return { action: "dim", typed: prefix };
+}
 
 const CLICKABLE = [
   "a[href]",
@@ -128,8 +149,10 @@ function show(): boolean {
   container = document.createElement("div");
   container.style.cssText = "all: initial; position: absolute; top: 0; left: 0";
 
+  const names = labels(elements.length);
+
   hints = elements.map((element, index) => {
-    const label = labels(elements.length)[index]!;
+    const label = names[index]!;
     const element_ = marker(label, element.getBoundingClientRect());
     container!.appendChild(element_);
 
@@ -191,10 +214,76 @@ export function dim(typed: string): void {
  * Hides the markers, then activates the labelled element: where main
  * should click, or nothing when the page handled it here.
  */
-export function activateLabel(label: string): Point | undefined {
+function activateLabel(label: string): Point | undefined {
   const element = hints.find((hint) => hint.label === label)?.element;
 
   hide();
 
   return element === undefined ? undefined : activate(element);
+}
+
+export function install(report: PageReporter): PageHandler {
+  let session: number | undefined;
+  let current: ReadonlyArray<string> = [];
+  let typed = "";
+
+  function clear(): void {
+    document.removeEventListener("scroll", end, true);
+    hide();
+    session = undefined;
+    current = [];
+    typed = "";
+  }
+
+  function end(): void {
+    const ended = session;
+
+    clear();
+
+    if (ended !== undefined) report({ _tag: "HintsEnded", session: ended });
+  }
+
+  const receive: PageReceiver = (command) => {
+    const { event } = command;
+
+    switch (event._tag) {
+      case "HintsHidden":
+        return clear();
+      case "HintsShown":
+        clear();
+        session = command.session;
+        current = render();
+
+        if (current.length === 0) end();
+        else document.addEventListener("scroll", end, true);
+
+        return;
+      case "HintKeyPressed": {
+        if (session === undefined || session !== command.session) return;
+        const match = hintKey(current, typed, event.key);
+
+        switch (match.action) {
+          case "ignore":
+            return;
+          case "dismiss":
+            return end();
+          case "dim":
+            typed = match.typed;
+
+            return dim(typed);
+          case "activate": {
+            const point = activateLabel(match.label);
+
+            if (point !== undefined) report({ _tag: "HintClicked", session, point });
+
+            return end();
+          }
+        }
+      }
+    }
+  };
+
+  return Object.assign(receive, {
+    state: () => (session === undefined ? null : { labels: current, typed }),
+  });
 }

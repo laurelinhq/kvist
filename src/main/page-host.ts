@@ -14,9 +14,6 @@ export type PageContents = Pick<
   // second window inherits a question about a page that is gone.
   | "once"
   | "removeListener"
-  // `postMessage` hands the page its RPC port; `off` stops watching it.
-  | "postMessage"
-  | "off"
   | "loadURL"
   | "stop"
   | "getURL"

@@ -10,7 +10,7 @@ import type { SavedHistory } from "./session-state";
 import type { Rect, TabId } from "../shared/schema/browser";
 import { count } from "./agent/perf";
 import { TabFreeze } from "./tab-freeze";
-import { agentMode, perfMode, agentPagePreferences } from "./agent/mode";
+import { agentMode, perfMode, agentPagePreferences, perfWithoutPagePreload } from "./agent/mode";
 import { composeContextMenuCss } from "./context-menu";
 import type { KeyInput, KeySource } from "./features/vim/vim.program";
 import { type Cmd, type Layout, Msg } from "./features/tabs/tabs.program";
@@ -30,7 +30,7 @@ export interface TabViewHooks {
   currentUnload(attempt: UnloadAttempt): boolean;
   key(input: KeyInput, source: KeySource): boolean;
   isBookmarked(url: string): boolean;
-  connectPage(page: PageContents): PageSenders;
+  connectPage(contents: WebContents, scope: Scope.Scope): PageSenders;
   navigated(page: PageContents, url: string, tab: TabId, load: number): void;
   titled(tab: TabId, load: number, title: string): void;
   /** The tab is closed or dead. */
@@ -277,11 +277,22 @@ export class TabViews {
     count("tab.created");
 
     const view = new WebContentsView({
-      webPreferences: { preload: this.#preload, ...agentPagePreferences },
+      webPreferences: perfWithoutPagePreload
+        ? agentPagePreferences
+        : { preload: this.#preload, ...agentPagePreferences },
     });
 
     const scope = this.#hooks.watch(id, view.webContents);
-    const tab = new Tab(id, view, this.#callbacks(id, view), this.#zoom, url, scope, restored);
+
+    const tab = new Tab(
+      id,
+      view,
+      this.#callbacks(id, view, scope),
+      this.#zoom,
+      url,
+      scope,
+      restored,
+    );
 
     this.#views.set(id, view);
     this.#tabs.set(id, tab);
@@ -372,7 +383,7 @@ export class TabViews {
     this.#hooks.gone(id);
   }
 
-  #callbacks(id: TabId, view: WebContentsView) {
+  #callbacks(id: TabId, view: WebContentsView, scope: Scope.Scope) {
     const hooks = this.#hooks;
     const tab = () => (this.#views.get(id) === view ? this.#tabs.get(id) : undefined);
 
@@ -429,7 +440,7 @@ export class TabViews {
       copyText: (text: string) => void clipboard.writeText(text),
       menuCss: () => this.#menuCss,
       isBookmarked: (url: string) => hooks.isBookmarked(url),
-      connect: (page: PageContents) => hooks.connectPage(page),
+      connect: () => hooks.connectPage(view.webContents, scope),
       fullscreenChange: (entering: boolean) =>
         tab() && hooks.dispatch(Msg.cases.TabFullscreenRequested.make({ id, entering })),
       externalRequest: (

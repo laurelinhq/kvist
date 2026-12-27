@@ -16,11 +16,7 @@
         "file": "dist/preload/page.cjs"
       },
       "max": 10240,
-      "why": "Every tab loads this file. It should hold only what every tab needs.",
-      "waiver": {
-        "issue": "KVI-89",
-        "ceiling": 168960
-      }
+      "why": "Every tab loads this file. It should hold only what every tab needs."
     },
     {
       "kind": "bundle",
@@ -152,7 +148,7 @@
       "scenario": "keys",
       "metric": "ipc.page.out.messages",
       "max": 2,
-      "why": "A burst of keys sends the page no state."
+      "why": "Send the first scroll promptly and batch the rest of the burst."
     },
     {
       "kind": "count",

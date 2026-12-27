@@ -23,11 +23,12 @@ flowchart LR
   I -- "result Msg" --> S
 ```
 
-There are three kinds of loop:
+Main owns the browser and native views. One chrome loop per window owns its UI,
+including completion, palette and setup. These loops use the Effect Store.
 
-- Main owns the browser and native views.
-- One chrome loop per window owns its UI, including completion, palette and setup.
-- Each tab runs a page loop in its isolated preload.
+Each tab has a smaller loop in its isolated preload. It receives commands and
+reports focus and edits through typed handlers. It has no Effect Store and
+loads hint and menu code only when needed.
 
 The settings page and the other static local pages are not loops. They are
 plain documents that talk to main over the `kvist://` scheme.
@@ -145,14 +146,32 @@ long-running interpreter. `update` stays pure.
 
 ## IPC
 
-- **The port is the capability.** The chrome preload forwards a `ChromeRpcs`
-  port to chrome. Each page preload holds its own `PageRpcs` port in the
-  isolated world. A website never receives either port.
+- **Chrome uses Effect RPC.** The chrome preload forwards a `ChromeRpcs`
+  port to chrome. A website cannot reach the port.
 - Main streams snapshots and events. Renderers send `dispatch(intent)` or ask
   a question through a request/response RPC. The three child documents have
   no preload, port or RPC group.
-- Everything that crosses a boundary is decoded with Schema: IPC, `config.toml`,
-  style files, SQL rows, and JSON columns.
+- Decode input at the trusted boundary with Schema: renderer reports, agent
+  commands, `config.toml`, style files, SQL rows, and JSON columns.
+
+## Tab preload
+
+- **One connection per document.** The preload asks to connect with raw IPC.
+  Main checks that the sender is the tab's current main frame and returns a
+  command port and document ID. The preload keeps the port in its isolated
+  world and queues initial reports until connected. It exposes nothing to the
+  website.
+- **Main validates the reports.** Reports sent by raw IPC name the document.
+  Main checks the frame and document, decodes the payload, and matches replies
+  to the current check, scroll batch, hint session or menu. An unanswered edit
+  check never lets a tab go dormant.
+- **Only focus, scrolling and edits start eagerly.** Main injects the built
+  hint or menu script on first use in the same isolated world. The installer
+  checks the document ID. Commands carry data over the port, not executable
+  source. Only visible hints need to listen for scrolling.
+- **Work stops with the document.** Replacement or teardown closes the port
+  and cancels pending commands and checks. Same-document navigation keeps the
+  connection. The page observer runs only in agent or performance mode.
 
 ## UI documents and recovery
 
@@ -232,7 +251,7 @@ src/renderer/app/            root program, interpreter, store adapter
 src/renderer/features/<f>/   same convention, plus Component.svelte and .css
 src/renderer/lib/            shared chrome components and stores
 src/overlay/, src/palette/, src/setup/   lazy views and chrome feature programs
-src/preload/                 index.ts for chrome, page.ts for the page program
+src/preload/                 index.ts for chrome; page.ts and lazy scripts for tabs
 public/                      static local pages: newtab, error, settings
 ```
 
