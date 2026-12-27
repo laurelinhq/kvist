@@ -410,8 +410,37 @@ number.
 
 | Budget                   | Goal    | Waiver |
 | ------------------------ | ------- | ------ |
-| `dist/preload/page.cjs`  | 10 KB   | KVI-89 |
 | `keys` `keys.screen.p99` | 16.7 ms | KVI-98 |
+
+### Page preload (KVI-89)
+
+The page preload fell from 168,421 to 5,862 bytes. Hints and the context menu
+are separate scripts. Tabs that never use them do not load them.
+
+The table reports the median and range from three fresh profiles per variant.
+The baseline was `f2a96a1` with measurement probes only. Runs used an Apple M1
+Max on battery, macOS 27.3.1, Electron 45.6.1 and Chromium 156.0.8078.129, with
+ad blocking off. The heap and footprint are for the renderer of a local blank
+tab after garbage collection. Readiness is the first animation callback after
+DOM readiness on a local fixture. Hint timing is from the key reaching main to
+the first animation callback with labels in the page.
+
+| Measure                            |         Old preload |         New preload |          No preload |
+| ---------------------------------- | ------------------: | ------------------: | ------------------: |
+| Blank-tab V8 heap (MiB)            |    1.64 (1.64–1.64) |    0.74 (0.74–0.74) |    0.43 (0.43–0.43) |
+| Blank-tab physical footprint (MiB) | 19.38 (19.33–19.42) | 18.06 (18.06–18.06) | 17.20 (17.17–17.23) |
+| Navigation to ready (ms)           |    88.1 (81.9–89.1) |    81.9 (76.5–87.9) |    77.9 (75.5–83.4) |
+| First hint (ms)                    |       4.0 (3.8–4.5) |       8.8 (4.4–9.7) |                   — |
+| Repeat hint (ms)                   |       1.0 (0.8–1.7) |       0.7 (0.7–0.8) |                   — |
+
+The first hint pays for the script load. The page-ready ranges overlap, so the
+three runs do not establish a reliable change in load time. The `keys`
+scenario verified all 200 scrolls in two command transfers.
+
+Run `node tools/perf/page-preload.ts` after building, then repeat with
+`--no-preload` for the control. Save stdout to compare runs. The Chrome
+comparison is outstanding: the extension did not load in the isolated Chrome
+test profile. Do not compare against plain Chrome as a substitute.
 
 ### Raising a budget
 

@@ -1,4 +1,4 @@
-import { keyArrived } from "./agent/perf";
+import { keyArrived, stamp } from "./agent/perf";
 import type { PageContents } from "./page-host";
 import type { KeyInput, KeySource } from "./features/vim/vim.program";
 
@@ -16,6 +16,8 @@ export function interceptKeys(
   contents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") return;
     keyArrived(input.key);
+
+    if (source === "page" && input.key === "f") stamp("hint-key");
 
     const consumed = onKey(
       {
