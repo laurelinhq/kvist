@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { perfDocument } from "../agent-document";
 import type { Mode } from "../schema/browser";
 
 export interface ModePaint {
@@ -13,6 +14,35 @@ export interface Frames {
   readonly take: (reset?: boolean) => {
     readonly firstFrame: number | null;
     readonly frames: ReadonlyArray<ModePaint>;
+  };
+}
+
+/** Measure the child's first frame with content, not the opener's next paint. */
+export function surfacePaint(node: Element): (() => void) | undefined {
+  const view = node.ownerDocument.defaultView;
+
+  if (!perfDocument() || view === null) return;
+  const channel = new MessageChannel();
+
+  const close = () => {
+    channel.port1.close();
+    channel.port2.close();
+  };
+
+  channel.port1.onmessage = () => {
+    view.performance.clearMarks("kvist-surface");
+    view.performance.mark("kvist-surface");
+    close();
+  };
+
+  const id = view.requestAnimationFrame(() => {
+    if (node.getBoundingClientRect().height > 0) channel.port2.postMessage(null);
+    else close();
+  });
+
+  return () => {
+    view.cancelAnimationFrame(id);
+    close();
   };
 }
 

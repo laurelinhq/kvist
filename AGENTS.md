@@ -46,16 +46,18 @@ every boundary.
 
 Where things are, with the _why_ living next to the code it constrains.
 
-- **Six loops.** Main (`src/main/app/`, features in `src/main/features/`),
-  the chrome (`src/renderer/app/`, `src/renderer/features/`), the overlay
-  (`src/overlay/`), the palette (`src/palette/`), the setup wizard
-  (`src/setup/`) and each tab's page preload (`src/preload/page.ts`). Each
-  one is a `Store` from `src/shared/tea/`.
-- **Five preloads, each a port forwarder.** `src/preload/index.ts`,
-  `overlay.ts`, `palette.ts` and `setup.ts` expose one function,
-  `window.kvist.connect()`, and forward the port main replies with. `src/preload/page.ts` keeps its port in the
-  isolated world and exposes nothing. Each needs its own entry in
-  `vite.config.ts`; the plugin bundles a preload to one file.
+- **Three loop types.** Main (`src/main/app/`), chrome (`src/renderer/app/`)
+  and each tab's page preload use the `Store` in `src/shared/tea/`. Completion,
+  palette and setup are slices of chrome's program. They share its Svelte
+  runtime, RPC connection and crash boundary.
+- **Two preloads.** `src/preload/index.ts` forwards the chrome port through
+  `window.kvist.connect()`. `src/preload/page.ts` keeps its port in the
+  isolated world. Each has one entry in `vite.config.ts`.
+- **Child documents are lazy.** Main's `ChildViews` admits one exact
+  `window.open` request at a time per surface and adopts the supplied
+  webContents. Chrome's `ChildDocuments` mounts Svelte into that document.
+  Use the child's window for events and measurements. Hide unused views at
+  zero size. Only chrome initiates [recovery](internal/architecture.md#ui-documents-and-recovery).
 - **Tabs are `WebContentsView`s** made and destroyed by `TabViews` when the
   tabs feature says so, and hidden with `setVisible(false)` rather than
   detached. The visible tab and its bounds are derived (`layout`) and
@@ -73,7 +75,7 @@ Where things are, with the _why_ living next to the code it constrains.
   (`:not(:has(> *))`), so no list of open conditions lives anywhere else.
   The chrome's own visibility state (tab-strip auto-hide, a summoned hidden
   omnibox) is `features/layout/layout.program.ts`.
-- **IPC is Effect RPC over a `MessagePort` per surface**, full snapshots
+- **IPC is Effect RPC over a `MessagePort` per chrome or page loop**, full snapshots
   main → renderer and `dispatch(intent)` back. The port is the capability:
   see [IPC](internal/architecture.md#ipc).
 - **The mode machine lives in main** (`features/vim`). `before-input-event`
@@ -128,7 +130,7 @@ with `effect/Schema`.
 ## Completion overlay
 
 The omnibox dropdown is painted in a `WebContentsView` of its own
-(`src/main/completion-overlay.ts`, rendered by `src/overlay/`). Rendering it
+(`src/main/app/child-views.ts`, rendered by `src/overlay/`). Rendering it
 in the page — the context menu's answer to the same problem — does not work
 here: the page rect starts _below_ the omnibox, so a list anchored to that
 input could never touch it.
@@ -177,27 +179,21 @@ Two things that look like bugs and are not:
   only after measuring therefore deadlocks. An unmeasured list is shown at
   every pixel it could use and shrinks once the real height arrives; the
   document is transparent, so the oversized rectangle shows nothing.
-- **Rows are sent after the view is sized**, not before, for the same reason.
+- **Render rows only after placement.** Main returns the fractional inset
+  after sizing the view. Candidates and selection stay in chrome.
 
-A clicked row travels as the candidate itself, never as an index into the
-chrome's list. The click moves focus off the chrome, which blurs the omnibox,
-which clears the list before the pick lands — an index would point into an
-empty array. Main refocuses the chrome afterwards, or the keyboard is
-stranded in the overlay.
-
-There is one overlay and two inputs, and main relays a pick to the whole
-chrome. `completionOverlay` in `src/renderer/lib/stores.svelte.ts` routes it to whichever input
-showed the list last. That owner survives `hide()`, because the blur that
-hides the list lands before the pick does. An input that does not own the
-overlay cannot hide it.
+`completionOverlay.claim` in `src/renderer/lib/stores.svelte.ts` routes a
+pick to the last input that showed the list. Only that input can hide it.
+Accept the candidate itself on pointer down: blur can clear the list before
+click. Keep the owner through hide and ask main to refocus chrome after a
+pick or a press in the shadow margin.
 
 ## Command palette
 
 `[layout.omnibox] region = "floating"` turns the omnibox into a palette
 (KVI-59). It cannot be chrome HTML for the same reason as the completion
 list: the chrome is the window's own webContents, and every tab view paints
-above it. So it gets a `WebContentsView` of its own (`src/main/palette-overlay.ts`,
-rendered by `src/palette/`), with its own preload and `PaletteRpcs`.
+above it. Chrome mounts `src/palette/App.svelte` into a child view.
 
 - **Main owns open and closed** (`features/palette`). `o` and `:` summon it
   through `focus.omnibox` and `cmdline.open`, which check the layout at call
@@ -223,9 +219,8 @@ rendered by `src/palette/`), with its own preload and `PaletteRpcs`.
 
 ## Setup wizard
 
-The first-run wizard (KVI-68) is a third overlay view, built like the
-palette: `src/main/setup-overlay.ts`, wired in `src/main/app/setup-view.ts`,
-rendered by `src/setup/`, with its own preload and `SetupRpcs`.
+Chrome mounts `src/setup/App.svelte` in a third child view. Main owns the
+preview, the last accepted choices and any write in progress.
 
 - **First run means no `config.toml` and no database.** `probeFirstRun`
   runs before the runtime is built, because building it creates the
@@ -246,7 +241,7 @@ rendered by `src/setup/`, with its own preload and `SetupRpcs`.
 - **Focus asks for insert mode**, so every key reaches the wizard in
   either input mode. A blur does not close it: clicking the chrome to look
   at the preview is allowed.
-- Choices and steps live in the wizard's document. Main checks what it is
+- The wizard keeps its step and drafts in the chrome loop. Main checks what it is
   sent (`choicesProblem`) and does not trust the view.
 - **`:setup` reopens the same wizard with active choices.**
   `kvist://settings` is the wider internal-tab editor for layout, theme tokens,
@@ -377,7 +372,7 @@ pnpm drive start                     # builds if dist/ is missing; --build to re
 pnpm drive dispatch main '{"_tag":"TabOpenRequested","url":"http://127.0.0.1:8765/","background":false,"origin":null,"opener":null}'
 pnpm drive keys tab "G"              # real key presses, through before-input-event
 pnpm drive settle                    # wait for every loop to go idle; no sleeps
-pnpm drive state main vim.mode       # any loop: main, chrome, overlay, palette, setup, page
+pnpm drive state main vim.mode       # loops: main, chrome, page
 pnpm drive eval chrome "getComputedStyle(document.body).color"
 pnpm drive shot --out /tmp/shot.png  # the whole window, overlays included
 pnpm drive log chrome                # Msgs, the Cmds they started, how each ended
@@ -395,6 +390,9 @@ To test the palette, seed it with:
 region = "floating"
 ```
 
+For `state`, `dispatch` and `log`, `overlay`, `palette` and `setup` name chrome
+slices. For `eval`, `keys` and `shot` they name actual child documents.
+
 `dispatch` decodes JSON with the loop's Msg schema. JSON has no `undefined`,
 so a missing key counts as `undefined` where the field allows it. `eval tab`
 runs in the page's own world; `eval page` runs in the tab preload's isolated
@@ -408,7 +406,7 @@ paths only run in a focused window. Run `pnpm drive raise` first, on purpose:
 - The palette closes on the palette webContents' `blur` and checks
   `win.isFocused()` (`src/main/app/window.ts`).
 - The setup wizard enters insert mode on the native `focus` event
-  (`src/main/app/setup-view.ts`).
+  (`src/main/app/window.ts`).
 - A focused page field enters insert mode only when the tab has native focus:
   `TabViews.setEditable` sends `tab.isFocused()`.
 

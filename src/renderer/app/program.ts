@@ -1,4 +1,14 @@
-import { combine, next, type Program, routesFor, taggedDecoder } from "../../shared/tea/program";
+import {
+  combine,
+  next,
+  type Program,
+  routesFor,
+  tagsOf,
+  taggedDecoder,
+} from "../../shared/tea/program";
+import * as Overlay from "../../overlay/overlay.program";
+import * as Palette from "../../palette/palette.program";
+import * as Setup from "../../setup/setup.program";
 import * as Bookmarks from "../features/bookmarks/bookmarks.program";
 import * as Downloads from "../features/downloads/downloads.program";
 import * as Layout from "../features/layout/layout.program";
@@ -11,6 +21,9 @@ import * as Ui from "../features/ui/ui.program";
  * owned by the feature that renders it.
  */
 export interface Model {
+  readonly overlay: Overlay.Model;
+  readonly palette: Palette.Model;
+  readonly setup: Setup.Model;
   readonly bookmarks: Bookmarks.Model;
   readonly downloads: Downloads.Model;
   readonly layout: Layout.Model;
@@ -21,6 +34,9 @@ export interface Model {
 
 /** Every Msg the chrome handles, for decoding one that arrives from outside. */
 export const Msg = taggedDecoder([
+  Overlay.Msg,
+  Palette.Msg,
+  Setup.Msg,
   Bookmarks.Msg,
   Downloads.Msg,
   Layout.Msg,
@@ -29,14 +45,32 @@ export const Msg = taggedDecoder([
   Ui.Msg,
 ]);
 
-export type Msg = Bookmarks.Msg | Downloads.Msg | Layout.Msg | Link.Msg | Main.Msg | Ui.Msg;
+export type Msg =
+  | Overlay.Msg
+  | Palette.Msg
+  | Setup.Msg
+  | Bookmarks.Msg
+  | Downloads.Msg
+  | Layout.Msg
+  | Link.Msg
+  | Main.Msg
+  | Ui.Msg;
 
 export type Cmd = Bookmarks.Cmd | Downloads.Cmd | Layout.Cmd | Link.Cmd;
+
+export const surfaceTags = {
+  overlay: tagsOf(Overlay.Msg),
+  palette: tagsOf(Palette.Msg),
+  setup: tagsOf(Setup.Msg),
+};
 
 const route = routesFor<Model, Msg, Cmd>();
 
 export const program: Program<Model, Msg, Cmd> = {
   init: next({
+    overlay: Overlay.init,
+    palette: Palette.init,
+    setup: Setup.init,
     bookmarks: Bookmarks.init,
     downloads: Downloads.init,
     layout: Layout.init,
@@ -45,6 +79,9 @@ export const program: Program<Model, Msg, Cmd> = {
     ui: Ui.init,
   }),
   update: combine<Model, Msg, Cmd>([
+    route("overlay", Overlay.Msg, Overlay.update),
+    route("palette", Palette.Msg, Palette.update),
+    route("setup", Setup.Msg, Setup.update),
     route("bookmarks", Bookmarks.Msg, Bookmarks.update),
     route("downloads", Downloads.Msg, Downloads.update),
     route("layout", Layout.Msg, Layout.update),

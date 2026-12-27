@@ -1,9 +1,6 @@
 import { Deferred, Effect } from "effect";
 import { ChromeEvent } from "../shared/rpc/chrome";
-import { OverlayEvent } from "../shared/rpc/overlay";
-import { PaletteEvent } from "../shared/rpc/palette";
 import { PageEvent } from "../shared/rpc/page";
-import { SetupEvent } from "../shared/rpc/setup";
 import type {
   BrowserState,
   FindResult,
@@ -12,17 +9,10 @@ import type {
   ScrollCommand,
   WindowState,
 } from "../shared/schema/browser";
-import type {
-  CompletionCandidate,
-  CompletionInset,
-  CompletionOverlayState,
-} from "../shared/schema/completion";
 import type { UserConfig } from "../shared/schema/config";
 import type { ContextMenuState } from "../shared/schema/context-menu";
 import type { DownloadState } from "../shared/schema/downloads";
 import type { PromptWire } from "../shared/schema/prompts";
-import type { PaletteSenders } from "./palette-overlay";
-import type { SetupSenders } from "./setup-overlay";
 import { EventLink } from "./services/event-link";
 
 /** A surface's events, and the calls main makes to publish them. */
@@ -42,7 +32,6 @@ export interface ChromeSenders {
   downloadsToggle(): void;
   message(message: Message | null): void;
   prompt(prompt: PromptWire | null): void;
-  completionAccept(candidate: CompletionCandidate): void;
   bookmarksOpen(): void;
   bookmarksChanged(): void;
   windowState(window: WindowState): void;
@@ -74,7 +63,6 @@ export function chromeLink(): Link<ChromeEvent, ChromeSenders> {
       downloadsToggle: () => events.publish(event.DownloadsToggled.make({})),
       message: (message) => events.publish(event.MessageChanged.make({ message })),
       prompt: (prompt) => events.publish(event.PromptChanged.make({ prompt })),
-      completionAccept: (candidate) => events.publish(event.CompletionPicked.make({ candidate })),
       bookmarksOpen: () => events.publish(event.BookmarksOpenRequested.make({})),
       bookmarksChanged: () => events.publish(event.BookmarksChanged.make({})),
       windowState: (window) => events.publish(event.WindowStateChanged.make({ window })),
@@ -133,59 +121,6 @@ export function pageLink(): Link<PageEvent, PageSenders> & {
       hintsKey: (key) => events.publish(event.HintKeyPressed.make({ key })),
       hintsHide: () => events.publish(event.HintsHidden.make({})),
       contextMenu: (menu) => events.publish(event.ContextMenuChanged.make({ menu })),
-    },
-  };
-}
-
-/** What main says to the completion overlay. All of it is state, so all of it is replayed. */
-export interface OverlaySenders {
-  completionState(state: CompletionOverlayState): void;
-  completionInset(inset: CompletionInset): void;
-  completionCss(css: string): void;
-}
-
-export function overlayLink(): Link<OverlayEvent, OverlaySenders> {
-  const events = new EventLink<OverlayEvent>([
-    "CompletionStateChanged",
-    "CompletionInsetChanged",
-    "CompletionCssChanged",
-  ]);
-
-  const event = OverlayEvent.cases;
-
-  return {
-    events,
-    send: {
-      completionState: (state) => events.publish(event.CompletionStateChanged.make({ state })),
-      completionInset: (inset) => events.publish(event.CompletionInsetChanged.make({ inset })),
-      completionCss: (css) => events.publish(event.CompletionCssChanged.make({ css })),
-    },
-  };
-}
-
-export function paletteLink(): Link<PaletteEvent, PaletteSenders> {
-  const events = new EventLink<PaletteEvent>(["Opened", "CssChanged"]);
-  const event = PaletteEvent.cases;
-
-  return {
-    events,
-    send: {
-      opened: (text, seq, size) => events.publish(event.Opened.make({ text, seq, size })),
-      css: (css) => events.publish(event.CssChanged.make({ css })),
-    },
-  };
-}
-
-export function setupLink(): Link<SetupEvent, SetupSenders> {
-  const events = new EventLink<SetupEvent>(["Opened", "Status", "CssChanged"]);
-  const event = SetupEvent.cases;
-
-  return {
-    events,
-    send: {
-      opened: (seq, options) => events.publish(event.Opened.make({ seq, options })),
-      status: (saving, error) => events.publish(event.Status.make({ saving, error })),
-      css: (css) => events.publish(event.CssChanged.make({ css })),
     },
   };
 }

@@ -33,6 +33,10 @@ export const CompletionGrow = Schema.Literals(["down", "up"]);
 
 export type CompletionGrow = typeof CompletionGrow.Type;
 
+export const CompletionGeometry = Schema.Struct({ anchor: Rect, grow: CompletionGrow });
+
+export type CompletionGeometry = typeof CompletionGeometry.Type;
+
 /** What the overlay renders, and where. `anchor` is in the chrome's own coordinates. */
 export const CompletionOverlayState = Schema.Struct({
   candidates: Schema.Array(CompletionCandidate),

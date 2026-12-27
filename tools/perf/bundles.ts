@@ -15,12 +15,7 @@ export class MissingBuild extends Error {}
 
 const RENDERER = "dist/renderer";
 
-/** Bytes of a chunk, its stylesheets, and every chunk it imports at load time, each counted once. */
-export function entrySize(
-  manifest: Manifest,
-  entry: string,
-  sizeOf: (file: string) => number,
-): number {
+function assets(manifest: Manifest, entry: string): Set<string> {
   const seen = new Set<string>();
   const files = new Set<string>();
   const pending = [entry];
@@ -35,6 +30,26 @@ export function entrySize(
 
     for (const css of chunk.css ?? []) files.add(css);
     pending.push(...(chunk.imports ?? []));
+  }
+
+  return files;
+}
+
+/** Children pay for their styles and lazy component, but chrome already loaded the shared runtime. */
+export function entrySize(
+  manifest: Manifest,
+  entry: string,
+  sizeOf: (file: string) => number,
+  lazy?: string,
+): number {
+  const files = assets(manifest, entry);
+
+  if (lazy) {
+    const loaded = assets(manifest, "index.html");
+
+    for (const file of assets(manifest, lazy)) {
+      if (!loaded.has(file)) files.add(file);
+    }
   }
 
   return [...files].reduce((total, file) => total + sizeOf(file), 0);
@@ -76,7 +91,12 @@ export function bundleSizes(
     manifest ??= readManifest(root);
     sizes.set(
       budget.name,
-      entrySize(manifest, budget.source.entry, (file) => fileSize(join(root, RENDERER, file))),
+      entrySize(
+        manifest,
+        budget.source.entry,
+        (file) => fileSize(join(root, RENDERER, file)),
+        budget.source.lazy,
+      ),
     );
   }
 

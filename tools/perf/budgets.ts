@@ -38,7 +38,7 @@ const Bundle = Schema.Struct({
   name: Schema.String,
   source: Schema.Union([
     Schema.Struct({ file: Schema.String }),
-    Schema.Struct({ entry: Schema.String }),
+    Schema.Struct({ entry: Schema.String, lazy: Schema.optionalKey(Schema.String) }),
   ]),
 });
 

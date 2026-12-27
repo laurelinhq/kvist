@@ -105,8 +105,7 @@ export const history100k: Scenario = {
 
     try {
       await kvist.until(
-        async () =>
-          hasHistorySuggestion(await kvist.state("main", "completion.state"), expectedUrl),
+        async () => hasHistorySuggestion(await kvist.state("chrome", "overlay.state"), expectedUrl),
         5_000,
       );
     } catch (cause) {

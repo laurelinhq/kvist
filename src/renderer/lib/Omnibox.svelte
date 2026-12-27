@@ -67,11 +67,7 @@
     return () => clearTimeout(timer);
   });
 
-  // A clicked row comes back through main: the overlay is a webContents of
-  // its own, so its clicks cannot reach this document directly.
-  // Derived, so the effect below reruns only when the setting flips. Read
-  // straight from the model, every show would dispatch, replace the model,
-  // and rerun the effect without end.
+  // Reading the whole model would rerun the effect every time it shows the list.
   const completionShown = $derived(layout.completionShown);
 
   const overlay = completionOverlay.claim((candidate) => {
@@ -81,12 +77,6 @@
 
   $effect(() => () => overlay.release());
 
-  /**
-   * Mirrors the list to main, which paints it in an overlay view above the
-   * page — chrome HTML can never overlap a tab's native layer, so the rows
-   * cannot render here. Snapshotted: a `$state` proxy is not something IPC
-   * can serialise.
-   */
   $effect(() => {
     const box = anchor.current;
 

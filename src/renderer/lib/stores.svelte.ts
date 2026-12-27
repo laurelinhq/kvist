@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import { ChromeIntent } from "../../shared/rpc/chrome";
 import type { Rect, TabId, WindowControl } from "../../shared/schema/browser";
 import type { CompletionCandidate, CompletionOverlayState } from "../../shared/schema/completion";
+import { Msg as OverlayMsg } from "../../overlay/overlay.program";
 import { app, claimCompletion, queries } from "../app/store.svelte";
 import { Msg as BookmarksMsg } from "../features/bookmarks/bookmarks.program";
 import {
@@ -309,14 +310,14 @@ export const completionOverlay = {
     const id = Symbol("completion-client");
 
     const hide = (): void => {
-      if (owner === id) ask(I.CompletionOverlayChanged.make({ state: null }));
+      if (owner === id) app.dispatch(OverlayMsg.cases.CompletionStateChanged.make({ state: null }));
     };
 
     return {
       show(state) {
         owner = id;
         claimCompletion(onAccept);
-        ask(I.CompletionOverlayChanged.make({ state }));
+        app.dispatch(OverlayMsg.cases.CompletionStateChanged.make({ state }));
       },
       hide,
       release() {

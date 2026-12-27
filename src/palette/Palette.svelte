@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { surfacePaint } from "../shared/perf/frames";
   import type { Attachment } from "svelte/attachments";
-  import "./Palette.css";
   import CompletionMenu from "../shared/completion/CompletionMenu.svelte";
   import {
     createCompletion,
@@ -9,10 +9,10 @@
   } from "../shared/completion/completion.svelte";
   import { omniboxCandidate } from "../shared/omnibox-action";
   import { commandOf, Msg, type Opening } from "./palette.program";
-  import { palette } from "./store.svelte";
+  import { app, queries } from "../renderer/app/store.svelte";
 
   let { opening }: { opening: Opening } = $props();
-  let input = $state<HTMLInputElement>();
+  let input: HTMLInputElement | undefined;
   let draft = $state("");
   let pending: ReturnType<typeof setTimeout> | undefined;
 
@@ -23,9 +23,9 @@
     async (query) => {
       const line = commandOf(query);
 
-      if (line !== null) return palette.commandCompletions(line);
+      if (line !== null) return queries.commandCompletions(line);
 
-      return (await palette.suggestions(query)).map(omniboxCandidate);
+      return (await queries.paletteSuggestions(query)).map(omniboxCandidate);
     },
     { selectFirst: false },
   );
@@ -46,8 +46,17 @@
   // the attachment runs again.
   const startsFrom =
     (start: Opening): Attachment<HTMLInputElement> =>
-    (field) =>
+    (field) => {
+      input = field;
       startOver(start.text, field);
+      const stop = surfacePaint(field);
+
+      return () => {
+        stop?.();
+        clearTimeout(pending);
+        input = undefined;
+      };
+    };
 
   // Commands are listed locally and answer at once; history is a database
   // query, so it waits for a pause in the typing. Until the new rows land, a
@@ -72,12 +81,10 @@
     pending = setTimeout(() => void completion.update(query), 75);
   }
 
-  $effect(() => () => clearTimeout(pending));
-
   function dismiss(): void {
     clearTimeout(pending);
     completion.close();
-    palette.dispatch(Msg.cases.DismissRequested.make({}));
+    app.dispatch(Msg.cases.DismissRequested.make({}));
   }
 
   // A command completes into the line and leaves the caret for an argument.
@@ -91,14 +98,14 @@
       return;
     }
 
-    palette.dispatch(Msg.cases.RowAccepted.make({ candidate }));
+    app.dispatch(Msg.cases.RowAccepted.make({ candidate }));
   }
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
     clearTimeout(pending);
     completion.close();
-    palette.dispatch(Msg.cases.DraftSubmitted.make({ draft }));
+    app.dispatch(Msg.cases.DraftSubmitted.make({ draft }));
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -130,7 +137,6 @@
   >
     <input
       class="kv-palette__input"
-      bind:this={input}
       {@attach startsFrom(opening)}
       bind:value={draft}
       spellcheck="false"

@@ -1,18 +1,19 @@
 import { expect, test } from "vite-plus/test";
-import { PaletteIntent } from "../shared/rpc/palette";
-import { Cmd, commandOf, Msg, program } from "./palette.program";
+import { ChromeIntent } from "../shared/rpc/chrome";
+import { Cmd } from "../renderer/features/link/link.program";
+import { init, commandOf, Msg, update } from "./palette.program";
 
-const I = PaletteIntent.cases;
-const sent = (msg: Msg) => program.update(msg, program.init.model).cmds;
-const toMain = (intent: PaletteIntent) => [Cmd.cases.SendToMain.make({ intent })];
+const I = ChromeIntent.cases;
+const sent = (msg: Msg) => update(msg, init).cmds;
+const toMain = (intent: ChromeIntent) => [Cmd.cases.SendToMain.make({ intent })];
 
 test("an opening replaces the last one", () => {
-  const first = program.update(
-    Msg.cases.Opened.make({ text: "https://a.test/", seq: 1, size: undefined }),
-    program.init.model,
+  const first = update(
+    Msg.cases.PaletteOpened.make({ text: "https://a.test/", seq: 1, size: undefined }),
+    init,
   ).model;
 
-  const second = program.update(Msg.cases.Opened.make({ text: ":", seq: 2, size: "60ch" }), first);
+  const second = update(Msg.cases.PaletteOpened.make({ text: ":", seq: 2, size: "60ch" }), first);
 
   expect(second.model.opening).toEqual({ text: ":", seq: 2, size: "60ch" });
 });
@@ -25,24 +26,22 @@ test("only a leading colon makes a command", () => {
 
 test("typed text goes to main to resolve, and a colon line runs as a command", () => {
   expect(sent(Msg.cases.DraftSubmitted.make({ draft: "kvist" }))).toEqual(
-    toMain(I.Submitted.make({ text: "kvist" })),
+    toMain(I.PaletteSubmitted.make({ text: "kvist" })),
   );
 
   expect(sent(Msg.cases.DraftSubmitted.make({ draft: ":tab.new" }))).toEqual(
-    toMain(I.CommandEntered.make({ line: "tab.new" })),
+    toMain(I.PaletteCommand.make({ line: "tab.new" })),
   );
 });
 
-test("a picked row, a dismissal and a retheme each become their Cmd", () => {
+test("a picked row and a dismissal reach main; closing clears the draft", () => {
   const candidate = { label: "Docs", value: "7", kind: "tab" };
 
   expect(sent(Msg.cases.RowAccepted.make({ candidate }))).toEqual(
-    toMain(I.SuggestionPicked.make({ candidate })),
+    toMain(I.PalettePicked.make({ candidate })),
   );
 
-  expect(sent(Msg.cases.DismissRequested.make({}))).toEqual(toMain(I.Dismissed.make({})));
+  expect(sent(Msg.cases.DismissRequested.make({}))).toEqual(toMain(I.PaletteDismissed.make({})));
 
-  expect(sent(Msg.cases.CssChanged.make({ css: "a{}" }))).toEqual([
-    Cmd.cases.InjectCss.make({ css: "a{}" }),
-  ]);
+  expect(update(Msg.cases.PaletteClosed.make({}), init).model.opening).toBeNull();
 });

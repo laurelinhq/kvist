@@ -270,7 +270,9 @@ export interface Raised {
 }
 
 function bundleTarget(source: Extract<Budget, { kind: "bundle" }>["source"]): string {
-  return "file" in source ? `file ${source.file}` : `entry ${source.entry}`;
+  return "file" in source
+    ? `file ${source.file}`
+    : `entry ${source.entry}${source.lazy ? ` + ${source.lazy}` : ""}`;
 }
 
 function limitChanges(before: Budget, after: Budget): ReadonlyArray<string> {

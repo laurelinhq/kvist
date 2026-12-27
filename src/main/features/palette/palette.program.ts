@@ -2,10 +2,7 @@ import { Schema } from "effect";
 import { next, type Next } from "../../../shared/tea/program";
 import { type Msg as VimMsg, Msg as VimMsgs } from "../vim/vim.program";
 
-/**
- * Whether the command palette is up, and what it opened with. The view that
- * paints it is `PaletteOverlay`; its draft lives in the palette's own loop.
- */
+/** Main owns the opening. Chrome keeps the draft until the next summon. */
 export interface Model {
   readonly open: boolean;
   /** The text the input starts with: the URL for `o`, a colon for `:`. */

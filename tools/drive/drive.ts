@@ -12,8 +12,8 @@ const USAGE = `pnpm drive <command>
   start [--config file] [--build]   launch an isolated Kvist in the background
   stop                              quit it and delete its profile
   targets                           what can be named: chrome, overlay, palette, setup, tab:<id>
-  state <loop> [path]               a loop's model: main, chrome, overlay, palette, setup, page[:<id>]
-  dispatch <loop> <json>            send a Msg, checked against the loop's schema
+  state <loop> [path]               main, chrome, page[:<id>] or chrome slice: overlay, palette, setup
+  dispatch <loop> <json>            send a Msg, checked against the loop or slice schema
   keys [target] <keys>              vim notation, as real key presses: gG, <Esc>, :open<CR>
   eval <target> <js>                run js: tab[:<id>] in the page, page[:<id>] in the tab preload
   shot [target] [--out file]        a PNG of the window, or of one target

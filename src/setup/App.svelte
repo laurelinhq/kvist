@@ -1,11 +1,11 @@
 <script lang="ts">
   import Setup from "./Setup.svelte";
-  import { setup } from "./store.svelte";
+  import { app } from "../renderer/app/store.svelte";
 
-  const choices = $derived(setup.model.choices);
-  const options = $derived(setup.model.options);
+  const choices = $derived(app.model.setup.choices);
+  const options = $derived(app.model.setup.options);
 </script>
 
 {#if choices && options}
-  <Setup model={setup.model} {choices} {options} />
+  <Setup model={app.model.setup} {choices} {options} />
 {/if}

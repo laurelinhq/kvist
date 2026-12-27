@@ -9,6 +9,7 @@
 @import "../shared/styles/tokens.css";
 @import "../shared/styles/icons.css";
 @import "../shared/styles/panel.css";
+@import "./Setup.css";
 
 @layer kvist.reset {
   html,

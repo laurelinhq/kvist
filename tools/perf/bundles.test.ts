@@ -74,6 +74,19 @@ test("entry size counts each eager asset once across shared imports and cycles",
   ).toBe(232);
 });
 
+test("a child pays for its stylesheet, component and lazy dependencies, not chrome twice", () => {
+  const manifest: Manifest = {
+    "index.html": { file: "index.js", imports: ["runtime"] },
+    runtime: { file: "runtime.js" },
+    "overlay.html": { file: "overlay.css" },
+    menu: { file: "menu.js", imports: ["runtime"] },
+    overlay: { file: "overlay.js", imports: ["index.html", "menu"] },
+  };
+
+  expect(entrySize(manifest, "overlay.html", () => 1, "overlay")).toBe(3);
+  expect(() => entrySize(manifest, "overlay.html", () => 1, "missing")).toThrow(MissingBuild);
+});
+
 test("entry size rejects a missing transitive import instead of undercounting", () => {
   const manifest = { "index.html": { file: "entry.js", imports: ["missing-chunk"] } };
 

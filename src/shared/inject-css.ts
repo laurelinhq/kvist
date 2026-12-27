@@ -7,13 +7,13 @@ const USER_STYLE_ID = "kv-user-config";
  * Shared rather than renderer-owned: the overlay is its own document, and
  * a retheme that missed it would split the look.
  */
-export function injectUserCss(css: string): void {
-  let element = document.getElementById(USER_STYLE_ID);
+export function injectUserCss(css: string, target: Document = document): void {
+  let element = target.getElementById(USER_STYLE_ID);
 
   if (!element) {
-    element = document.createElement("style");
+    element = target.createElement("style");
     element.id = USER_STYLE_ID;
-    document.head.append(element);
+    target.head.append(element);
   }
 
   element.textContent = css;
