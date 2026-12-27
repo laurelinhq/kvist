@@ -170,12 +170,23 @@ export function createWindow(saved: SessionState | null): void {
   const windowScope = Scope.makeUnsafe();
 
   const recovery = new ChromeRecovery();
+
+  const dismissPalette = (handBack: boolean): void =>
+    mainStore().dispatch(PaletteMsg.cases.PaletteDismissed.make({ handBack }));
+
+  const paletteViewLost = () => dismissPalette(!win.isDestroyed() && win.isFocused());
   const setupViewLost = () => mainStore().dispatch(SetupMsg.cases.SetupViewLost.make({}));
+
+  const chromeRecoveryFailed = () => {
+    paletteViewLost();
+    setupViewLost();
+  };
 
   const children = new ChildViews(win.webContents, views, windowScope, {
     publish: (event) => chromeEvents.publish(event),
     lost: (surface) => {
-      if (surface === "setup") setupViewLost();
+      if (surface === "palette") paletteViewLost();
+      else if (surface === "setup") setupViewLost();
     },
     attached: (surface, contents, current) => {
       interceptKeys(contents, "chrome", onKey);
@@ -436,7 +447,7 @@ export function createWindow(saved: SessionState | null): void {
     loadDocument(win.webContents, "index").catch((error) => {
       if (recovery.closing) return;
       logError("chrome load failed", error);
-      setupViewLost();
+      chromeRecoveryFailed();
     });
 
   win.webContents.on("render-process-gone", (_event, details) => {
@@ -446,7 +457,7 @@ export function createWindow(saved: SessionState | null): void {
 
     if (!recovery.claim(performance.now())) {
       logError("chrome crashed during recovery; not reloading again", details.reason);
-      setupViewLost();
+      chromeRecoveryFailed();
 
       return;
     }
@@ -465,7 +476,7 @@ export function createWindow(saved: SessionState | null): void {
       Effect.sleep("10 seconds").pipe(
         Effect.andThen(
           Effect.sync(() => {
-            if (recovery.reconnecting) setupViewLost();
+            if (recovery.reconnecting) chromeRecoveryFailed();
           }),
         ),
         Effect.forkScoped,
@@ -684,9 +695,6 @@ export function createWindow(saved: SessionState | null): void {
     if (mode !== undefined) vim.dispatch(VimMsgs.cases.ModeRequested.make({ mode }));
     commands.execute(name);
   };
-
-  const dismissPalette = (handBack: boolean): void =>
-    mainStore().dispatch(PaletteMsg.cases.PaletteDismissed.make({ handBack }));
 
   const E = ChromeEvent.cases;
 

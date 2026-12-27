@@ -156,16 +156,21 @@ describe("setup", () => {
     expect(stale.msgs).toEqual([]);
   });
 
-  test("a half-typed search URL still previews the rest", () => {
-    const changed = update(
-      Msg.cases.SetupChoicesChanged.make({
-        ...draft,
-        choices: { ...choices, searchUrl: "https://x" },
-      }),
-      opened(),
-    );
+  test("recovery keeps a partial search URL while the preview uses the default", () => {
+    const partial = { ...draft, choices: { ...choices, searchUrl: "https://example.com/?s=" } };
+    const changed = update(Msg.cases.SetupChoicesChanged.make(partial), opened());
 
-    expect(changed.cmds).toHaveLength(1);
+    expect(changed.model.resume).toEqual(partial);
+    expect(changed.cmds).toEqual([
+      Cmd.cases.PreviewSetup.make({
+        mode: "first-run",
+        choices: { ...choices, searchUrl: DEFAULT_SETTINGS.searchUrl },
+        previous: options.choices,
+        recipe: options.recipes[0]!,
+        densityAvailable: true,
+        revision: changed.model.revision,
+      }),
+    ]);
   });
 
   test("Finish writes the choices, then closes and hands the keyboard to the page", () => {

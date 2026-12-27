@@ -97,7 +97,7 @@ function preview(model: Model, { choices, touched }: SetupDraft): Result {
   if (recipe === undefined) return next(model);
   const revision = model.revision + 1;
 
-  return next({ ...model, revision, resume: { choices: shown, touched } }, [
+  return next({ ...model, revision, resume: { choices, touched } }, [
     Cmd.cases.PreviewSetup.make({
       mode: model.options.mode,
       choices: shown,
