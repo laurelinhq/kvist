@@ -53,8 +53,10 @@ async function sample(kvist: Kvist): Promise<Metrics> {
   const target = `tab:${id}`;
   const url = kvist.url("/blank");
 
-  await kvist.until(async () => (await kvist.evaluate(target, "location.href")) === url);
+  await kvist.settle();
 
+  if ((await kvist.evaluate(target, "location.href")) !== url)
+    throw new Error("blank tab did not load");
   await kvist.gc();
   await sleep(3_000);
   const process = (await kvist.processes()).find(({ roles }) => roles.includes(target));
