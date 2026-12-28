@@ -83,6 +83,10 @@ Merged logs, `settle` and perf count the loop once. With `eval`, `keys`
 and `shot` the same names target the child documents, which only exist
 after their first use. Check `pnpm drive targets` for visibility.
 
+Use `page` or `page:<id>` to inspect a tab's preload. `dispatch page` accepts
+page commands such as `{"_tag":"ScrollRequested","command":"top"}`. Main checks
+the command and sends it through the same bridge as normal input.
+
 A few paths need native focus, which cannot be emulated: the palette's `blur`
 dismiss, the setup wizard's `focus` handler, and insert mode on a focused page
 field. Run `pnpm drive raise` before testing those.

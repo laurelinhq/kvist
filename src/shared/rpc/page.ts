@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
 import { Point, ScrollCommand } from "../schema/browser";
 import { ContextMenuState } from "../schema/context-menu";
 
@@ -23,19 +22,38 @@ export const PageIntent = Schema.TaggedUnion({
   EditableChanged: { editable: Schema.Boolean },
   EditsChanged: { dirty: Schema.Boolean },
   TabUnloadChecked: { request: Schema.Int, clean: Schema.Boolean },
+  PageBatchApplied: { batch: Schema.Int },
   /**
    * Where the page wants a real click. A scripted `.click()` has no user
    * activation, so Chromium would mark the history entry skippable.
    */
-  HintClicked: { point: Point },
-  HintsEnded: {},
+  HintClicked: { point: Point, session: Schema.Int },
+  HintsEnded: { session: Schema.Int },
   /** The picked item id, or null when the menu was dismissed without one. */
-  ContextMenuPicked: { id: Schema.NullOr(Schema.String) },
+  ContextMenuPicked: { id: Schema.NullOr(Schema.String), session: Schema.Int },
 });
 
 export type PageIntent = typeof PageIntent.Type;
 
-export class PageRpcs extends RpcGroup.make(
-  Rpc.make("Subscribe", { success: PageEvent, stream: true }),
-  Rpc.make("Dispatch", { payload: PageIntent }),
-) {}
+export type PageFeature = "hints" | "menu";
+
+export interface PageCommand {
+  readonly event: PageEvent;
+  readonly session?: number;
+}
+
+export interface PageBatch {
+  readonly commands: ReadonlyArray<PageCommand>;
+  readonly batch?: number;
+}
+
+export type PageReceiver = (command: PageCommand) => void;
+
+export type PageReporter = (intent: PageIntent) => void;
+
+export type PageHandler = PageReceiver & {
+  state?: () => { readonly labels: ReadonlyArray<string>; readonly typed: string } | null;
+};
+
+export const PageConnect = Schema.Int;
+export const PageReport = Schema.Struct({ document: Schema.Int, intent: PageIntent });

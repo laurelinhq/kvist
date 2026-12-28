@@ -215,6 +215,8 @@ function activate(model: Model, id: TabId): Result {
   cmds.push(C.SyncTabZoom.make({ id }));
   const msgs: Array<Msg | MessagesMsg | VimMsg> = [];
 
+  if (model.activeId !== id) msgs.push(VimMsgs.cases.HintsEnded.make({}));
+
   if (model.focusPage) {
     cmds.push(C.FocusTab.make({ id }));
     msgs.push(VimMsgs.cases.EditableChanged.make({ editable: model.editable.get(id) ?? false }));

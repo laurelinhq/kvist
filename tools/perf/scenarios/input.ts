@@ -24,6 +24,10 @@ export const keys: Scenario = {
     await kvist.keys("j".repeat(BURST), "tab");
     await kvist.settle();
     const burst = performance.now() - started;
+    const distance = await kvist.evaluate("tab", "scrollY");
+
+    if (distance !== BURST * 60)
+      throw new Error(`expected ${BURST * 60}px of scroll, got ${String(distance)}`);
     const scroll = await kvist.perf(true);
     const main = scroll.loops.main ?? {};
 

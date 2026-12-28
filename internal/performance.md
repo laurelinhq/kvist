@@ -410,8 +410,39 @@ number.
 
 | Budget                   | Goal    | Waiver |
 | ------------------------ | ------- | ------ |
-| `dist/preload/page.cjs`  | 10 KB   | KVI-89 |
 | `keys` `keys.screen.p99` | 16.7 ms | KVI-98 |
+
+### Page preload (KVI-89)
+
+The build measured below cut the page preload from 168,421 to 5,917 bytes.
+Hints and the context menu are separate scripts. Tabs that never use them do
+not load them.
+
+The table reports the median and range from three fresh profiles per variant.
+The baseline was `f2a96a1` with measurement probes only. Runs used an Apple M1
+Max on battery, macOS 27.3.1, Electron 45.6.1 and Chromium 156.0.8078.129, with
+ad blocking off. Heap and footprint are for a local blank-tab renderer. The
+new and no-preload runs wait for the tab to finish loading before collecting
+garbage. The original baseline did not verify that wait. Readiness is the
+first animation callback after DOM readiness. Hint timing is from the key
+reaching main to the first animation callback with labels in the page.
+
+| Measure                            |         Old preload |         New preload |          No preload |
+| ---------------------------------- | ------------------: | ------------------: | ------------------: |
+| Blank-tab V8 heap (MiB)            |    1.64 (1.64–1.64) |    0.74 (0.74–0.74) |    0.43 (0.43–0.43) |
+| Blank-tab physical footprint (MiB) | 19.38 (19.33–19.42) | 18.06 (18.03–18.09) | 17.14 (17.11–17.16) |
+| Navigation to ready (ms)           |    88.1 (81.9–89.1) |   77.4 (77.3–103.5) |    90.8 (78.0–90.9) |
+| First hint (ms)                    |       4.0 (3.8–4.5) |      9.1 (8.3–20.2) |                   — |
+| Repeat hint (ms)                   |       1.0 (0.8–1.7) |       0.5 (0.5–0.7) |                   — |
+
+The first hint pays for the script load. The page-ready ranges overlap, so the
+three runs do not establish a reliable change in load time. The `keys`
+scenario verified all 200 scrolls in two command transfers.
+
+Run `node tools/perf/page-preload.ts` after building, then repeat with
+`--no-preload` for the control. Save stdout to compare runs. The Chrome
+comparison is outstanding: the extension did not load in the isolated Chrome
+test profile. Do not compare against plain Chrome as a substitute.
 
 ### Raising a budget
 

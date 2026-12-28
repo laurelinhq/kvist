@@ -1,19 +1,9 @@
 import { ipcRenderer } from "electron";
-import { Effect, Scope, Stream } from "effect";
-import { openClient } from "../shared/rpc/client";
-import { PageIntent, PageRpcs } from "../shared/rpc/page";
-import { type Inspection, inspectable } from "../shared/tea/inspect";
-import { nextTurn, type Interpret } from "../shared/tea/store";
-import * as hints from "./hints";
-import * as menu from "./menu";
-import { Cmd, Msg, program } from "./page.program";
-
-/**
- * Runs in every tab, exposing nothing over contextBridge — a page must
- * never reach the kvist API. It reports focus landing on something typable,
- * so normal mode steps aside, and owns the DOM half of vim: scrolling and
- * link hints.
- */
+import type { PageCommand } from "../shared/rpc/page";
+import type { ScrollCommand } from "../shared/schema/browser";
+import { connectPage } from "./page-bridge";
+import { inspectPage } from "./page-inspect";
+import { pageMenu } from "./page-menu";
 
 const UNTYPABLE = new Set([
   "button",
@@ -49,92 +39,67 @@ function isEditable(node: Element | null): boolean {
   }
 }
 
-// null rather than false, so the first report always reaches main: a fresh
-// preload after navigation has to clear whatever the previous page left set.
-/**
- * The tab's RPC port, kept in the preload's isolated world. It is never
- * forwarded to the page: the page's own scripts must not reach main.
- */
-/** Main passes these switches in agent mode (`src/main/agent/mode.ts`). */
-function pageInspection(): Inspection {
-  if (process.argv.includes("--kvist-perf")) return "lean";
-
-  return process.argv.includes("--kvist-agent") ? "full" : "off";
-}
-
-const client = new Promise<MessagePort>((resolve) => {
-  ipcRenderer.once("kvist:port", (event) => {
-    const [received] = event.ports;
-
-    if (received !== undefined) resolve(received);
-  });
-  ipcRenderer.send("kvist:connect");
-}).then((port) => openClient(PageRpcs, port));
-
 const LINE = 60;
 
-const scrollBy_ = (x: number, y: number) => Effect.sync(() => scrollBy(x, y));
-
-const interpret: Interpret<Msg, Cmd, never, never> = (cmd, dispatch) =>
-  Cmd.match(cmd, {
-    BlurFocused: () =>
-      Effect.sync(() => {
-        // SAFETY: activeElement is an Element; blur() exists on any focusable (HTMLElement).
-        (document.activeElement as HTMLElement | null)?.blur();
-        reportFocus();
-      }),
-    Scroll: ({ command }) => {
-      switch (command) {
-        case "down":
-          return scrollBy_(0, LINE);
-        case "up":
-          return scrollBy_(0, -LINE);
-        case "half-down":
-          return scrollBy_(0, innerHeight / 2);
-        case "half-up":
-          return scrollBy_(0, -innerHeight / 2);
-        case "top":
-          return Effect.sync(() => scrollTo(0, 0));
-        case "bottom":
-          return Effect.sync(() => scrollTo(0, document.body.scrollHeight));
-      }
-    },
-    RenderHints: () =>
-      Effect.sync(() => dispatch(Msg.cases.HintsRendered.make({ labels: hints.render() }))),
-    DimHints: ({ typed }) => Effect.sync(() => hints.dim(typed)),
-    ActivateHint: ({ label }) =>
-      Effect.flatMap(
-        Effect.sync(() => hints.activateLabel(label)),
-        (point) =>
-          point === undefined
-            ? Effect.void
-            : sendToMain(PageIntent.cases.HintClicked.make({ point })),
-      ),
-    HideHints: () => Effect.sync(() => void hints.hide()),
-    ShowMenu: ({ menu: state }) => Effect.sync(() => menu.show(state)),
-    HideMenu: () => Effect.sync(() => menu.hide()),
-    SendToMain: ({ intent }) => sendToMain(intent),
-    ReadFocusSoon: () => nextTurn.pipe(Effect.andThen(Effect.sync(reportFocus))),
-  });
-
-function sendToMain(intent: PageIntent): Effect.Effect<void> {
-  return Effect.promise(() => client).pipe(
-    Effect.flatMap((rpc) => rpc.Dispatch(intent)),
-    Effect.ignore,
-  );
+function scroll(command: ScrollCommand): void {
+  switch (command) {
+    case "down":
+      return scrollBy(0, LINE);
+    case "up":
+      return scrollBy(0, -LINE);
+    case "half-down":
+      return scrollBy(0, innerHeight / 2);
+    case "half-up":
+      return scrollBy(0, -innerHeight / 2);
+    case "top":
+      return scrollTo(0, 0);
+    case "bottom":
+      return scrollTo(0, document.scrollingElement?.scrollHeight ?? 0);
+  }
 }
 
-const store = Effect.runSync(
-  inspectable("page", Msg, pageInspection(), program, interpret).pipe(
-    Scope.provide(Effect.runSync(Scope.make())),
-  ),
+let editable: boolean | null = null;
+let lastDirty: boolean | null = null;
+let focusTimer: number | undefined;
+const menu = pageMenu(window, (intent) => client.send(intent));
+const client = connectPage(ipcRenderer, receive, menu.install);
+
+const inspect = inspectPage(
+  () => ({ editable, dirty: lastDirty, hints: client.hints()?.state?.() ?? null }),
+  () => (focusTimer === undefined ? [] : ["ReadFocusSoon"]),
 );
 
-void client.then((rpc) =>
-  Effect.runFork(
-    Stream.runForEach(rpc.Subscribe(), (event) => Effect.sync(() => store.dispatch(event))),
-  ),
-);
+function receive(command: PageCommand): void {
+  const started = inspect === undefined ? 0 : performance.now();
+
+  handle(command);
+  inspect?.(command.event._tag, command.event, started);
+}
+
+function handle(command: PageCommand): void {
+  const { event } = command;
+
+  switch (event._tag) {
+    case "BlurRequested":
+      // SAFETY: activeElement is an Element; blur() exists on any focusable HTMLElement.
+      (document.activeElement as HTMLElement | null)?.blur();
+      reportFocus();
+
+      return;
+    case "TabUnloadCheckRequested":
+      client.send({ _tag: "TabUnloadChecked", request: event.request, clean: lastDirty === false });
+
+      return;
+    case "ScrollRequested":
+      return scroll(event.command);
+    case "HintsShown":
+    case "HintKeyPressed":
+    case "HintsHidden":
+      return client.hints()?.(command);
+    case "ContextMenuChanged":
+      return menu.receive(command);
+  }
+}
 
 // A field can leave a form before it resets. Track the field without keeping detached nodes alive.
 const edits = new WeakMap<Element, number>();
@@ -142,7 +107,15 @@ let editRevision = 0;
 let dirtyCount = 0;
 
 function reportEdits(): void {
-  store.dispatch(Msg.cases.EditsChanged.make({ dirty: dirtyCount > 0 }));
+  const started = inspect === undefined ? 0 : performance.now();
+  const dirty = dirtyCount > 0;
+
+  if (dirty === lastDirty) return;
+  lastDirty = dirty;
+  const report = { _tag: "EditsChanged" as const, dirty };
+
+  client.send(report);
+  inspect?.(report._tag, report, started);
 }
 
 function changed(event: Event): void {
@@ -206,25 +179,19 @@ function reset(event: Event): void {
   const fields = Array.from(form.elements).filter((field) => edits.has(field));
 
   if (fields.length === 0) return;
-  Effect.runFork(
-    nextTurn.pipe(
-      Effect.andThen(
-        Effect.sync(() => {
-          if (event.defaultPrevented) return;
+  window.setTimeout(() => {
+    if (event.defaultPrevented) return;
 
-          for (const field of fields) {
-            const edited = edits.get(field);
+    for (const field of fields) {
+      const edited = edits.get(field);
 
-            if (edited === undefined || edited > revision || !atDefault(field, form)) continue;
-            edits.delete(field);
-            dirtyCount--;
-          }
+      if (edited === undefined || edited > revision || !atDefault(field, form)) continue;
+      edits.delete(field);
+      dirtyCount--;
+    }
 
-          reportEdits();
-        }),
-      ),
-    ),
-  );
+    reportEdits();
+  });
 }
 
 // A custom editor can consume keystrokes or paste without changing the DOM.
@@ -261,19 +228,32 @@ document.addEventListener("change", changed, true);
 
 document.addEventListener("reset", reset, true);
 
-window.addEventListener("pageshow", reportEdits);
-
-menu.onClose((id) => store.dispatch(Msg.cases.MenuClosed.make({ id })));
-
 function reportFocus(): void {
-  store.dispatch(Msg.cases.FocusChanged.make({ editable: isEditable(document.activeElement) }));
+  const started = inspect === undefined ? 0 : performance.now();
+  const next = isEditable(document.activeElement);
+
+  if (next === editable) return;
+  editable = next;
+  const report = { _tag: "EditableChanged" as const, editable: next };
+
+  client.send(report);
+  inspect?.("FocusChanged", report, started);
 }
 
-// focusout fires before the next element takes focus, so let focus settle
-// before reading it or every tab between two fields looks like a blur.
 document.addEventListener("focusin", reportFocus, true);
 
-document.addEventListener("focusout", () => store.dispatch(Msg.cases.FocusLeft.make({})), true);
+document.addEventListener(
+  "focusout",
+  () => {
+    // Focusout fires before a move between two fields has finished.
+    window.clearTimeout(focusTimer);
+    focusTimer = window.setTimeout(() => {
+      focusTimer = undefined;
+      reportFocus();
+    });
+  },
+  true,
+);
 
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", reportFocus, { once: true });
@@ -281,6 +261,17 @@ if (document.readyState === "loading") {
   reportFocus();
 }
 
-// Hints are positioned against the document, so anything that moves the page
-// under them leaves them pointing at the wrong things.
-document.addEventListener("scroll", () => store.dispatch(Msg.cases.PageScrolled.make({})), true);
+window.addEventListener("pageshow", ({ isTrusted, persisted }) => {
+  if (!isTrusted) return;
+
+  if (persisted) {
+    receive({ event: { _tag: "HintsHidden" } });
+    receive({ event: { _tag: "ContextMenuChanged", menu: null } });
+    client.reconnect();
+    editable = null;
+    lastDirty = null;
+    reportFocus();
+  }
+
+  reportEdits();
+});

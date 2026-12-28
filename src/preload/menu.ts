@@ -6,15 +6,12 @@
  */
 
 import type { ContextMenuState } from "../shared/schema/context-menu";
+import type { PageReceiver, PageReporter } from "../shared/rpc/page";
 
 let host: HTMLElement | undefined;
 
 /** Who hears the menu close, with the picked id or null. Set once by the page. */
 let closed: (id: string | null) => void = () => {};
-
-export function onClose(listener: (id: string | null) => void): void {
-  closed = listener;
-}
 
 function removeListeners(): void {
   window.removeEventListener("mousedown", onOutside, true);
@@ -118,9 +115,28 @@ export function show(state: ContextMenuState): void {
 }
 
 /** Main-initiated hide; the stash is already dropped, so nothing is sent. */
-export function hide(): void {
+function hide(): void {
   if (host === undefined) return;
   host.remove();
   host = undefined;
   removeListeners();
+}
+
+export function install(report: PageReporter): PageReceiver {
+  let session: number | undefined;
+
+  closed = (id) => {
+    if (session !== undefined) report({ _tag: "ContextMenuPicked", session, id });
+    session = undefined;
+  };
+
+  return (command) => {
+    const { event } = command;
+
+    if (event._tag !== "ContextMenuChanged") return;
+    session = command.session;
+
+    if (event.menu === null) hide();
+    else show(event.menu);
+  };
 }

@@ -27,6 +27,15 @@ function fixedRoutes(adOrigin: string): ReadonlyMap<string, Resource> {
     ["/heavy.css", heavyStyle()],
     ["/long", longPage()],
     ["/blank", { type: "text/html", body: "<!doctype html><title>blank</title>" }],
+    [
+      "/preload-ready",
+      {
+        type: "text/html",
+        body: `<!doctype html><title>readiness</title><script>
+          addEventListener("DOMContentLoaded", () => requestAnimationFrame(at => { window.readyAt = at; }));
+        </script>`,
+      },
+    ],
   ]);
 
   for (const path of AD_PATHS) routes.set(path, adResource(path));
