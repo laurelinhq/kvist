@@ -25,6 +25,18 @@ export class PageCommands {
   }
 
   send(command: PageCommand): void {
+    const { event } = command;
+
+    // Menu dismissal and the unload deadline must not wait for a scroll reply.
+    if (
+      PageEvent.guards.TabUnloadCheckRequested(event) ||
+      PageEvent.guards.ContextMenuChanged(event)
+    ) {
+      this.#post({ commands: [command] });
+
+      return;
+    }
+
     this.#queued.push(command);
 
     if (this.#cancel === undefined) this.#flush();

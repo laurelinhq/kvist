@@ -3,6 +3,7 @@ import type { PageCommand } from "../shared/rpc/page";
 import type { ScrollCommand } from "../shared/schema/browser";
 import { connectPage } from "./page-bridge";
 import { inspectPage } from "./page-inspect";
+import { pageMenu } from "./page-menu";
 
 const UNTYPABLE = new Set([
   "button",
@@ -60,10 +61,11 @@ function scroll(command: ScrollCommand): void {
 let editable: boolean | null = null;
 let lastDirty: boolean | null = null;
 let focusTimer: number | undefined;
-const client = connectPage(ipcRenderer, receive);
+const menu = pageMenu(window, (intent) => client.send(intent));
+const client = connectPage(ipcRenderer, receive, menu.install);
 
 const inspect = inspectPage(
-  () => ({ editable, dirty: lastDirty, hints: client.installed.hints?.state?.() ?? null }),
+  () => ({ editable, dirty: lastDirty, hints: client.hints()?.state?.() ?? null }),
   () => (focusTimer === undefined ? [] : ["ReadFocusSoon"]),
 );
 
@@ -93,9 +95,9 @@ function handle(command: PageCommand): void {
     case "HintsShown":
     case "HintKeyPressed":
     case "HintsHidden":
-      return client.installed.hints?.(command);
+      return client.hints()?.(command);
     case "ContextMenuChanged":
-      return client.installed.menu?.(command);
+      return menu.receive(command);
   }
 }
 

@@ -25,6 +25,7 @@ function preload(name: string, browserGlobal?: string, guard = browserGlobal !==
                     (id === "electron" ||
                       file.endsWith("/src/preload/page-bridge.ts") ||
                       file.endsWith("/src/preload/page-inspect.ts") ||
+                      file.endsWith("/src/preload/page-menu.ts") ||
                       file.endsWith("/src/shared/perf/stats.ts") ||
                       file.endsWith("/src/shared/page-channel.ts"))
                   )
@@ -179,6 +180,7 @@ export default defineConfig({
         files: [
           "src/preload/page.ts",
           "src/preload/page-bridge.ts",
+          "src/preload/page-menu.ts",
           "src/preload/hints.ts",
           "src/preload/menu.ts",
         ],

@@ -43,6 +43,27 @@ test("first scroll goes promptly; followers batch in order after the matching re
   expect(commands.busy).toEqual([]);
 });
 
+test("an unload check does not wait for a scroll acknowledgment", () => {
+  const { commands, post, wake } = setup();
+  const check = { event: PageEvent.cases.TabUnloadCheckRequested.make({ request: 17 }) };
+
+  commands.send(scroll);
+  commands.send(scroll);
+  commands.send(check);
+  expect(post.mock.calls.flat()).toEqual([{ commands: [scroll], batch: 1 }, { commands: [check] }]);
+  wake(1000);
+  expect(post).toHaveBeenLastCalledWith({ commands: [scroll], batch: 2 });
+});
+
+test("a menu reaches the preload while a scroll batch is in flight", () => {
+  const { commands, post } = setup();
+  const hide = { event: PageEvent.cases.ContextMenuChanged.make({ menu: null }) };
+
+  commands.send(scroll);
+  commands.send(hide);
+  expect(post).toHaveBeenLastCalledWith({ commands: [hide] });
+});
+
 test("a missing reply stops blocking, while a closed connection drops queued work", () => {
   const { commands, post, scheduled, wake } = setup();
 

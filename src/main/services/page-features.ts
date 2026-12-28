@@ -58,7 +58,6 @@ interface HintSession {
 interface MenuSession {
   readonly id: number;
   readonly menu: ContextMenuState;
-  shown: boolean;
 }
 
 export class PageFeatures {
@@ -150,29 +149,22 @@ export class PageFeatures {
   }
 
   #showMenu(event: Extract<PageEvent, { _tag: "ContextMenuChanged" }>): void {
-    const previous = this.#menu;
+    if (event.menu === null) {
+      this.#menu = undefined;
+      this.#post({ event });
 
-    this.#menu = undefined;
+      return;
+    }
 
-    if (previous?.shown)
-      this.#post({ event: PageEvent.cases.ContextMenuChanged.make({ menu: null }) });
-
-    if (event.menu === null) return;
-    const menu: MenuSession = { id: ++this.#session, menu: event.menu, shown: false };
+    const menu: MenuSession = { id: ++this.#session, menu: event.menu };
 
     this.#menu = menu;
+    this.#post({ event, session: menu.id });
     this.#whenReady("menu", (ready) => {
-      if (this.#menu !== menu) return;
-
-      if (!ready) {
-        this.#menu = undefined;
-        this.#report(PageIntent.cases.ContextMenuPicked.make({ id: null, session: menu.id }));
-
-        return;
-      }
-
-      menu.shown = true;
-      this.#post({ event, session: menu.id });
+      if (ready || this.#menu !== menu) return;
+      this.#menu = undefined;
+      this.#post({ event: PageEvent.cases.ContextMenuChanged.make({ menu: null }) });
+      this.#report(PageIntent.cases.ContextMenuPicked.make({ id: null, session: menu.id }));
     });
   }
 
@@ -207,11 +199,12 @@ export class PageFeatures {
       ContextMenuPicked: ({ id, session }) => {
         const menu = this.#menu;
 
-        if (!menu?.shown || menu.id !== session) return false;
+        if (menu?.id !== session) return false;
 
         if (
           id !== null &&
-          !menu.menu.items.some((item) => item.type === "item" && item.enabled && item.id === id)
+          (!this.#ready.has("menu") ||
+            !menu.menu.items.some((item) => item.type === "item" && item.enabled && item.id === id))
         )
           return false;
         this.#menu = undefined;

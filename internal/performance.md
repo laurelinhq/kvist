@@ -414,8 +414,9 @@ number.
 
 ### Page preload (KVI-89)
 
-The page preload fell from 168,421 to 5,917 bytes. Hints and the context menu
-are separate scripts. Tabs that never use them do not load them.
+The build measured below cut the page preload from 168,421 to 5,917 bytes.
+Hints and the context menu are separate scripts. Tabs that never use them do
+not load them.
 
 The table reports the median and range from three fresh profiles per variant.
 The baseline was `f2a96a1` with measurement probes only. Runs used an Apple M1

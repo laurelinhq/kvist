@@ -20,7 +20,11 @@ interface PageIpc extends Pick<IpcRenderer, "send"> {
   off(channel: string, listener: PortListener): void;
 }
 
-export function connectPage(ipc: PageIpc, receive: PageReceiver) {
+export function connectPage(
+  ipc: PageIpc,
+  receive: PageReceiver,
+  installMenu: (handler: PageReceiver) => void,
+) {
   const pending: PageIntent[] = [];
   let nonce: number | undefined;
   let documentId: number | undefined;
@@ -70,12 +74,15 @@ export function connectPage(ipc: PageIpc, receive: PageReceiver) {
     ipc.send(PAGE_CONNECT, nonce);
   }
 
-  const installed: Partial<Record<PageFeature, PageHandler>> = {};
+  let hints: PageHandler | undefined;
 
   const bridge = {
     document: () => documentId,
     install: (feature: PageFeature, initialize: (report: PageReporter) => PageHandler) => {
-      installed[feature] = initialize(send);
+      const handler = initialize(send);
+
+      if (feature === "menu") installMenu(handler);
+      else hints = handler;
     },
   };
 
@@ -84,5 +91,5 @@ export function connectPage(ipc: PageIpc, receive: PageReceiver) {
 
   reconnect();
 
-  return { send, reconnect, installed };
+  return { send, reconnect, hints: () => hints };
 }

@@ -83,8 +83,13 @@ test("only the latest menu and its enabled item can complete", async () => {
   install.mockResolvedValue(true);
   features.send(menu);
   features.send(menu);
+  expect(post.mock.calls.flat()).toEqual([
+    { event: menu, session: 1 },
+    { event: menu, session: 2 },
+  ]);
+  expect(install).toHaveBeenCalledExactlyOnceWith("menu");
+  expect(features.accepts(I.ContextMenuPicked.make({ id: "on", session: 2 }))).toBe(false);
   await settle();
-  expect(post).toHaveBeenCalledExactlyOnceWith({ event: menu, session: 2 });
   expect(features.accepts(I.ContextMenuPicked.make({ id: "on", session: 1 }))).toBe(false);
   expect(features.accepts(I.ContextMenuPicked.make({ id: "off", session: 2 }))).toBe(false);
   expect(features.accepts(I.ContextMenuPicked.make({ id: "on", session: 2 }))).toBe(true);
@@ -100,7 +105,34 @@ test("closing the document cancels a menu that is still installing", async () =>
   features.close();
   loading.resolve(true);
   await settle();
-  expect(post).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledExactlyOnceWith({ event: menu, session: 1 });
+  expect(report).toHaveBeenCalledExactlyOnceWith(
+    I.ContextMenuPicked.make({ id: null, session: 1 }),
+  );
+});
+
+test("dismissal during installation ends only the current menu", async () => {
+  const { features, post, install } = setup();
+  const loading = Promise.withResolvers<boolean>();
+
+  install.mockReturnValue(loading.promise);
+  features.send(menu);
+  features.send(menu);
+  expect(features.accepts(I.ContextMenuPicked.make({ id: null, session: 1 }))).toBe(false);
+  expect(features.accepts(I.ContextMenuPicked.make({ id: null, session: 2 }))).toBe(true);
+  loading.resolve(true);
+  await settle();
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(features.accepts(I.ContextMenuPicked.make({ id: "on", session: 2 }))).toBe(false);
+});
+
+test("failed installation clears the renderer's pending menu", async () => {
+  const { features, post, report, install } = setup();
+
+  install.mockResolvedValue(false);
+  features.send(menu);
+  await settle();
+  expect(post).toHaveBeenLastCalledWith({ event: E.ContextMenuChanged.make({ menu: null }) });
   expect(report).toHaveBeenCalledExactlyOnceWith(
     I.ContextMenuPicked.make({ id: null, session: 1 }),
   );

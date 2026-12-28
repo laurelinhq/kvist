@@ -23,7 +23,7 @@ test("a failed command does not skip later commands or the acknowledgment", asyn
   const channel = new MessageChannel();
 
   try {
-    connectPage(ipc, receive);
+    connectPage(ipc, receive, vi.fn());
     expect(ipc.send).toHaveBeenCalledWith(PAGE_CONNECT, expect.any(Number));
     const nonce = ipc.send.mock.calls[0]?.[1];
 

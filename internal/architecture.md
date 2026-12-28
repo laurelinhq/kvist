@@ -168,7 +168,9 @@ long-running interpreter. `update` stays pure.
 - **Only focus, scrolling and edits start eagerly.** Main injects the built
   hint or menu script on first use in the same isolated world. The installer
   checks the document ID. Commands carry data over the port, not executable
-  source. Only visible hints need to listen for scrolling.
+  source. Only visible hints need to listen for scrolling. The preload can
+  dismiss a menu request even while the menu script is loading. Menu commands
+  and unload checks do not wait for scroll acknowledgments.
 - **Work stops with the document.** Replacement or teardown closes the port
   and cancels pending commands and checks. Same-document navigation keeps the
   connection. The page observer runs only in agent or performance mode.
