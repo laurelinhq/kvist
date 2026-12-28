@@ -30,7 +30,7 @@ export function inspectPage(state: () => Json, busy: () => ReadonlyArray<string>
   const loop: Omit<Loop, "dispatch"> = {
     state: (path) => atPath(state(), path),
     busy,
-    log: (since) => entries.filter(({ at }) => since === undefined || at > since),
+    log: (since) => entries.filter(({ seq }) => since === undefined || seq > since),
     timings: (reset) => {
       const timings = Object.fromEntries([...samples].map(([key, kept]) => [key, kept.summary()]));
 
