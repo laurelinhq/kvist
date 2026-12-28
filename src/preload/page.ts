@@ -1,3 +1,4 @@
+import { ipcRenderer } from "electron";
 import type { PageCommand } from "../shared/rpc/page";
 import type { ScrollCommand } from "../shared/schema/browser";
 import { connectPage } from "./page-bridge";
@@ -52,14 +53,14 @@ function scroll(command: ScrollCommand): void {
     case "top":
       return scrollTo(0, 0);
     case "bottom":
-      return scrollTo(0, document.body.scrollHeight);
+      return scrollTo(0, document.scrollingElement?.scrollHeight ?? 0);
   }
 }
 
 let editable: boolean | null = null;
 let lastDirty: boolean | null = null;
 let focusTimer: number | undefined;
-const client = connectPage(receive);
+const client = connectPage(ipcRenderer, receive);
 
 const inspect = inspectPage(
   () => ({ editable, dirty: lastDirty, hints: client.installed.hints?.state?.() ?? null }),
@@ -258,7 +259,9 @@ if (document.readyState === "loading") {
   reportFocus();
 }
 
-window.addEventListener("pageshow", ({ persisted }) => {
+window.addEventListener("pageshow", ({ isTrusted, persisted }) => {
+  if (!isTrusted) return;
+
   if (persisted) {
     receive({ event: { _tag: "HintsHidden" } });
     receive({ event: { _tag: "ContextMenuChanged", menu: null } });

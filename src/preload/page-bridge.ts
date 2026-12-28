@@ -1,4 +1,4 @@
-import { ipcRenderer } from "electron";
+import type { IpcRenderer } from "electron";
 import type {
   PageBatch,
   PageFeature,
@@ -10,7 +10,17 @@ import type {
 
 import { PAGE_CONNECT, PAGE_PORT, PAGE_REPORT } from "../shared/page-channel";
 
-export function connectPage(receive: PageReceiver) {
+type PortListener = (
+  event: Electron.IpcRendererEvent,
+  response: { nonce: number; document: number },
+) => void;
+
+interface PageIpc extends Pick<IpcRenderer, "send"> {
+  on(channel: string, listener: PortListener): void;
+  off(channel: string, listener: PortListener): void;
+}
+
+export function connectPage(ipc: PageIpc, receive: PageReceiver) {
   const pending: PageIntent[] = [];
   let nonce: number | undefined;
   let documentId: number | undefined;
@@ -18,13 +28,10 @@ export function connectPage(receive: PageReceiver) {
 
   const send = (intent: PageIntent): void => {
     if (documentId === undefined) pending.push(intent);
-    else ipcRenderer.send(PAGE_REPORT, { document: documentId, intent });
+    else ipc.send(PAGE_REPORT, { document: documentId, intent });
   };
 
-  const connected = (
-    event: Electron.IpcRendererEvent,
-    response: { nonce: number; document: number },
-  ) => {
+  const connected: PortListener = (event, response) => {
     const [port] = event.ports;
 
     if (port === undefined) return;
@@ -35,11 +42,18 @@ export function connectPage(receive: PageReceiver) {
       return;
     }
 
-    ipcRenderer.off(PAGE_PORT, connected);
+    ipc.off(PAGE_PORT, connected);
     documentId = response.document;
     commands = port;
     port.onmessage = ({ data }: MessageEvent<PageBatch>) => {
-      for (const command of data.commands) receive(command);
+      for (const command of data.commands) {
+        try {
+          receive(command);
+        } catch (error) {
+          // oxlint-disable-next-line no-restricted-globals -- this preload has no Effect logger.
+          console.error("Page command failed", command.event._tag, error);
+        }
+      }
 
       if (data.batch !== undefined) send({ _tag: "PageBatchApplied", batch: data.batch });
     };
@@ -51,9 +65,9 @@ export function connectPage(receive: PageReceiver) {
     commands?.close();
     documentId = undefined;
     nonce = crypto.getRandomValues(new Uint32Array(1))[0];
-    ipcRenderer.off(PAGE_PORT, connected);
-    ipcRenderer.on(PAGE_PORT, connected);
-    ipcRenderer.send(PAGE_CONNECT, nonce);
+    ipc.off(PAGE_PORT, connected);
+    ipc.on(PAGE_PORT, connected);
+    ipc.send(PAGE_CONNECT, nonce);
   }
 
   const installed: Partial<Record<PageFeature, PageHandler>> = {};
