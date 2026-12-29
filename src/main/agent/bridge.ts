@@ -14,13 +14,13 @@ import { loopNamed, type Loop } from "../../shared/tea/inspect";
 import { PRELOAD_WORLD } from "../../shared/page-channel";
 import { PageEvent } from "../../shared/rpc/page";
 import { pageInspection } from "../services/page-bridge";
-import { adblockStatus } from "../adblock";
 import { type Bitmap, composite, placeAt } from "./composite";
 import { keyEvents } from "./keys";
 import { processes, startTrace, stopTrace } from "./measure";
 import { perfMode, perfWithoutPagePreload } from "./mode";
 import { epochNow, readProbe } from "./perf";
 import {
+  type AdblockStatus,
   parseRequest,
   type Reply,
   Request,
@@ -572,6 +572,7 @@ function raise(surfaces: Surfaces) {
 }
 
 interface BridgeContext {
+  readonly adblockStatus: () => AdblockStatus;
   readonly surfaces: Surfaces;
   readonly socket: string;
   readonly perfToken: string | undefined;
@@ -597,7 +598,8 @@ function handle(bridge: BridgeContext, request: Request): Effect.Effect<unknown,
     Raise: () => raise(surfaces),
     Perf: ({ reset }) =>
       perfMode ? perf(surfaces, window, reset === true) : fail("Perf requires perf mode"),
-    Adblock: () => (perfMode ? Effect.sync(adblockStatus) : fail("Adblock requires perf mode")),
+    Adblock: () =>
+      perfMode ? Effect.sync(bridge.adblockStatus) : fail("Adblock requires perf mode"),
     Processes: () =>
       perfMode ? Effect.sync(() => processes(surfaces)) : fail("Processes requires perf mode"),
     Gc: () => (perfMode ? collectGarbage(surfaces) : fail("Gc requires perf mode")),
@@ -706,6 +708,7 @@ const checkIsolation = (path: string) =>
 export const serveBridge = (
   path: string,
   surfaces: Surfaces,
+  adblockStatus: () => AdblockStatus,
 ): Effect.Effect<never, BridgeFailed, Scope.Scope | FileSystem.FileSystem> =>
   Effect.gen(function* () {
     yield* checkIsolation(path);
@@ -714,6 +717,7 @@ export const serveBridge = (
 
     const bridge: BridgeContext = {
       surfaces,
+      adblockStatus,
       socket: path,
       perfToken: process.env.KVIST_PERF_TOKEN || undefined,
       window: { missedReset: new Set(), framesMissedReset: false },

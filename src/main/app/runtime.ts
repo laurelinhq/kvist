@@ -1,3 +1,9 @@
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { ipcMain, session, webFrameMain } from "electron";
+import { Adblock } from "../adblock";
+import { perfMode } from "../agent/mode";
+import { count, timedCall } from "../agent/perf";
 import { databaseLayer, prepareDatabaseFile } from "../db/database";
 import { BookmarksRepo } from "../services/bookmarks-repo";
 import { HistoryRepo } from "../services/history-repo";
@@ -36,6 +42,14 @@ export const runtime = ManagedRuntime.make(
         LiveDownloads.layer,
         TabActivity.layer,
         ConfigApplier.layer,
+        Adblock.layer({
+          path: join(dataDir, "adblocker-engine.bin"),
+          session: () => session.defaultSession,
+          ipc: ipcMain,
+          frame: (process, routing) => webFrameMain.fromId(process, routing),
+          preload: createRequire(import.meta.url).resolve("@ghostery/adblocker-electron-preload"),
+          probe: perfMode ? { count, timedCall } : undefined,
+        }),
         Layer.mergeAll(
           HistoryRepo.layer,
           BookmarksRepo.layer,

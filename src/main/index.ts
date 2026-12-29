@@ -1,5 +1,5 @@
 import { app, BrowserWindow, session } from "electron";
-import { applySettings as applyAdblockSettings } from "./adblock";
+import { Adblock } from "./adblock";
 import {
   applySettings as applyLocalPageSettings,
   registerKvistProtocol,
@@ -107,11 +107,13 @@ if (!gotTheLock) {
 
     const applier = runtime.runSync(Effect.service(ConfigApplier));
 
+    const adblock = runtime.runSync(Effect.service(Adblock));
+
     applier.targets = {
       // Load-bearing order: blocking attaches to the session before the
       // first tab loads, and local pages are configured before one is served.
       config: async (config) => {
-        await applyAdblockSettings(config);
+        await runtime.runPromise(adblock.configure(config.settings));
         applyLocalPageSettings(config);
         useSync(DownloadsGate, (gate) =>
           Effect.sync(() => gate.configure(config.settings.downloadDir)),
@@ -204,7 +206,7 @@ if (!gotTheLock) {
 
     if (agentMode && agentSocket !== undefined && agentSocket !== "") {
       const bridge = runtime.runFork(
-        Effect.scoped(serveBridge(agentSocket, surfaces)).pipe(
+        Effect.scoped(serveBridge(agentSocket, surfaces, adblock.status)).pipe(
           Effect.catch((error) => Effect.logWarning("agent bridge not started", error.message)),
         ),
       );

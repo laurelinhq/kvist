@@ -43,9 +43,9 @@ export class ReplaceableStylesheet {
    * Empty CSS removes without inserting, which is how a page that matches
    * nothing is cleaned up rather than left wearing the last page's styles.
    */
-  replace(target: StylesheetTarget, css: string): void {
+  replace(target: StylesheetTarget, css: string, current = () => true): void {
     const swap = async (): Promise<void> => {
-      if (target.isDestroyed()) return;
+      if (!current() || target.isDestroyed()) return;
 
       const previous = this.#keys.get(target);
 
@@ -57,7 +57,7 @@ export class ReplaceableStylesheet {
         this.#keys.delete(target);
       }
 
-      if (css.length === 0 || target.isDestroyed()) return;
+      if (css.length === 0 || !current() || target.isDestroyed()) return;
 
       this.#keys.set(target, await target.insertCSS(css, { cssOrigin: this.#origin }));
     };
