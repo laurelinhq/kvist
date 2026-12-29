@@ -9,9 +9,8 @@ export interface ApplyTargets {
 }
 
 /**
- * Applies configs one at a time. Without the lock, two saves during a slow
- * blocker fetch would race, and whichever finished last would be in charge
- * instead of whichever the user wrote last.
+ * Applies configs one at a time, so a save during a cache read cannot be
+ * overwritten by an older config.
  */
 export class ConfigApplier extends Context.Service<
   ConfigApplier,

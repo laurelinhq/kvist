@@ -59,8 +59,9 @@ network.
 
 Ad blocking is on, as for a user. The first run fetches the filter lists once
 into `.perf/cache/adblocker-engine.bin`. The runner publishes the cache only
-after Kvist attaches the fetched engine. For each launch it checks that the
-active blocker matches the run's pinned SHA-256, or that it is off when you
+after Kvist attaches the fetched engine. The download runs in the background,
+so the runner waits for the file and matching active hash. For each launch it
+checks that the blocker matches the pinned SHA-256, or that it is off when you
 pass `--no-adblock`. If the engine no longer matches, delete the cache file
 to fetch new lists for the next run.
 
@@ -196,7 +197,8 @@ prints a megabyte as 1024 × 1024 bytes, and so does this page.
 | `keys.screen.*`                                    | From a key reaching `before-input-event` to the chrome's next paint after the mode change it causes. A lower bound: the compositor and the display add up to one more frame. |
 | `loop.<loop>.update.*`, `loop.<loop>.cmd.*`        | Every `update` and Cmd in a loop, totalled. All tab pages count as one loop, `page`. A Cmd is timed from start to end, so a Cmd that sleeps or waits counts its wait.        |
 | `ipc.<surface>.<in\|out>.*`                        | Message counts in both directions. Only outgoing payloads are sized; the probe does not reserialize renderer input. `snapshot` is outgoing state from `Subscribe`.           |
-| `adblock.beforeRequest.*`, `adblock.blocked.count` | Time in the blocker's request hook on main, and how many requests it blocked.                                                                                                |
+| `adblock.beforeRequest.*`, `adblock.blocked.count` | Time in the blocker's request hook on main, and how many requests it blocked or redirected.                                                                                  |
+| `adblock.headersReceived.*`, `adblock.cosmetics.*` | Time and call counts for document headers and cosmetic rule matching on main.                                                                                                |
 | `completion.omnibox.*`, `history.search.*`         | Time to answer one omnibox query, and the history search inside it.                                                                                                          |
 | `hidden.*`                                         | In a background tab: whether it reports `visible` (want 0), frames painted in 1 s (want 0), and 10 ms timer ticks in 2 s (throttled: a few, unthrottled: about 200).         |
 | `*.delta.*`                                        | `churn-500` only: the change from before the churn to after it.                                                                                                              |
@@ -347,6 +349,29 @@ Each launch checks the indexed visit counts and latest titles against the
 log before enabling suggestions. This costs a scan at startup, but detects
 missed visits and title changes without a persistent marker. Kvist rebuilds
 a stale index before using it.
+
+## Ad blocking (KVI-95)
+
+Five `startup,heavy` runs before and after on the same Mac, with Electron
+45.6.1 and the same cached engine (`60ecdf7894e0…`). The table shows medians.
+
+| Metric                                                        |   Before |    After |
+| ------------------------------------------------------------- | -------: | -------: |
+| Response-header calls per heavy page                          |      304 |        1 |
+| Cosmetic match calls per heavy page                           |        3 |        1 |
+| Combined main time in the request, header and cosmetic probes |  9.56 ms |  9.58 ms |
+| Heavy page load                                               | 2,094 ms | 2,081 ms |
+| First chrome frame                                            | 1,105 ms | 1,043 ms |
+
+The first heavy load did not show a reduction in combined probe time. The
+first header and cosmetic match cost more than on later pages. Opening the
+same page five times in one profile and dropping the first load reduced the
+median combined time from 3.83 ms to 2.94 ms (23%). On both builds, the server
+received none of the five ad-like requests and still served the other assets.
+
+A separate fixture held the first list download open. Drive was ready in
+3.2 s with no cache or active engine. A second fixture started with a stale
+cache and verified that Kvist switched to the new engine and matching file.
 
 ## Budgets
 

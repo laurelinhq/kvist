@@ -29,6 +29,8 @@ export const TabTimers = Schema.Struct({
 
 export type TabTimers = typeof TabTimers.Type;
 
+export const AdblockCosmetics = Schema.Literals(["specific", "full"]);
+
 export const Settings = Schema.Struct({
   tabTimers: TabTimers,
   /** The recipe in force, named by `recipe` in config.toml: the base look and defaults. */
@@ -59,6 +61,7 @@ export const Settings = Schema.Struct({
   keymap: Keymap,
   /** Network and cosmetic filtering, from the prebuilt ads + tracking lists. */
   adblock: Schema.Boolean,
+  adblockCosmetics: AdblockCosmetics,
   /** Where downloads are saved. Undefined works it out from the XDG download directory. */
   downloadDir: Schema.UndefinedOr(Schema.String),
 });

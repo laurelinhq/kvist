@@ -39,6 +39,7 @@ test("every field is read", () => {
     homepage = "https://example.com"
     search = "https://search.example/?q={q}"
     adblock = false
+    adblock-cosmetics = "full"
 
     [tabs]
     focus-page = false
@@ -66,6 +67,7 @@ test("every field is read", () => {
     homepage: "https://example.com",
     searchUrl: "https://search.example/?q={q}",
     adblock: false,
+    adblockCosmetics: "full",
     layout: {
       ...DEFAULT_LAYOUT,
       tabs: { region: "left", order: 0, size: "30ch", visible: true, autohide: false },
@@ -88,6 +90,8 @@ test("a field the user wrote and we could not use is reported", () => {
   expect(problemsOf("homepage = 3")).toEqual(["homepage"]);
   expect(problemsOf("search = 3")).toEqual(["search"]);
   expect(problemsOf("adblock = 'yes'")).toEqual(["adblock"]);
+  expect(problemsOf("adblock-cosmetics = 'generic'")).toEqual(["adblock-cosmetics"]);
+  expect(settingsOf("adblock-cosmetics = true").adblockCosmetics).toBe("specific");
   expect(problemsOf("[tabs]\nfocus-page = 1")).toEqual(["tabs.focus-page"]);
   expect(problemsOf("[downloads]\ndir = true")).toEqual(["downloads.dir"]);
 });

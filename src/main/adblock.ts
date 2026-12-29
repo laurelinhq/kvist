@@ -1,31 +1,92 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { ElectronBlocker } from "@ghostery/adblocker-electron";
-import { app, session, type WebContents } from "electron";
+import type { IpcMain, Session, WebContents, WebFrameMain } from "electron";
+import { Context, Effect, Exit, Fiber, FileSystem, Layer, Option, Schema, Scope } from "effect";
 import { parse } from "tldts-experimental";
 import type { Settings } from "../shared/config";
-import { perfMode } from "./agent/mode";
-import { count, timedCall } from "./agent/perf";
 import type { AdblockStatus } from "./agent/protocol";
-import { logError, modifiedAt, readBytes, writeBytes } from "./platform";
-import { ReplaceableStylesheet, type StylesheetTarget } from "./stylesheet";
+import { logError } from "./platform";
+import { ReplaceableStylesheet } from "./stylesheet";
 
-let blocker: ElectronBlocker | undefined;
-let enabled = false;
-let engineHash: string | null = null;
+type AdblockSettings = Pick<Settings, "adblock" | "adblockCosmetics">;
 
-export const adblockStatus = (): AdblockStatus => ({
-  enabled,
-  engineHash: enabled ? engineHash : null,
+type Engine = { readonly blocker: ElectronBlocker; readonly hash: string | null };
+
+const MAX_ENGINE_AGE = 24 * 60 * 60 * 1000;
+const INJECT_COSMETICS = "@ghostery/adblocker/inject-cosmetic-filters";
+const OBSERVE_DOM = "@ghostery/adblocker/is-mutation-observer-enabled";
+const DOM_FEATURE_LIMIT = 32_768;
+
+const FeatureList = Schema.mutable(
+  Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(
+    Schema.isMaxLength(DOM_FEATURE_LIMIT),
+  ),
+);
+
+const DomFeatures = Schema.Struct({
+  type: Schema.Literal("features"),
+  classes: FeatureList,
+  hrefs: FeatureList,
+  ids: FeatureList,
 });
 
-/** How long a cached engine may be used before the lists are refetched. */
-const MAX_ENGINE_AGE = 24 * 60 * 60 * 1000;
+const decodeFeatures = Schema.decodeUnknownOption(DomFeatures);
 
-/** Ceiling on a single list request, so a hung socket cannot stall startup. */
-const FETCH_TIMEOUT = 15 * 1000;
+type FullDocument = {
+  readonly frame: WebFrameMain;
+  readonly epoch: Scope.Closeable;
+  readonly classes: Set<string>;
+  readonly hrefs: Set<string>;
+  readonly ids: Set<string>;
+  readonly rules: Set<string>;
+};
 
-type InjectMessage = Parameters<ElectronBlocker["onInjectCosmeticFilters"]>[2];
+type FullDocuments = WeakMap<WebContents, FullDocument>;
+
+class RefreshFailed extends Schema.TaggedError<RefreshFailed>()("RefreshFailed", {
+  message: Schema.String,
+}) {}
+
+const refreshBytes = Effect.scoped(
+  Effect.gen(function* () {
+    const worker = yield* Effect.acquireRelease(
+      Effect.try(() => new Worker(join(import.meta.dirname, "adblock-refresh.js"))),
+      (worker) =>
+        Effect.sync(() => {
+          void worker.terminate().catch(logFailure("could not stop ad-block refresh"));
+        }),
+    );
+
+    return yield* Effect.callback<Uint8Array, RefreshFailed>((resume) => {
+      const fail = (message: string) => resume(Effect.fail(new RefreshFailed({ message })));
+
+      worker.once("message", (bytes: Uint8Array) => {
+        if (bytes instanceof Uint8Array) resume(Effect.succeed(bytes));
+        else fail("ad-block refresh did not send engine bytes");
+      });
+      worker.once("error", (error) => fail(error.message));
+      worker.once("exit", (code) => fail(`ad-block refresh exited without an engine (${code})`));
+    });
+  }),
+);
+
+interface AdblockEnvironment<E> {
+  readonly path: string;
+  readonly session: () => Pick<
+    Session,
+    "webRequest" | "registerPreloadScript" | "unregisterPreloadScript"
+  >;
+  readonly ipc: Pick<IpcMain, "handle" | "removeHandler">;
+  readonly frame: (processId: number, routingId: number) => WebFrameMain | undefined;
+  readonly preload: string;
+  readonly download?: Effect.Effect<Uint8Array, E>;
+  readonly probe?: {
+    readonly timedCall: typeof import("./agent/perf").timedCall;
+    readonly count: (name: string) => void;
+  };
+}
 
 /**
  * A rejection reason is `unknown` by nature, and all one of these failures
@@ -37,188 +98,265 @@ const logFailure =
   (error: unknown): void =>
     logError(what, error);
 
-/**
- * The tab's URL-scoped cosmetic-filter sheet. `$generichide` and friends
- * match the whole URL, so hiding rules are not fixed per document — the
- * sheet swaps on each navigation. `user` origin, because a hiding rule
- * must beat the page's own `!important`.
- */
+/** User origin lets a hiding rule beat the page’s own !important. */
 const urlSheet = new ReplaceableStylesheet("user", "kvist: could not apply hiding rules:");
+const domSheet = new ReplaceableStylesheet("user", "kvist: could not apply DOM hiding rules:");
 
-/**
- * Runs a uBO scriptlet, isolated: the library executes each at top level,
- * and scriptlets' top-level helpers share one global scope — every second
- * declaration dies on a redeclaration. An IIFE scopes each. The trailing
- * `undefined` keeps the final expression off IPC.
- */
-function runScriptlet(sender: WebContents, script: string): void {
-  sender
+/** Wrap each scriptlet to stop its top-level declarations colliding with other scriptlets. */
+function runScriptlet(frame: WebFrameMain, script: string): void {
+  frame
     .executeJavaScript(`(function(){${script}\n})();undefined`, true)
     .catch(logFailure("kvist: scriptlet failed:"));
 }
 
-/**
- * Replaces the library's own cosmetic injection. Kept faithful to it, bar the
- * scriptlet wrapping and a real `catch` — upstream wraps an async call in a
- * synchronous `try`, so its failures escape as unhandled rejections.
- */
-function injectCosmetics(
-  sender: WebContents,
+const matchCosmetics = (
+  engine: ElectronBlocker,
+  options: Parameters<ElectronBlocker["getCosmeticsFilters"]>[0],
+) => engine.getCosmeticsFilters(options);
+
+const isWebUrl = (url: string): boolean => /^https?:\/\//i.test(url);
+
+function domCss(
+  blocker: ElectronBlocker,
   url: string,
-  msg?: InjectMessage,
-  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- opaque library context, passed straight through to getCosmeticsFilters
-  callerContext?: unknown,
-): void {
-  if (!blocker || sender.isDestroyed()) return;
-
+  features: Pick<typeof DomFeatures.Type, "classes" | "hrefs" | "ids">,
+  match: typeof matchCosmetics,
+): string {
   const parsed = parse(url);
-  // `msg` is absent on the first call and present for DOM-driven updates.
-  const isFirstRun = msg === undefined;
 
-  const { active, styles, scripts } = blocker.getCosmeticsFilters({
+  const { active, styles } = match(blocker, {
     domain: parsed.domain ?? "",
     hostname: parsed.hostname ?? "",
     url,
-    classes: msg?.classes,
-    hrefs: msg?.hrefs,
-    ids: msg?.ids,
-    getBaseRules: isFirstRun,
-    getInjectionRules: isFirstRun,
-    getExtendedRules: false,
-    getRulesFromHostname: isFirstRun,
-    getRulesFromDOM: !isFirstRun,
-    callerContext,
-  });
-
-  if (isFirstRun) {
-    urlSheet.replace(sender, active ? styles : "");
-  } else if (active && styles.length > 0) {
-    // Each update covers selectors the earlier passes had not seen, so these
-    // sheets are additive and none of them may be removed.
-    void sender
-      .insertCSS(styles, { cssOrigin: "user" })
-      .catch(logFailure("kvist: could not apply hiding rules:"));
-  }
-
-  if (!active) return;
-
-  for (const script of scripts) runScriptlet(sender, script);
-}
-
-/** Reapplies the URL-scoped hiding rules after a history-API navigation. */
-export function refreshCosmeticStyles(sender: StylesheetTarget, url: string): void {
-  if (!blocker || !enabled || sender.isDestroyed()) return;
-
-  const parsed = parse(url);
-
-  const { active, styles } = blocker.getCosmeticsFilters({
-    domain: parsed.domain ?? "",
-    hostname: parsed.hostname ?? "",
-    url,
-    getBaseRules: true,
+    ...features,
+    getBaseRules: false,
     getInjectionRules: false,
     getExtendedRules: false,
-    getRulesFromHostname: true,
-    getRulesFromDOM: false,
+    getRulesFromHostname: false,
+    getRulesFromDOM: true,
   });
 
-  urlSheet.replace(sender, active ? styles : "");
+  return active ? styles : "";
 }
 
-/** Rejects a cached engine past its shelf life, so `fromCached` refetches. */
-async function readIfFresh(path: string): Promise<Buffer> {
-  if (Date.now() - (await modifiedAt(path)) > MAX_ENGINE_AGE) {
-    throw new Error("cached engine is stale");
+function rememberFeatures(known: Set<string>, values: readonly string[]): void {
+  for (const value of values) {
+    if (known.size >= DOM_FEATURE_LIMIT) break;
+    known.add(value);
   }
-
-  return readBytes(path);
 }
 
-/**
- * The library retries a failed list fetch but never gives up on one that simply
- * hangs, and this runs before the first window opens, so a dead connection
- * would stall the whole app rather than fall through to the cache.
- */
-const fetchWithTimeout: typeof fetch = (input, init) =>
-  fetch(input, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT) });
+function updateDomSheet(
+  contents: WebContents,
+  doc: FullDocument,
+  css: string,
+  current: () => boolean,
+): void {
+  if (css) doc.rules.add(css);
 
-/**
- * The engine is a few MB of parsed filter lists cached as a binary blob.
- * The library only invalidates that cache when its serialization version
- * changes, which would pin a user to their first downloads, so age is
- * enforced here.
- */
-async function engine(): Promise<ElectronBlocker> {
-  if (blocker) return blocker;
+  domSheet.replace(contents, [...doc.rules].join("\n"), current);
+}
 
-  const path = join(app.getPath("userData"), "adblocker-engine.bin");
+function replaceFrameSheet(frame: WebFrameMain, url: string, css: string): void {
+  // WebFrameMain has no insertCSS API. Keep author-level styles in the child, never its parent.
+  const code = `(() => {
+    if (location.href !== ${JSON.stringify(url)}) return;
+    const key = Symbol.for("kvist.adblock.sheet");
+    const previous = document[key];
+    const sheets = document.adoptedStyleSheets.filter(sheet => sheet !== previous);
+    const css = ${JSON.stringify(css)};
+    if (css) {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      sheets.push(sheet);
+      document[key] = sheet;
+    } else {
+      delete document[key];
+    }
+    document.adoptedStyleSheets = sheets;
+  })();`;
 
-  let instance: ElectronBlocker;
+  void frame.executeJavaScript(code).catch(logFailure("kvist: could not style child frame:"));
+}
 
-  try {
-    instance = await buildEngine(path, readIfFresh);
-  } catch {
-    // Refetching failed, most likely offline. Stale lists beat none at all.
-    instance = await buildEngine(path, readBytes);
-  }
+function watchCosmetics(
+  contents: WebContents,
+  active: () => ElectronBlocker | undefined,
+  documents: FullDocuments,
+  fullEpoch: () => Scope.Closeable | undefined,
+  findFrame: AdblockEnvironment<never>["frame"],
+  match: typeof matchCosmetics,
+) {
+  const revisions = new WeakMap<WebFrameMain, object>();
+  const styledChildren = new WeakSet<WebFrameMain>();
+  let watching = true;
 
-  // `BlockingContext` dispatches through this property on every injection, so
-  // overriding it on the instance is enough to take the handler over.
-  instance.onInjectCosmeticFilters = async (event, url, msg) => {
-    injectCosmetics(event.sender, url, msg, {
-      frameId: event.frameId,
-      processId: event.processId,
-      lifecycle: msg?.lifecycle,
+  const navigate = (
+    url: string,
+    top: boolean,
+    processId: number,
+    routingId: number,
+    commit: boolean,
+  ) => {
+    if (contents.isDestroyed()) return;
+
+    const frame = findFrame(processId, routingId);
+
+    if (!frame) return;
+
+    const revision = {};
+    const blocker = active();
+
+    revisions.set(frame, revision);
+
+    const current = () =>
+      watching &&
+      revisions.get(frame) === revision &&
+      !contents.isDestroyed() &&
+      !frame.isDestroyed() &&
+      !frame.detached &&
+      (top ? frame : frame.top) === contents.mainFrame &&
+      frame.url === url;
+
+    if (!current()) return;
+
+    const epoch = fullEpoch();
+
+    if (top && commit) {
+      documents.delete(contents);
+
+      if (epoch && isWebUrl(url)) {
+        documents.set(contents, {
+          frame,
+          epoch,
+          classes: new Set(),
+          hrefs: new Set(),
+          ids: new Set(),
+          rules: new Set(),
+        });
+      }
+    }
+
+    if (!blocker || !isWebUrl(url)) return;
+
+    const parsed = parse(url);
+
+    const {
+      active: matched,
+      styles,
+      scripts,
+    } = match(blocker, {
+      domain: parsed.domain ?? "",
+      hostname: parsed.hostname ?? "",
+      url,
+      getBaseRules: true,
+      getInjectionRules: top && commit,
+      getExtendedRules: false,
+      getRulesFromHostname: true,
+      getRulesFromDOM: false,
     });
+
+    const css = matched ? styles : "";
+
+    if (top) {
+      urlSheet.replace(contents, css, current);
+
+      if (matched && commit) for (const script of scripts) runScriptlet(frame, script);
+
+      if (!commit) {
+        const doc = documents.get(contents);
+
+        if (doc && doc.epoch === epoch && doc.frame === frame) {
+          doc.rules.clear();
+
+          const styles = domCss(
+            blocker,
+            url,
+            { classes: [...doc.classes], hrefs: [...doc.hrefs], ids: [...doc.ids] },
+            match,
+          );
+
+          updateDomSheet(contents, doc, styles, current);
+        } else {
+          domSheet.replace(contents, "", current);
+        }
+      }
+    } else if (css || styledChildren.has(frame)) {
+      if (css) styledChildren.add(frame);
+      else styledChildren.delete(frame);
+
+      replaceFrameSheet(frame, url, css);
+    }
   };
 
-  if (perfMode) timeRequests(instance);
-  blocker = instance;
-
-  return instance;
-}
-
-/** Reports the bytes that deserialized, or the replacement bytes if Ghostery rebuilt the engine. */
-async function buildEngine(
-  path: string,
-  read: (path: string) => Promise<Buffer>,
-): Promise<ElectronBlocker> {
-  if (!perfMode) {
-    return ElectronBlocker.fromPrebuiltAdsAndTracking(fetchWithTimeout, {
-      path,
-      read,
-      write: writeBytes,
-    });
-  }
-
-  let fingerprint: string | null = null;
-
-  const hash = (bytes: Uint8Array): void => {
-    fingerprint = createHash("sha256").update(bytes).digest("hex");
+  const commit = (
+    _event: Electron.Event,
+    url: string,
+    _status: number,
+    _statusText: string,
+    top: boolean,
+    processId: number,
+    routingId: number,
+  ) => {
+    navigate(url, top, processId, routingId, true);
   };
 
-  const instance = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetchWithTimeout, {
-    path,
-    read: async (file) => {
-      const bytes = await read(file);
+  const inPage = (
+    _event: Electron.Event,
+    url: string,
+    top: boolean,
+    processId: number,
+    routingId: number,
+  ) => {
+    navigate(url, top, processId, routingId, false);
+  };
 
-      hash(bytes);
-
-      return bytes;
-    },
-    write: async (file, bytes) => {
-      await writeBytes(file, bytes);
-      hash(bytes);
-    },
-  });
-
-  engineHash = fingerprint;
-
-  return instance;
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      contents.on("did-frame-navigate", commit);
+      contents.on("did-navigate-in-page", inPage);
+    }),
+    () =>
+      Effect.sync(() => {
+        watching = false;
+        documents.delete(contents);
+        contents.off("did-frame-navigate", commit);
+        contents.off("did-navigate-in-page", inPage);
+      }),
+  );
 }
 
-/** Times the per-request hooks, which `BlockingContext` reaches through the instance. */
-function timeRequests(instance: ElectronBlocker): void {
+function watchRequests(requests: Electron.WebRequest, active: () => ElectronBlocker | undefined) {
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      requests.onBeforeRequest({ urls: ["<all_urls>"] }, (details, reply) => {
+        const blocker = active();
+
+        if (blocker) blocker.onBeforeRequest(details, reply);
+        else reply({});
+      });
+      requests.onHeadersReceived(
+        { urls: ["<all_urls>"], types: ["mainFrame", "subFrame"] },
+        (details, reply) => {
+          const blocker = active();
+
+          if (blocker) blocker.onHeadersReceived(details, reply);
+          else reply({});
+        },
+      );
+    }),
+    () =>
+      Effect.sync(() => {
+        requests.onBeforeRequest(null);
+        requests.onHeadersReceived(null);
+      }),
+  );
+}
+
+function timeRequests(
+  instance: ElectronBlocker,
+  { timedCall, count }: NonNullable<AdblockEnvironment<never>["probe"]>,
+): void {
   const beforeRequest = instance.onBeforeRequest;
 
   instance.onBeforeRequest = timedCall("adblock.beforeRequest", (details, callback) =>
@@ -230,26 +368,228 @@ function timeRequests(instance: ElectronBlocker): void {
   instance.onHeadersReceived = timedCall("adblock.headersReceived", instance.onHeadersReceived);
 }
 
-/**
- * Attaches to `session.webRequest`, which allows one listener per event —
- * nothing else may claim the same events. Failure is not fatal: the first
- * run needs the network for lists, and a browser without blocking beats no
- * browser.
- */
-export async function applySettings(config: {
-  settings: Pick<Settings, "adblock">;
-}): Promise<void> {
-  const next = config.settings.adblock;
+export class Adblock extends Context.Service<
+  Adblock,
+  {
+    readonly configure: (settings: AdblockSettings) => Effect.Effect<void>;
+    readonly status: () => AdblockStatus;
+    readonly watch: (contents: WebContents) => Effect.Effect<void, never, Scope.Scope>;
+  }
+>()("kvist/Adblock") {
+  static layer<E>(env: AdblockEnvironment<E>) {
+    const { path, probe, ipc } = env;
+    const match = probe?.timedCall("adblock.cosmetics", matchCosmetics) ?? matchCosmetics;
 
-  if (next === enabled) return;
+    const decodeEngine = (bytes: Uint8Array): Engine => {
+      const blocker = ElectronBlocker.deserialize(bytes);
 
-  try {
-    const instance = await engine();
+      if (probe) timeRequests(blocker, probe);
 
-    if (next) instance.enableBlockingInSession(session.defaultSession);
-    else instance.disableBlockingInSession(session.defaultSession);
-    enabled = next;
-  } catch (error) {
-    logError("could not load the ad blocker", error);
+      return { blocker, hash: probe ? createHash("sha256").update(bytes).digest("hex") : null };
+    };
+
+    return Layer.effect(
+      Adblock,
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        let engine: Engine | undefined;
+        let networkScope: Scope.Closeable | undefined;
+        let fullScope: Scope.Closeable | undefined;
+        let ipcInstalled = false;
+        const documents: FullDocuments = new WeakMap();
+        let modified = 0;
+        let activation: symbol | undefined;
+        let refreshing: Fiber.Fiber<void> | undefined;
+        const scope = yield* Effect.scope;
+
+        const active = () => (activation && networkScope ? engine : undefined);
+
+        const ensureHooks = Effect.gen(function* () {
+          if (networkScope) return;
+
+          const attached = yield* Scope.fork(scope);
+
+          yield* Scope.provide(attached)(
+            watchRequests(env.session().webRequest, () => active()?.blocker),
+          );
+          networkScope = attached;
+        });
+
+        const currentDocument = (event: Electron.IpcMainInvokeEvent) => {
+          const { sender, senderFrame } = event;
+          const doc = documents.get(sender);
+
+          return doc &&
+            doc.epoch === fullScope &&
+            !sender.isDestroyed() &&
+            senderFrame === doc.frame &&
+            !senderFrame.isDestroyed() &&
+            !senderFrame.detached &&
+            senderFrame === sender.mainFrame &&
+            isWebUrl(senderFrame.url)
+            ? doc
+            : undefined;
+        };
+
+        const watchDom = Effect.acquireRelease(
+          Effect.sync(() => {
+            ipc.handle(
+              OBSERVE_DOM,
+              (event) =>
+                currentDocument(event) !== undefined &&
+                (active()?.blocker.config.enableMutationObserver ?? true),
+            );
+            ipc.handle(INJECT_COSMETICS, (event, url, payload) => {
+              const doc = currentDocument(event);
+              const blocker = active()?.blocker;
+
+              if (!doc || !blocker || doc.frame.url !== url || payload === undefined) return;
+
+              Option.match(decodeFeatures(payload), {
+                onNone: () => {},
+                onSome: (features) => {
+                  rememberFeatures(doc.classes, features.classes);
+                  rememberFeatures(doc.hrefs, features.hrefs);
+                  rememberFeatures(doc.ids, features.ids);
+                  const css = domCss(blocker, url, features, match);
+
+                  if (!css || doc.rules.has(css)) return;
+
+                  updateDomSheet(
+                    event.sender,
+                    doc,
+                    css,
+                    () => currentDocument(event) === doc && doc.frame.url === url,
+                  );
+                },
+              });
+            });
+          }),
+          () =>
+            Effect.sync(() => {
+              ipc.removeHandler(OBSERVE_DOM);
+              ipc.removeHandler(INJECT_COSMETICS);
+            }),
+        );
+
+        const configureDom = (full: boolean) =>
+          Effect.gen(function* () {
+            if (full === (fullScope !== undefined)) return;
+
+            if (fullScope) {
+              const previous = fullScope;
+
+              fullScope = undefined;
+              yield* Scope.close(previous, Exit.void);
+
+              return;
+            }
+
+            // A preload in an open page can still send updates after unregistration.
+            if (!ipcInstalled) {
+              yield* Scope.provide(scope)(watchDom);
+              ipcInstalled = true;
+            }
+
+            const attached = yield* Scope.fork(scope);
+
+            yield* Scope.provide(attached)(
+              Effect.acquireRelease(
+                Effect.sync(() =>
+                  env.session().registerPreloadScript({ type: "frame", filePath: env.preload }),
+                ),
+                (id) => Effect.sync(() => env.session().unregisterPreloadScript(id)),
+              ),
+            );
+            fullScope = attached;
+          });
+
+        const refresh = (current: symbol) =>
+          Effect.gen(function* () {
+            const bytes = yield* env.download ?? refreshBytes;
+
+            if (current !== activation) return;
+
+            const next = yield* Effect.try(() => decodeEngine(bytes));
+            const temp = `${path}.${randomUUID()}.tmp`;
+
+            yield* fs.writeFile(temp, bytes).pipe(
+              Effect.andThen(() =>
+                current === activation ? fs.rename(temp, path) : fs.remove(temp),
+              ),
+              Effect.tapError(() => Effect.ignore(fs.remove(temp))),
+            );
+
+            if (current !== activation) return;
+
+            engine = next;
+            modified = Date.now();
+            yield* ensureHooks;
+          }).pipe(
+            Effect.catch((error) => Effect.logWarning("could not refresh ad-block lists", error)),
+          );
+
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            activation = undefined;
+            networkScope = undefined;
+            fullScope = undefined;
+          }),
+        );
+
+        return {
+          configure: (settings) =>
+            Effect.gen(function* () {
+              yield* configureDom(settings.adblock && settings.adblockCosmetics === "full");
+
+              if (!settings.adblock) {
+                activation = undefined;
+
+                if (networkScope) yield* Scope.close(networkScope, Exit.void);
+                networkScope = undefined;
+
+                if (refreshing) yield* Fiber.interrupt(refreshing);
+                refreshing = undefined;
+
+                return;
+              }
+
+              if (activation) return;
+
+              const current = Symbol();
+              activation = current;
+
+              if (!engine) {
+                modified = yield* fs.stat(path).pipe(
+                  Effect.map(({ mtime }) => Option.getOrElse(Option.map(mtime, Number), () => 0)),
+                  Effect.orElseSucceed(() => 0),
+                );
+                engine = yield* fs.readFile(path).pipe(
+                  Effect.flatMap((bytes) => Effect.try(() => decodeEngine(bytes))),
+                  Effect.orElseSucceed(() => undefined),
+                );
+              }
+
+              if (current !== activation) return;
+
+              if (engine) yield* ensureHooks;
+
+              if (!engine || Date.now() - modified > MAX_ENGINE_AGE) {
+                refreshing = yield* Effect.forkIn(refresh(current), scope);
+              }
+            }),
+          status: () => ({ enabled: active() !== undefined, engineHash: active()?.hash ?? null }),
+          watch: (contents) =>
+            watchCosmetics(
+              contents,
+              () => active()?.blocker,
+              documents,
+              () => fullScope,
+              env.frame,
+              match,
+            ),
+        };
+      }),
+    );
   }
 }

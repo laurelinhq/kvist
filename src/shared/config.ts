@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // Only main can read the command registry; it fills these in before anything is applied.
   keymap: { name: "standard", bindings: [] },
   adblock: true,
+  adblockCosmetics: "specific",
   downloadDir: undefined,
 };
 

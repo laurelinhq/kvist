@@ -76,29 +76,27 @@ async function loadEngine(site: Site, signal: AbortSignal): Promise<Engine> {
   const kvist = await Kvist.launch(site, { config: "", signal });
 
   try {
-    await kvist.settle(60_000);
     const engine = engineOf(kvist.dir);
+    const deadline = performance.now() + 60_000;
 
-    for (let waited = 0; !existsSync(engine) && waited < 30_000; waited += 250) {
+    while (performance.now() < deadline) {
+      if (existsSync(engine)) {
+        const pinned = pinEngine(readFileSync(engine));
+        const { enabled, engineHash } = await kvist.adblockStatus();
+
+        if (enabled && engineHash === pinned.hash) {
+          publishEngine(pinned.bytes);
+
+          return pinned;
+        }
+      }
+
       await sleep(250, undefined, { signal });
     }
 
-    if (!existsSync(engine)) {
-      throw new Error("could not fetch the filter lists; run with --no-adblock, or try online");
-    }
-
-    const pinned = pinEngine(readFileSync(engine));
-    const { enabled, engineHash } = await kvist.adblockStatus();
-
-    if (!enabled || engineHash !== pinned.hash) {
-      throw new Error(
-        "Kvist did not attach the fetched ad-block engine; try again or use --no-adblock",
-      );
-    }
-
-    publishEngine(pinned.bytes);
-
-    return pinned;
+    throw new Error(
+      "could not activate the fetched filter lists; run with --no-adblock, or try online",
+    );
   } finally {
     await kvist.stop();
   }

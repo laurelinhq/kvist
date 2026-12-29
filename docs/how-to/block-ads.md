@@ -15,9 +15,21 @@ Set `adblock` in `config.toml`:
 adblock = true # the default
 ```
 
-Save the file. The change applies without a restart. Turning blocking off stops
-new filtering, but hiding rules already injected into an open page stay until
-you reload that page.
+Save the file. Network filtering changes without a restart. Reload an open
+page to clear rules already applied there or to start or stop checking page
+changes.
+
+## Hide more page elements
+
+The default, `"specific"`, applies site-specific rules and a small set of
+generic rules. To also check the page for generic matches as it changes, set:
+
+```toml
+adblock-cosmetics = "full"
+```
+
+Save the file and reload the page. Both levels keep network filtering the same.
+When `adblock = false`, neither level filters pages.
 
 ## Know what is blocked
 
@@ -26,8 +38,8 @@ Kvist uses
 prebuilt ads and tracking lists. It blocks both kinds of filter:
 
 - **Network filters** stop a request before it leaves the browser.
-- **Cosmetic filters** hide page elements. They are injected at user origin, so
-  a page's own `!important` cannot keep a hidden element visible.
+- **Cosmetic filters** hide page elements. In the main frame, a page's own
+  `!important` cannot override those rules.
 - **Scriptlets** run in an isolated wrapper, so one scriptlet's globals do not
   break the next.
 
@@ -36,13 +48,13 @@ filters, because those rules are keyed on real domains.
 
 ## The filter cache
 
-Kvist caches the filter engine in the data directory as
-`adblocker-engine.bin`. It refetches the lists when the cached engine is more
-than 24 hours old. A fetch that fails falls back to the cached engine.
+Kvist uses the cached engine as soon as it starts, even if the cache is more
+than 24 hours old. It refreshes old or missing lists in the background.
 
-If the very first download fails, Kvist starts without blocking rather than
-failing to start. A later launch tries again. A list request times out after
-15 seconds, so a hung socket cannot stall startup.
+Without a usable cache, browsing starts without blocking. New requests are
+filtered once the lists are ready. Reload any page opened before that to apply
+the hiding rules. If the refresh fails, Kvist keeps the old lists if it has
+them and tries again on the next launch or when you turn blocking off and on.
 
 ## Why not uBlock Origin
 

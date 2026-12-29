@@ -354,7 +354,7 @@ export default defineConfig({
     svelte(),
     electron({
       main: {
-        entry: "src/main/index.ts",
+        entry: { index: "src/main/index.ts", "adblock-refresh": "src/main/adblock-refresh.ts" },
         vite: {
           build: {
             outDir: "dist/main",
@@ -363,7 +363,7 @@ export default defineConfig({
             // unit: a bundled copy and the one `@effect/*` resolves would
             // hold two service registries, and services would not be found.
             rolldownOptions: {
-              external: ["@ghostery/adblocker-electron", "effect", /^effect\//, /^@effect\//],
+              external: [/^@ghostery\//, "effect", /^effect\//, /^@effect\//],
             },
           },
         },

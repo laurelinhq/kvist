@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { app, BrowserWindow, MessageChannelMain, shell, type WebContents } from "electron";
 import type { UserConfig } from "../../shared/config";
-import { refreshCosmeticStyles } from "../adblock";
+import { Adblock } from "../adblock";
 import {
   type BookmarkAccess,
   createActions,
@@ -167,6 +167,7 @@ export function createWindow(saved: SessionState | null): void {
   const views = new ViewStack(win.contentView);
 
   const activity = runtime.runSync(Effect.service(TabActivity));
+  const adblock = runtime.runSync(Effect.service(Adblock));
   const windowScope = Scope.makeUnsafe();
 
   const recovery = new ChromeRecovery();
@@ -282,6 +283,7 @@ export function createWindow(saved: SessionState | null): void {
           }),
         ),
       );
+      runtime.runSync(Scope.provide(scope)(adblock.watch(contents)));
       // Chromium can destroy remaining views after the app runtime has shut down.
       const close = () => Effect.runSync(Scope.close(scope, Exit.void));
       Effect.runSync(
@@ -326,10 +328,7 @@ export function createWindow(saved: SessionState | null): void {
     gone: (tab) => library(LibraryMsg.cases.TabGone.make({ tab })),
     // SPA route changes are not history: every hash change would drown the
     // real visits.
-    inPageNavigation: (contents, url) => {
-      refreshCosmeticStyles(contents, url);
-      userStyles.applyTo(contents, url);
-    },
+    inPageNavigation: (contents, url) => userStyles.applyTo(contents, url),
     external: (url, scheme, origin, selfInitiated, contents) =>
       useSync(PromptsGate, (gate) =>
         Effect.sync(() => gate.requestExternal(url, scheme, origin, selfInitiated, contents)),

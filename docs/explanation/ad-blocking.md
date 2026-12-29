@@ -10,18 +10,17 @@ prebuilt ads and tracking lists.
 
 ## What gets blocked
 
-- **Network filters.** The engine attaches to the default session's web
-  requests and stops a matching request before it leaves the browser.
-- **Cosmetic filters.** The engine hides matching elements by injecting a
-  stylesheet at user origin, so a page's own `!important` cannot keep a hidden
-  element visible.
-- **Scriptlets.** uBO-style scriptlets run in the page. The library executes
-  each at top level, where scriptlets' helpers share one global scope and every
-  second declaration dies on a redeclaration. Kvist wraps each one in its own
-  function, so they no longer collide.
+- **Network filters** stop or redirect matching requests. Only document
+  responses go through the header hook, which applies rules such as `$csp`.
+- **Cosmetic filters** hide matching elements. Kvist inserts a stylesheet when
+  a frame navigates. The main frame uses user origin, which can override a
+  page's own `!important` rules. Child frames use author origin, so a page rule
+  can win there.
+- **Scriptlets** run in the main frame. Kvist wraps each one in its own
+  function so helper names do not collide.
 
-The stylesheet is URL-scoped, because rules such as `$generichide` match the
-whole URL rather than one document. It is replaced on each navigation.
+Rules such as `$generichide` match the whole URL. Kvist replaces the URL's hiding
+rules after in-page navigation without rerunning scriptlets.
 
 ## Why not uBlock Origin
 
@@ -44,29 +43,32 @@ The library only invalidates that cache when its own serialization version
 changes, which could pin a user to their first download forever. So Kvist checks
 the file's age:
 
-- An engine older than 24 hours is refetched.
-- If the refetch fails, the stale engine is used. Stale lists beat none.
-- A list request times out after 15 seconds. The engine loads before the first
-  window opens, and a hung socket must not stall startup.
-- If the first download fails completely, Kvist starts without blocking. A
-  browser without blocking beats no browser.
+Kvist loads a valid cached engine before the first tab, even if the cache is
+more than 24 hours old. A background worker fetches and parses a replacement
+when the cache is old, missing, or unreadable. Each request has a 15-second
+timeout. Kvist switches to a new engine only after validating and saving it.
+
+A failed refresh leaves the previous engine and cache intact. With no usable
+cache, Kvist starts without blocking and uses the first successful download
+for subsequent requests and navigations.
 
 ## Generic cosmetic filters
 
-Cosmetic filters that are not tied to a specific site are keyed on real domains.
-A page served from a bare IP address gets none of them. This is not a bug in
-Kvist; the filter lists do not describe that case.
+`adblock-cosmetics = "specific"` is the default. It applies site-specific rules
+and static generic CSS without monitoring the page. `"full"` also scans the main
+frame and checks DOM changes for more generic rules. It does more work on pages
+with many changing elements. Both levels use the same network filters and
+scriptlets.
 
-Test cosmetic filtering against a real site. Localhost and bare IPs read as
-false negatives.
+The engine skips generic hiding rules on localhost and bare IP addresses.
+Use a domain name to test generic hiding.
 
 ## Toggling
 
-`adblock` in `config.toml` turns blocking on or off, live. The engine is built
-on first use and attached to `session.defaultSession`.
-
-Turning it off stops new filtering. It does not remove hiding rules already
-injected into open pages, so reload a page to clear them.
+`adblock` in `config.toml` turns blocking on or off. It takes precedence over
+`adblock-cosmetics`. Turning it off stops new filtering and cancels any refresh.
+Reload an open page to clear rules already applied or to start or stop the DOM
+observer after switching levels.
 
 `session.webRequest` allows one listener per event. Nothing else in Kvist may
 claim the same events while blocking is attached.
