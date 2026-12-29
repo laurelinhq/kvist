@@ -7,7 +7,7 @@ import {
   type Problem,
   type Settings,
 } from "../shared/config";
-import { Appearance, RecipeName } from "../shared/schema/config";
+import { AdblockCosmetics, Appearance, RecipeName } from "../shared/schema/config";
 import {
   ELEMENT_IDS,
   type ElementId,
@@ -432,6 +432,14 @@ export function parseSettings(
     newtabLinks: parseLinks(newtab.links, base.newtabLinks, problems),
     newtabTimezone: parseTimezone(newtab.timezone, base.newtabTimezone, problems),
     adblock: read(root.adblock, "adblock", boolean, "not true or false", base.adblock, problems),
+    adblockCosmetics: read(
+      root["adblock-cosmetics"],
+      "adblock-cosmetics",
+      AdblockCosmetics,
+      `not one of ${quoted(AdblockCosmetics.literals)}`,
+      base.adblockCosmetics,
+      problems,
+    ),
     layout: parseLayout(root.layout, base.layout, problems),
     tabTimers: {
       unloadAfter: tabDelay(

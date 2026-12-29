@@ -14,14 +14,15 @@ fix a mistake without losing your layout.
 
 ## Top-level keys
 
-| Key           | Type                            | Default                    | Notes                                                                    |
-| ------------- | ------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
-| `recipe`      | string                          | `"modern"`                 | A look and its defaults. An unknown name falls back to `modern`.         |
-| `colorscheme` | string                          | the recipe's pick, or none | A palette. An unknown name falls back to the recipe's, then `rose-pine`. |
-| `appearance`  | `"dark"`, `"light"`, `"system"` | the recipe's pick          | Light or dark chrome. `system` follows the OS.                           |
-| `homepage`    | string                          | `"kvist://newtab"`         | What a new tab opens.                                                    |
-| `search`      | string with `{q}`               | DuckDuckGo                 | Where non-URL text in the URL bar goes.                                  |
-| `adblock`     | boolean                         | `true`                     | Network and cosmetic filtering.                                          |
+| Key                 | Type                            | Default                    | Notes                                                                    |
+| ------------------- | ------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
+| `recipe`            | string                          | `"modern"`                 | A look and its defaults. An unknown name falls back to `modern`.         |
+| `colorscheme`       | string                          | the recipe's pick, or none | A palette. An unknown name falls back to the recipe's, then `rose-pine`. |
+| `appearance`        | `"dark"`, `"light"`, `"system"` | the recipe's pick          | Light or dark chrome. `system` follows the OS.                           |
+| `homepage`          | string                          | `"kvist://newtab"`         | What a new tab opens.                                                    |
+| `search`            | string with `{q}`               | DuckDuckGo                 | Where non-URL text in the URL bar goes.                                  |
+| `adblock`           | boolean                         | `true`                     | Turns network filtering, hiding rules, and scriptlets on or off.         |
+| `adblock-cosmetics` | `"specific"`, `"full"`          | `"specific"`               | `"full"` also checks page changes for generic hiding rules.              |
 
 Configs without a `recipe` line use `modern`, including existing configs after
 an upgrade. To keep the TUI look and its vim keys, set `recipe = "tui"`.
@@ -43,6 +44,7 @@ appearance = "system"
 homepage = "https://example.com"
 search = "https://www.google.com/search?q={q}"
 adblock = true
+adblock-cosmetics = "specific"
 ```
 
 ## `[tabs]`

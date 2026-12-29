@@ -121,7 +121,7 @@ and duplicate Settings pages cannot make changes.
 ## Limits
 
 - The settings page edits the same files you can edit by hand. It covers the
-  fields the two editors show, not every key. `homepage`, `adblock`,
+  fields the two editors show, not every key. `homepage`, `adblock`, `adblock-cosmetics`,
   `[tabs] focus-page`, `[downloads] dir`, `[newtab]`, and `[keys]` still need
   `config.toml`.
 - Key bindings are shown, not edited. Rebind keys in `config.toml`; see
