@@ -81,7 +81,11 @@ test("medianOf takes each metric's median across samples", () => {
 
 test("loopMetrics totals updates and Cmds, with every page as one loop", () => {
   const metrics = loopMetrics({
-    main: { "update:A": summary(2, 1, 0.8), "cmd:X": summary(1, 5, 5) },
+    main: {
+      "update:A": summary(2, 1, 0.8),
+      "cmd:X": summary(1, 5, 5),
+      "dispatch:A": summary(1, 6, 6),
+    },
     "page:1": { "update:B": summary(1, 2, 2) },
     "page:2": { "update:B": summary(3, 3, 1) },
     "page:3": null,
@@ -89,6 +93,7 @@ test("loopMetrics totals updates and Cmds, with every page as one loop", () => {
   });
 
   expect(metrics).toMatchObject({
+    "loop.main.dispatch.total": 6,
     "loop.main.update.total": 1,
     "loop.main.cmd.total": 5,
     "loop.page.update.count": 4,
