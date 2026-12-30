@@ -1,4 +1,4 @@
-import type { Session, WebFrameMain } from "electron";
+import type { WebFrameMain } from "electron";
 import { Effect, Result, Schema } from "effect";
 import type { UserConfig } from "../shared/config";
 import { DENSITY_SCALE, type RecipeOption } from "../shared/setup";
@@ -428,22 +428,6 @@ export function stampSettingsFrame(
   if (!frame || frame !== owner || originOf(frame) !== SETTINGS_ORIGIN) return stamped;
 
   return { ...stamped, [SETTINGS_GENERATION_HEADER]: String(generation) };
-}
-
-export function stampSettingsRequests(
-  session: Session,
-  settingsFrame: () => WebFrameMain | undefined,
-): void {
-  session.webRequest.onBeforeSendHeaders({ urls: [`${SETTINGS_ORIGIN}/*`] }, (details, callback) =>
-    callback({
-      requestHeaders: stampSettingsFrame(
-        details.requestHeaders,
-        details.frame,
-        settingsFrame(),
-        mainStore().get().settings.generation,
-      ),
-    }),
-  );
 }
 
 export const isFromSettingsPage = (request: Request, generation: number): boolean =>
