@@ -36,7 +36,6 @@ function tile(link) {
 
 /** Quick links, driven by [[newtab.links]] in config.toml. */
 export async function initLinks() {
-  const linksGrid = document.getElementById("links-grid");
   const startLinks = document.getElementById("start-links");
 
   let links;
@@ -49,11 +48,6 @@ export async function initLinks() {
 
   for (const link of links) {
     if (!link.name.trim()) continue;
-    const a = document.createElement("a");
-    a.href = href(link.url);
-    a.className = "link-item";
-    a.textContent = `> ${link.name}`;
-    linksGrid.appendChild(a);
     startLinks.appendChild(tile(link));
   }
 }

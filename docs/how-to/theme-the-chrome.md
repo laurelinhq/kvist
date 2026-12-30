@@ -137,28 +137,19 @@ Style the drawn buttons with `--kv-window-controls-hover-bg`,
 
 ## New tab page
 
-`--kv-newtab-style` picks the layout of `kvist://newtab`:
+Every recipe uses the same layout for `kvist://newtab`. The active recipe
+and colorscheme still style it. Use `--kv-newtab-*` tokens to change its look.
 
-- `dashboard` is the framed clock, quick links, and scratchpad. `tui` uses it.
-- `start` is a large clock, a search field, and the quick links as tiles.
-  `modern` and `neobrutalism` use it.
+- **Clock.** Set `[newtab] timezone` to an IANA name or `UTC±n`. Without it,
+  the clock follows your system timezone.
+- **Quick links.** Set `[[newtab.links]]` to replace the default tiles.
+- **Search.** The field uses your `search` template, as the URL bar does.
 
-The two styles share a clock and quick links. Each adds one widget of its own:
+The old TUI dashboard and its scratchpad no longer appear. You can remove
+any `--kv-newtab-style` setting from your CSS; it no longer has an effect.
 
-- **Clock.** Both styles. Uses `[newtab] timezone`, an IANA name or `UTC±n`.
-  Without it, the clock follows your system timezone.
-- **Quick links.** Both styles. From `[[newtab.links]]`. Setting the links
-  replaces the default list rather than adding to it.
-- **Search.** The `start` layout. Uses your `search` template, as the omnibox
-  does.
-- **Scratchpad.** The `dashboard` layout. A free-text area, saved in the page's
-  local storage and kept across launches.
-
-The page is served by Kvist's `kvist://` scheme, with the shared reset, tokens,
-recipe, and colorscheme applied. Theme it with `--kv-newtab-*` tokens.
-
-Each quick-link tile in the `start` layout has its own hue, taken from the
-link's name. Four tile colours follow that hue: `--kv-newtab-tile-hover-bg`,
+Each quick-link tile has its own hue, taken from the link's name.
+Four tile colours follow that hue: `--kv-newtab-tile-hover-bg`,
 `--kv-newtab-tile-mark-bg`, `--kv-newtab-tile-mark-hover-bg`, and
 `--kv-newtab-tile-mark-fg`.
 

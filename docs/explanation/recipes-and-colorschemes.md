@@ -55,11 +55,11 @@ your own settings.
 
 ## The built-in pairings
 
-| Recipe         | Input      | Tabs and URL bar | Palette     | Appearance | New tab   | Icons |
-| -------------- | ---------- | ---------------- | ----------- | ---------- | --------- | ----- |
-| `tui`          | `vim`      | top, top         | `rose-pine` | `dark`     | dashboard | glyph |
-| `modern`       | `standard` | top, top         | `violet`    | `system`   | start     | image |
-| `neobrutalism` | `standard` | top, bottom      | `riso`      | `system`   | start     | image |
+| Recipe         | Input      | Tabs and URL bar | Palette     | Appearance | Icons |
+| -------------- | ---------- | ---------------- | ----------- | ---------- | ----- |
+| `tui`          | `vim`      | top, top         | `rose-pine` | `dark`     | glyph |
+| `modern`       | `standard` | top, top         | `violet`    | `system`   | image |
+| `neobrutalism` | `standard` | top, bottom      | `riso`      | `system`   | image |
 
 The pairings are defaults, not requirements. Set `colorscheme` to any palette,
 and `modern` stops using `violet`. Set `appearance` to pin light or dark, and

@@ -219,7 +219,6 @@
   --kv-settings-focus-outline: var(--kv-focus-outline);
   --kv-settings-toast-border: var(--kv-panel-border);
 
-  --kv-newtab-style: start;
   --kv-newtab-clock-size: clamp(72px, 12vh, 128px);
   --kv-newtab-clock-weight: var(--kv-font-weight-strong);
   --kv-newtab-search-radius: var(--kv-radius-control);

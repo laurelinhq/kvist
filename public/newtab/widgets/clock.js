@@ -1,9 +1,9 @@
 // Intl only accepts IANA names, so "UTC±n" offsets are handled by hand.
 const UTC_RX = /^UTC\s*([+-])\s*(\d+)$/i;
 
-function formatTime(date, timezone, withSeconds = true) {
+function formatTime(date, timezone) {
   const m = timezone.match(UTC_RX);
-  const parts = { hour: "2-digit", minute: "2-digit", ...(withSeconds && { second: "2-digit" }) };
+  const parts = { hour: "2-digit", minute: "2-digit" };
 
   if (m) {
     const offset = (m[1] === "+" ? 1 : -1) * parseInt(m[2]) * 3600000;
@@ -32,8 +32,7 @@ function greeting(hour) {
  * validates the configured value, so `timezone` is always safe to format.
  */
 export async function initClock() {
-  const clockEl = document.getElementById("clock");
-  const startClockEl = document.getElementById("start-clock");
+  const clockEl = document.getElementById("start-clock");
   const greetingEl = document.getElementById("start-greeting");
   const dateEl = document.getElementById("start-date");
 
@@ -48,11 +47,10 @@ export async function initClock() {
 
   const tick = () => {
     const now = new Date();
-    const short = formatTime(now, timezone, false);
+    const time = formatTime(now, timezone);
 
-    clockEl.textContent = formatTime(now, timezone);
-    startClockEl.textContent = short;
-    greetingEl.textContent = greeting(parseInt(short));
+    clockEl.textContent = time;
+    greetingEl.textContent = greeting(parseInt(time));
     dateEl.textContent = now.toLocaleDateString([], {
       weekday: "long",
       day: "numeric",

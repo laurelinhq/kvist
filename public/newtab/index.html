@@ -9,7 +9,6 @@
   </head>
 
   <body>
-    <!-- Two layouts; --kv-newtab-style in the theme picks one. -->
     <main id="start" aria-label="Start">
       <p id="start-greeting"></p>
       <div id="start-clock" aria-live="off">00:00</div>
@@ -33,36 +32,6 @@
       <nav id="start-links" aria-label="Quick links"></nav>
     </main>
 
-    <div id="dashboard-wrapper">
-      <h1 id="title">kvist://newtab/</h1>
-      <div id="dashboard-container">
-        <!-- Clock -->
-        <section class="box clock-box" aria-labelledby="clock-header">
-          <h2 class="header" id="clock-header">SYSTEM: TIME</h2>
-          <div class="clock-display" id="clock">00:00:00</div>
-        </section>
-
-        <!-- Quick Links -->
-        <section class="box links-box" aria-labelledby="links-header">
-          <h2 class="header" id="links-header">SYSTEM: QUICK_ACCESS</h2>
-          <div class="links-grid" id="links-grid"></div>
-        </section>
-
-        <!-- Scratchpad -->
-        <section class="box scratchpad-box" aria-labelledby="scratchpad-header">
-          <h2 class="header" id="scratchpad-header">
-            <span>SYSTEM: SCRATCHPAD</span>
-            <span>TEMP_STORAGE</span>
-          </h2>
-          <textarea
-            id="scratchpad-area"
-            aria-label="Scratchpad"
-            placeholder="> TEMPORARY_DATA_"
-            spellcheck="false"
-          ></textarea>
-        </section>
-      </div>
-    </div>
     <script type="module" src="main.js"></script>
   </body>
 </html>

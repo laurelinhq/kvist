@@ -41,7 +41,6 @@ The CSS goes in `@layer kvist.recipe`. Set tokens only. Leave the palette and
     --kv-panel-label-display: block;
     --kv-tab-active-bg: var(--kv-color-bg-selected);
     --kv-icon-style: glyph;
-    --kv-newtab-style: dashboard;
   }
 }
 ```
