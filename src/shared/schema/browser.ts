@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 
 export const TabId = Schema.Int;
 
@@ -49,6 +49,19 @@ export const TabState = Schema.Struct({
 });
 
 export type TabState = typeof TabState.Type;
+
+export const TabFields = Schema.Struct(
+  Struct.map(Struct.omit(TabState.fields, ["id"]), Schema.optionalKey),
+);
+
+export const TabPatch = Schema.TaggedUnion({
+  TabRemoved: { id: TabId },
+  TabAdded: { index: Schema.Int, tab: TabState },
+  TabChanged: { id: TabId, fields: TabFields },
+  ActiveChanged: { activeId: Schema.NullOr(TabId) },
+});
+
+export type TabPatch = typeof TabPatch.Type;
 
 export const BrowserState = Schema.Struct({
   tabs: Schema.Array(TabState),
