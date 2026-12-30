@@ -309,9 +309,6 @@
     /* The URL field's width before the tabs in a row ([layout.omnibox] region = "integrated"). */
     --kv-omnibox-integrated-width: 32ch;
 
-    /* "dashboard" is the framed clock, links and scratchpad; "start" is a
-       centred clock, search field and link tiles. */
-    --kv-newtab-style: dashboard;
     --kv-newtab-glow: transparent;
     /* A second, quieter glow from the other end of the window. */
     --kv-newtab-glow-alt: transparent;

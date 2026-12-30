@@ -167,7 +167,6 @@
   --kv-settings-toast-border: var(--kv-border-width) var(--kv-border-style) var(--kv-color-border);
   --kv-settings-toast-radius: 10px;
 
-  --kv-newtab-style: start;
   --kv-newtab-clock-size: clamp(72px, 12vh, 128px);
   --kv-newtab-clock-weight: 500;
   --kv-newtab-glow: color-mix(in srgb, var(--kv-color-accent) 18%, transparent);
