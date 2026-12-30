@@ -79,12 +79,17 @@ function setState(text, warning = false) {
 }
 
 // Every draft field exists from the start, so key order matches the saved copy.
-const isDirty = () => JSON.stringify(draft) !== JSON.stringify(savedDraft);
+const isDirty = (value) => JSON.stringify(value) !== savedDraft;
+
+function updateButtons(locked) {
+  const dirty = isDirty(draft);
+  ui.save.disabled = locked || !dirty || snapshot.revision !== latestPreview;
+  ui.revert.disabled = locked || !(dirty || isDirty(snapshot.draft));
+}
 
 function showDirty() {
-  const dirty = isDirty();
-  ui.save.disabled = !dirty || snapshot.revision !== latestPreview;
-  ui.revert.disabled = !dirty;
+  updateButtons(false);
+  const dirty = !ui.revert.disabled;
   setState(dirty ? "Unsaved changes" : "", dirty);
 }
 
@@ -500,7 +505,7 @@ ui.keyFilter.addEventListener("input", filterKeys);
 function render(next) {
   snapshot = next;
   draft = structuredClone(snapshot.draft);
-  savedDraft = structuredClone(snapshot.draft);
+  savedDraft = JSON.stringify(snapshot.draft);
   setupTouched.clear();
   latestPreview = snapshot.revision;
   renderSetup();
@@ -554,8 +559,7 @@ function refreshStyle(revision) {
 
 function lockEditing(locked) {
   document.querySelector(".kv-settings").inert = locked;
-  ui.save.disabled = locked || !isDirty() || snapshot.revision !== latestPreview;
-  ui.revert.disabled = locked || !isDirty();
+  updateButtons(locked);
 }
 
 async function save() {
@@ -587,6 +591,7 @@ async function revert() {
     toast("Changes reverted");
   } catch (error) {
     setError(error);
+    queuePreview();
   } finally {
     lockEditing(false);
   }
