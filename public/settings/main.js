@@ -1,10 +1,13 @@
 const ui = {
   error: document.getElementById("error"),
   state: document.getElementById("save-state"),
+  mode: document.getElementById("input-mode"),
+  search: document.getElementById("search-fields"),
   setup: document.getElementById("setup-fields"),
+  map: document.getElementById("layout-map"),
   layout: document.getElementById("layout-fields"),
-  layoutOptions: document.getElementById("layout-options"),
   tokens: document.getElementById("token-fields"),
+  keyFilter: document.getElementById("key-filter"),
   keys: document.getElementById("key-fields"),
   filter: document.getElementById("token-filter"),
   save: document.getElementById("save"),
@@ -19,10 +22,21 @@ let draft;
 let savedDraft;
 let toastTimer;
 let previewTimer;
-let savedRevision = 0;
 let latestPreview = 0;
 let styleRevision = 0;
-let saveDisabled = null;
+const views = document.querySelectorAll(".kv-settings__bar nav button");
+
+for (const view of views) {
+  view.addEventListener("click", () => {
+    for (const button of views) {
+      button.setAttribute("aria-pressed", String(button === view));
+      document.getElementById(button.getAttribute("aria-controls")).hidden = button !== view;
+    }
+
+    window.scrollTo(0, 0);
+  });
+}
+
 const setupTouched = new Set();
 
 const by = (tag, className, text) => {
@@ -65,12 +79,17 @@ function setState(text, warning = false) {
 }
 
 // Every draft field exists from the start, so key order matches the saved copy.
-const isDirty = () => JSON.stringify(draft) !== JSON.stringify(savedDraft);
+const isDirty = (value) => JSON.stringify(value) !== savedDraft;
+
+function updateButtons(locked) {
+  const dirty = isDirty(draft);
+  ui.save.disabled = locked || !dirty || snapshot.revision !== latestPreview;
+  ui.revert.disabled = locked || !(dirty || isDirty(snapshot.draft));
+}
 
 function showDirty() {
-  const dirty = isDirty();
-  ui.save.disabled = !dirty;
-  ui.revert.disabled = !dirty;
+  updateButtons(false);
+  const dirty = !ui.revert.disabled;
   setState(dirty ? "Unsaved changes" : "", dirty);
 }
 
@@ -104,11 +123,10 @@ function select(values, value, onChange) {
   return control;
 }
 
-function checkbox(value, onChange, disabled = false) {
+function checkbox(value, onChange) {
   const control = by("input");
   control.type = "checkbox";
   control.checked = value;
-  control.disabled = disabled;
   control.addEventListener("change", () => onChange(control.checked));
 
   return control;
@@ -127,11 +145,7 @@ function input(value, onChange, type = "text") {
 
 const RECIPE_OWN = "";
 
-/**
- * A colour choice. "The recipe's own" clears the value, so the save removes
- * the key from config.toml and a later recipe change moves it again. Nothing
- * else depends on it, so the form is not rebuilt and focus stays put.
- */
+// Clearing the override lets the next recipe change pick the colour again.
 function colourSelect(key, values) {
   const options = [{ value: RECIPE_OWN, label: "The recipe's own" }, ...values];
 
@@ -177,6 +191,7 @@ function renderSetup() {
 
       renderSetup();
       renderLayout();
+      ui.setup.querySelector("select").focus();
     },
   );
 
@@ -193,29 +208,22 @@ function renderSetup() {
     draft.setup.inputMode = value;
   });
 
-  const omnibox = select(snapshot.options.omniboxRegions, draft.setup.omnibox, (value) => {
-    setupTouched.add("omnibox");
-    draft.setup.omnibox = value;
-    draft.layout.omnibox.region = value;
-    renderLayout();
-  });
-
-  const tabs = select(snapshot.options.tabsRegions, draft.setup.tabs, (value) => {
-    setupTouched.add("tabs");
-    draft.setup.tabs = value;
-    draft.layout.tabs.region = value;
-    renderLayout();
-  });
-
   const density = select(
     ["compact", "normal", "comfortable"],
     draft.setup.density,
     (value) => (draft.setup.density = value),
   );
 
-  const search = input(draft.setup.searchUrl, (value) => (draft.setup.searchUrl = value));
+  const search = input(draft.setup.searchUrl, (value) => {
+    draft.setup.searchUrl = value;
+    updateExample();
+  });
 
-  for (const node of [recipe, colorscheme, appearance, inputMode, omnibox, tabs, density, search])
+  search.setAttribute("aria-describedby", "search-hint");
+  search.spellcheck = false;
+  updateExample();
+
+  for (const node of [recipe, colorscheme, appearance, inputMode, density])
     node.addEventListener("change", queuePreview);
   search.addEventListener("input", queuePreview);
 
@@ -223,176 +231,283 @@ function renderSetup() {
     field("Recipe", recipe),
     field("Colorscheme", colorscheme),
     field("Appearance", appearance),
-    field("Keys", inputMode),
-    field("URL bar", omnibox),
-    field("Tabs", tabs),
     field("Density", density),
-    field("Search URL", search),
   );
+  ui.mode.replaceChildren(field("Input mode", inputMode));
+  ui.search.replaceChildren(field("Search URL", search));
+}
+
+function updateExample() {
+  const template = draft.setup.searchUrl;
+  document.getElementById("search-example").textContent = template.includes("{q}")
+    ? template.replace("{q}", encodeURIComponent("silver birch"))
+    : "Add {q} to see the example.";
+}
+
+const partNames = {
+  tabs: "Tabs",
+  omnibox: "URL bar",
+  bookmarks: "Bookmarks",
+  downloads: "Downloads",
+  status: "Status",
+  find: "Find",
+  completion: "Completions",
+};
+
+let selectedPart = "tabs";
+
+function partButton(id, detail) {
+  const button = by("button", "kv-settings__part", partNames[id]);
+  button.type = "button";
+  button.dataset.part = id;
+  button.setAttribute("aria-pressed", String(selectedPart === id));
+
+  if (detail) button.append(by("small", "", detail));
+
+  if (!draft.layout[id].visible) button.append(by("small", "", "Hidden"));
+  button.addEventListener("click", () => {
+    selectedPart = id;
+    renderLayout();
+    ui.map.querySelector('[aria-pressed="true"]').focus();
+  });
+
+  return button;
+}
+
+function renderMap() {
+  const frame = by("div", "kv-settings__frame");
+  const middle = by("div", "kv-settings__middle");
+  const page = by("div", "kv-settings__page", "Page");
+  const extras = by("div", "kv-settings__extras");
+  const { layout } = draft;
+
+  const placed = [];
+
+  for (const { id } of snapshot.layoutOptions) {
+    const { region } = layout[id];
+    const overPage = region === "floating" || region === "overlay";
+    const onDemand = id === "bookmarks" || id === "downloads" || id === "find";
+
+    if (selectedPart !== id && (overPage || onDemand)) extras.append(partButton(id, region));
+    else if (overPage) page.replaceChildren(partButton(id, region));
+    else placed.push(id);
+  }
+
+  const edge = (region) => {
+    const strip = by("div", "kv-settings__strip");
+
+    const parts = placed
+      .filter((id) => layout[id].region === region)
+      .sort((a, b) => layout[a].order - layout[b].order);
+
+    for (const id of parts) {
+      if (id === "tabs" && layout.omnibox.region === "integrated") {
+        const tabs = by("div", "kv-settings__integrated");
+        tabs.append(partButton("omnibox"), partButton(id));
+        strip.append(tabs);
+      } else {
+        strip.append(partButton(id));
+      }
+    }
+
+    return strip;
+  };
+
+  middle.append(edge("top"), page, edge("bottom"));
+  frame.append(edge("left"), middle, edge("right"));
+  ui.map.replaceChildren(frame, extras);
 }
 
 function renderLayout() {
-  const table = by("table");
-  const head = by("thead");
-  const row = by("tr");
+  renderMap();
+  const option = snapshot.layoutOptions.find(({ id }) => id === selectedPart);
+  const { id } = option;
+  const placement = draft.layout[id];
+  const title = by("h3", "", partNames[id]);
+  title.id = "part-title";
 
-  for (const text of ["Element", "Region", "Order", "Size", "Visible", "Auto-hide"])
-    row.append(by("th", "", text));
-  head.append(row);
-  table.append(head);
+  const choices = option.regions.map((value) => ({
+    value,
+    label: value[0].toUpperCase() + value.slice(1),
+  }));
 
-  const body = by("tbody");
+  const region = select(choices, placement.region, (value) => {
+    placement.region = value;
 
-  for (const option of snapshot.layoutOptions) {
-    const placement = draft.layout[option.id];
-    const tr = by("tr");
+    if (id === "omnibox" || id === "tabs") {
+      setupTouched.add(id);
+      draft.setup[id] = value;
+    }
+  });
 
-    const region = select(option.regions, placement.region, (value) => {
-      placement.region = value;
+  region.disabled = choices.length === 1;
+  const order = input(placement.order, (value) => (placement.order = value), "number");
+  const size = input(placement.size, (value) => (placement.size = value || null));
+  size.placeholder = "Auto";
+  const dimensions = by("div", "kv-settings__dimensions");
+  dimensions.append(field("Order", order), field("Size", size));
+  const visible = checkbox(placement.visible, (value) => (placement.visible = value));
+  ui.layout.replaceChildren(
+    title,
+    field("Position", region),
+    dimensions,
+    field("Visible", visible),
+  );
 
-      if (option.id === "omnibox") {
-        setupTouched.add("omnibox");
-        draft.setup.omnibox = value;
-        renderSetup();
-      } else if (option.id === "tabs") {
-        setupTouched.add("tabs");
-        draft.setup.tabs = value;
-        renderSetup();
-      }
-    });
-
-    region.setAttribute("aria-label", `${option.id} region`);
-
-    const order = input(placement.order, (value) => (placement.order = value), "number");
-    order.setAttribute("aria-label", `${option.id} order`);
-
-    const size = input(placement.size ?? "", (value) => (placement.size = value || null));
-    size.setAttribute("aria-label", `${option.id} size`);
-
-    const visible = checkbox(placement.visible, (value) => (placement.visible = value));
-    visible.setAttribute("aria-label", `${option.id} visible`);
-
-    const autohide = checkbox(
-      placement.autohide,
-      (value) => (placement.autohide = value),
-      !option.autohide,
-    );
-
-    autohide.setAttribute("aria-label", `${option.id} autohide`);
-
-    for (const control of [region, order, size, visible, autohide])
-      control.addEventListener("change", queuePreview);
-    order.addEventListener("input", queuePreview);
-    size.addEventListener("input", queuePreview);
-
-    tr.append(
-      by("th", "", option.id),
-      by("td").appendChild(region).parentNode,
-      by("td").appendChild(order).parentNode,
-      by("td").appendChild(size).parentNode,
-      by("td").appendChild(visible).parentNode,
-      by("td").appendChild(autohide).parentNode,
-    );
-    body.append(tr);
+  if (option.autohide) {
+    const auto = checkbox(placement.autohide, (value) => (placement.autohide = value));
+    ui.layout.append(field("Auto-hide", auto));
   }
 
-  table.append(body);
-  ui.layout.replaceChildren(table);
+  if (id === "omnibox") {
+    const address = checkbox(placement.addressInTabs, (value) => (placement.addressInTabs = value));
+    const hint = by("p", "kv-settings__hint", "Applies when the URL bar is floating.");
+    hint.id = "address-in-tabs-hint";
+    address.id = "address-in-tabs";
+    address.setAttribute("aria-describedby", hint.id);
+    ui.layout.append(field("Show address in tab strip", address), hint);
+  }
 
-  const omnibox = draft.layout.omnibox;
-  const address = checkbox(omnibox.addressInTabs, (value) => (omnibox.addressInTabs = value));
-  address.addEventListener("change", queuePreview);
-
-  const label = by("label", "", "Show address in tab strip");
-  const hint = by("span", "kv-settings__hint", "Applies when the URL bar is set to floating.");
-  address.id = "address-in-tabs";
-  label.htmlFor = address.id;
-  hint.id = "address-in-tabs-hint";
-  address.setAttribute("aria-describedby", hint.id);
-  ui.layoutOptions.replaceChildren(address, label, hint);
+  order.addEventListener("input", updatePlacement);
+  size.addEventListener("input", queuePreview);
 }
 
-function tokenEffective(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function updatePlacement() {
+  renderMap();
+  queuePreview();
 }
+
+ui.layout.addEventListener("change", (event) => {
+  if (event.target.matches("select, input[type=checkbox]")) updatePlacement();
+});
 
 function renderTokens() {
+  const groups = Object.groupBy(draft.tokenOverrides, (token) => token.group);
+
+  const expanded = new Map(
+    Array.from(ui.tokens.children, (group) => [
+      group.dataset.name,
+      group.dataset.expanded === undefined ? group.open : group.dataset.expanded === "true",
+    ]),
+  );
+
   ui.tokens.replaceChildren();
 
-  for (const token of draft.tokenOverrides) {
-    const effective = by("code", "kv-settings__effective", tokenEffective(token.name));
-    const control = input(token.override, (value) => (token.override = value));
-    const row = field(token.name, control);
-    row.className = "kv-settings__token";
-    row.append(effective);
-    row.dataset.group = token.group;
-    row.dataset.name = token.name;
-    control.addEventListener("input", queuePreview);
-    ui.tokens.append(row);
+  for (const [name, tokens] of Object.entries(groups)) {
+    const group = by("details", "kv-settings__group");
+    const title = name[0].toUpperCase() + name.slice(1);
+    group.append(by("summary", "", title));
+    group.dataset.name = name;
+    group.open = expanded.get(name) ?? name === "palette";
+
+    for (const token of tokens) {
+      const control = input(token.override, (value) => (token.override = value));
+      control.placeholder = "Override";
+      control.addEventListener("input", queuePreview);
+      const row = by("label", "kv-settings__token");
+      const label = by("span", "", token.name);
+      label.append(by("code", "kv-settings__effective"));
+      row.dataset.name = token.name;
+      row.append(label, control);
+      group.append(row);
+    }
+
+    ui.tokens.append(group);
   }
 
+  refreshEffectiveTokens();
   filterTokens();
 }
 
 function filterTokens() {
-  const query = ui.filter.value.toLowerCase();
+  const query = ui.filter.value.trim().toLowerCase();
 
-  for (const row of ui.tokens.children)
-    row.hidden = !row.dataset.name.toLowerCase().includes(query);
+  for (const group of ui.tokens.children) {
+    if (query) {
+      group.dataset.expanded ??= String(group.open);
+      group.open = true;
+    } else if (group.dataset.expanded !== undefined) {
+      group.open = group.dataset.expanded === "true";
+      delete group.dataset.expanded;
+    }
+
+    for (const row of group.querySelectorAll("label"))
+      row.hidden = !row.dataset.name.includes(query);
+    group.hidden = !group.querySelector("label:not([hidden])");
+  }
+
+  document.getElementById("token-empty").hidden =
+    !!ui.tokens.querySelector("details:not([hidden])");
 }
 
 function renderKeys() {
-  const table = by("table");
-  const head = by("tr");
-
-  for (const text of ["Action", "Description", "Keys", "Conflicts"])
-    head.append(by("th", "", text));
-  const thead = by("thead");
-  thead.append(head);
-  table.append(thead);
-
-  const body = by("tbody");
+  const commands = document.createDocumentFragment();
+  const bound = new Set();
 
   for (const action of snapshot.actions) {
-    const row = by("tr");
+    const row = by("li", "kv-settings__command");
+    const label = by("div");
+    label.append(
+      by("strong", "", action.description),
+      by("code", "kv-settings__hint", action.command),
+    );
     const keys = by("div", "kv-settings__keys");
 
     for (const binding of action.bindings) {
-      const key = by("kbd", "", binding.notation);
-      key.title = binding.table;
+      bound.add(binding.table + ":" + binding.notation);
+      const key = by("div", "kv-settings__binding");
+      key.append(
+        by("kbd", "", binding.notation),
+        by("span", "kv-settings__hint", binding.table + " · " + binding.source),
+      );
       keys.append(key);
     }
 
-    const conflicts = by("div", "kv-settings__conflict");
-    conflicts.textContent = action.conflicts.map((item) => item.reason).join("; ");
-    row.append(by("td", "", action.command), by("td", "", action.description), by("td"), by("td"));
-    row.children[2].append(keys);
-    row.children[3].append(conflicts);
-    body.append(row);
+    if (!action.bindings.length)
+      keys.append(by("span", "kv-settings__hint", action.bindable ? "Unbound" : "Command only"));
+
+    row.append(label, keys);
+
+    for (const conflict of action.conflicts) row.append(conflictNote(conflict));
+    commands.append(row);
   }
 
   for (const conflict of snapshot.conflicts) {
-    const row = by("tr");
-    const detail = `${conflict.table}: ${conflict.notation}${conflict.file ? ` (${conflict.file})` : ""}`;
-    row.append(
-      by("td", "", "conflict"),
-      by("td", "", detail),
-      by("td", "", conflict.notation),
-      by("td", "kv-settings__conflict", conflict.reason),
-    );
-    body.append(row);
+    if (bound.has(conflict.table + ":" + conflict.notation)) continue;
+    const row = by("li", "kv-settings__command");
+    row.append(conflictNote(conflict));
+    commands.append(row);
   }
 
-  table.append(body);
-  ui.keys.replaceChildren(table);
+  ui.keys.replaceChildren(commands);
+  filterKeys();
 }
+
+function conflictNote(conflict) {
+  const file = conflict.file ? " (" + conflict.file + ")" : "";
+
+  return by(
+    "p",
+    "kv-settings__conflict",
+    `Conflict in ${conflict.table}${file}: ${conflict.notation} — ${conflict.reason}`,
+  );
+}
+
+function filterKeys() {
+  const query = ui.keyFilter.value.trim().toLowerCase();
+
+  for (const row of ui.keys.children) row.hidden = !row.textContent.toLowerCase().includes(query);
+  document.getElementById("key-empty").hidden = !!ui.keys.querySelector("li:not([hidden])");
+}
+
+ui.keyFilter.addEventListener("input", filterKeys);
 
 function render(next) {
   snapshot = next;
   draft = structuredClone(snapshot.draft);
-  savedDraft = structuredClone(snapshot.draft);
+  savedDraft = JSON.stringify(snapshot.draft);
   setupTouched.clear();
-  savedRevision = snapshot.revision;
+  latestPreview = snapshot.revision;
   renderSetup();
   renderLayout();
   renderTokens();
@@ -402,27 +517,28 @@ function render(next) {
 }
 
 function refreshEffectiveTokens() {
-  for (const row of ui.tokens.children) {
-    row.querySelector(".kv-settings__effective").textContent = tokenEffective(row.dataset.name);
+  const style = getComputedStyle(document.documentElement);
+
+  for (const value of ui.tokens.querySelectorAll("code")) {
+    value.textContent = style.getPropertyValue(value.closest("label").dataset.name).trim();
   }
 }
 
 async function preview() {
   clearTimeout(previewTimer);
-  const revision = Math.max(savedRevision, latestPreview) + 1;
-  latestPreview = revision;
+  const revision = latestPreview;
 
   try {
     const next = await request("/preview", { revision, draft });
 
     if (revision < latestPreview) return;
     snapshot = next;
-    savedRevision = Math.max(savedRevision, revision);
     showDirty();
     renderKeys();
     refreshStyle(revision);
     setError();
   } catch (error) {
+    if (revision !== latestPreview) return;
     setError(error);
     setState("Preview failed", true);
   }
@@ -430,8 +546,9 @@ async function preview() {
 
 function queuePreview() {
   clearTimeout(previewTimer);
+  latestPreview++;
+  showDirty();
   previewTimer = setTimeout(preview, 80);
-  ui.save.disabled = true;
 }
 
 function refreshStyle(revision) {
@@ -441,22 +558,8 @@ function refreshStyle(revision) {
 }
 
 function lockEditing(locked) {
-  if (locked) {
-    const controls = [
-      ...document.querySelectorAll(".kv-settings input, .kv-settings select, .kv-settings button"),
-    ];
-
-    saveDisabled = controls.map((control) => [control, control.disabled]);
-
-    for (const [control] of saveDisabled) control.disabled = true;
-
-    return;
-  }
-
-  if (saveDisabled === null) return;
-
-  for (const [control, disabled] of saveDisabled) control.disabled = disabled;
-  saveDisabled = null;
+  document.querySelector(".kv-settings").inert = locked;
+  updateButtons(locked);
 }
 
 async function save() {
@@ -466,17 +569,21 @@ async function save() {
 
   try {
     const next = await request("/save", { revision: latestPreview, draft });
-    saveDisabled = null;
     render(next);
     toast("Settings saved");
   } catch (error) {
-    lockEditing(false);
     setError(error);
     setState("Save failed", true);
+  } finally {
+    lockEditing(false);
   }
 }
 
 async function revert() {
+  clearTimeout(previewTimer);
+  lockEditing(true);
+  latestPreview++;
+
   try {
     const next = await request("/revert", { revision: latestPreview });
     render(next);
@@ -484,6 +591,9 @@ async function revert() {
     toast("Changes reverted");
   } catch (error) {
     setError(error);
+    queuePreview();
+  } finally {
+    lockEditing(false);
   }
 }
 
