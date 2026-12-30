@@ -9,54 +9,84 @@
   <body>
     <header class="kv-settings__header">
       <div class="kv-settings__bar">
-        <div>
-          <p class="kv-settings__path">kvist://settings</p>
-          <h1 id="kv-settings-title">Settings</h1>
-        </div>
+        <h1 id="kv-settings-title">Settings</h1>
+        <nav aria-label="Settings">
+          <button type="button" aria-controls="layout" aria-pressed="true">Layout</button>
+          <button type="button" aria-controls="appearance" aria-pressed="false">Appearance</button>
+          <button type="button" aria-controls="keys" aria-pressed="false">Keys</button>
+          <button type="button" aria-controls="search" aria-pressed="false">Search</button>
+        </nav>
         <div class="kv-settings__actions">
-          <span id="save-state" class="kv-settings__state"></span>
           <button id="revert" class="kv-settings__button" type="button" disabled>Revert</button>
           <button id="save" class="kv-settings__button is-primary" type="button" disabled>
             Save
           </button>
         </div>
       </div>
+      <div class="kv-settings__feedback">
+        <p id="save-state" class="kv-settings__state" role="status"></p>
+        <p id="error" class="kv-settings__error" role="alert"></p>
+      </div>
     </header>
-
     <main class="kv-settings" aria-labelledby="kv-settings-title">
-      <p id="error" class="kv-settings__error" role="alert"></p>
-
-      <section class="kv-settings__section" aria-labelledby="setup-title">
-        <h2 id="setup-title">Setup choices</h2>
+      <section id="layout" aria-labelledby="layout-title">
+        <h2 id="layout-title">Browser layout</h2>
+        <p class="kv-settings__hint">
+          Select a part to change its position. The map includes hidden parts.
+        </p>
+        <div class="kv-settings__workspace">
+          <div id="layout-map" role="group" aria-label="Browser parts"></div>
+          <section
+            id="layout-fields"
+            class="kv-settings__inspector"
+            aria-labelledby="part-title"
+          ></section>
+        </div>
+      </section>
+      <section id="appearance" aria-labelledby="appearance-title" hidden>
+        <h2 id="appearance-title">Appearance</h2>
         <div id="setup-fields" class="kv-settings__fields"></div>
-      </section>
-
-      <section class="kv-settings__section" aria-labelledby="layout-title">
-        <h2 id="layout-title">Layout</h2>
-        <div id="layout-fields" class="kv-settings__table-wrap"></div>
-        <div id="layout-options" class="kv-settings__options"></div>
-      </section>
-
-      <section class="kv-settings__section" aria-labelledby="tokens-title">
         <div class="kv-settings__section-head">
-          <h2 id="tokens-title">Theme tokens</h2>
+          <h3>Theme tokens</h3>
           <label class="kv-settings__search">
-            <span>Filter</span>
+            <span>Find a token</span>
             <input id="token-filter" type="search" autocomplete="off" />
           </label>
         </div>
         <p class="kv-settings__hint">
-          Blank uses the recipe, the colorscheme and your hand-written CSS.
+          Leave an override blank to use the recipe, colorscheme and your own CSS.
         </p>
-        <div id="token-fields" class="kv-settings__tokens"></div>
+        <div id="token-fields"></div>
+        <p id="token-empty" role="status" hidden>
+          No matching tokens. Clear the filter to see all groups.
+        </p>
       </section>
-
-      <section class="kv-settings__section" aria-labelledby="keys-title">
+      <section id="keys" aria-labelledby="keys-title" hidden>
         <h2 id="keys-title">Key bindings</h2>
-        <div id="key-fields" class="kv-settings__table-wrap"></div>
+        <p class="kv-settings__hint">
+          These are the current bindings. Edit config.toml to change a shortcut.
+        </p>
+        <div class="kv-settings__fields">
+          <div id="input-mode"></div>
+          <label class="kv-settings__field">
+            <span>Find a command or shortcut</span>
+            <input id="key-filter" type="search" autocomplete="off" />
+          </label>
+        </div>
+        <ul id="key-fields" class="kv-settings__commands"></ul>
+        <p id="key-empty" role="status" hidden>No matches. Clear the filter to see all commands.</p>
+      </section>
+      <section id="search" aria-labelledby="search-title" hidden>
+        <h2 id="search-title">Search engine</h2>
+        <p id="search-hint" class="kv-settings__hint">
+          Put <code>{q}</code> where the search terms go.
+        </p>
+        <div id="search-fields" class="kv-settings__fields"></div>
+        <h3 class="kv-settings__section-head">Example for “silver birch”</h3>
+        <code id="search-example"></code>
+        <p class="kv-settings__hint">This example stays on your device.</p>
       </section>
     </main>
-
     <div id="toast" class="kv-settings__toast" role="status" aria-live="polite"></div>
     <script type="module" src="main.js"></script>
   </body>
