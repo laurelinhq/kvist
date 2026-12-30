@@ -13,7 +13,7 @@ catalog:
   # The alias vite-plus itself depends on. Versioning is its own scheme:
   # 8.4.0 encodes the bundled Vite 8.4.0, so it is not installed from npm as vite.
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  vite-plus: 1.12.0
 overrides:
   vite@*: "catalog:"
   # @effect/vitest's peer; must match the copy vite-plus bundles, or its
