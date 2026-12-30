@@ -174,14 +174,29 @@
       "platforms": {
         "linux": 61440
       },
-      "why": "Every change sends the chrome a full snapshot. KVI-96 sends patches."
+      "why": "Limit all subscription traffic while opening ten tabs, including patches."
     },
     {
       "kind": "bytes",
       "scenario": "restore-50",
       "metric": "ipc.chrome.snapshot.bytes",
       "max": 34304,
-      "why": "Restoring 50 tabs sends the chrome a few full snapshots. KVI-96 sends patches."
+      "why": "Limit all subscription traffic during lazy restore, including the batch of added tabs."
+    },
+    {
+      "kind": "bytes",
+      "scenario": "tab-events",
+      "metric": "tabs.event.spread.bytes",
+      "max": 0,
+      "why": "The same title change must cost the same bytes at 10, 50 and 200 tabs."
+    },
+    {
+      "kind": "machine",
+      "machine": "macos-m1-max-64gb",
+      "scenario": "tab-events",
+      "metric": "tabs.200.dispatch.p99",
+      "max": 1,
+      "why": "Keep a single-tab dispatch including projections within 1 ms at 200 tabs."
     },
     {
       "kind": "machine",
@@ -333,11 +348,7 @@
       "scenario": "keys",
       "metric": "keys.screen.p99",
       "max": 16.7,
-      "why": "The slowest key reaches the screen within one frame at 60 Hz.",
-      "waiver": {
-        "issue": "KVI-98",
-        "ceiling": 30
-      }
+      "why": "Key-to-screen p99 must fit one frame at 60 Hz."
     },
     {
       "kind": "query",

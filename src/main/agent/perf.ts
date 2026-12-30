@@ -1,6 +1,6 @@
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { serialize } from "node:v8";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type { RpcMessage } from "effect/rpc";
 import { reservoir, type Reservoir, type Summary } from "../../shared/perf/stats";
 import { perfMode } from "./mode";
@@ -171,6 +171,17 @@ export function addTraffic(traffic: Traffic, direction: "in" | "out", message: u
   if (direction === "out") traffic.bytes = (traffic.bytes ?? 0) + serialize(message).length;
 }
 
+const tabEvents: Traffic = { messages: 0 };
+
+export function countTabEvents(message: RpcMessage.FromServerEncoded): void {
+  if (!perfMode || !Predicate.isTagged(message, "Chunk")) return;
+
+  for (const event of message.values) {
+    if (Predicate.isTagged(event, "StateChanged") || Predicate.isTagged(event, "TabsPatched"))
+      addTraffic(tabEvents, "out", event);
+  }
+}
+
 /** Accounts for a message on the port of surface `label`. */
 export function countMessage(label: string, direction: "in" | "out", message: unknown): void {
   if (!perfMode) return;
@@ -212,7 +223,11 @@ export function readProbe(reset: boolean): Probe {
             max: delay.max / NS_PER_MS,
           },
     timers: Object.fromEntries([...timers].map(([name, kept]) => [name, kept.summary()] as const)),
-    counters: Object.fromEntries(counters),
+    counters: {
+      ...Object.fromEntries(counters),
+      "tabs.events": tabEvents.messages,
+      "tabs.bytes": tabEvents.bytes ?? 0,
+    },
     keys,
     ipc: Object.fromEntries(
       [...channels].map(([label, channel]) => [
@@ -235,6 +250,8 @@ export function readProbe(reset: boolean): Probe {
     counters.clear();
     keys = [];
     channels.clear();
+    tabEvents.messages = 0;
+    tabEvents.bytes = 0;
   }
 
   return probe;

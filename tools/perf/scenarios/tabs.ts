@@ -2,7 +2,7 @@
 import { Schema } from "effect";
 import { BrowserState } from "../../../src/shared/schema/browser.ts";
 import type { Kvist } from "../kvist.ts";
-import { probeMetrics, sampleMemory } from "../metrics.ts";
+import { probeMetrics, sampleMemory, summaryMetrics } from "../metrics.ts";
 import type { Metrics } from "../results.ts";
 import { verifySavedTabs } from "../seed.ts";
 import type { Scenario } from "./scenario.ts";
@@ -73,6 +73,88 @@ function tabs(count: number, quick: boolean): Scenario {
 
 export const tabs10 = tabs(10, true);
 export const tabs50 = tabs(50, false);
+
+const EVENTS = 500;
+
+async function browser(kvist: Kvist) {
+  return Schema.decodeUnknownSync(BrowserState)(await kvist.state("chrome", "main.browser"));
+}
+
+export const tabEvents: Scenario = {
+  name: "tab-events",
+  summary: "Retitle the same live tab 500 times at 10, 50 and 200 tabs.",
+  quick: false,
+  run: async ({ launch }) => {
+    const kvist = await launch();
+    await kvist.settle();
+    const initial = await browser(kvist);
+    const target = initial.tabs[0]!;
+
+    const retitle = (i: number) =>
+      kvist.dispatch("main", {
+        _tag: "TabChanged",
+        id: target.id,
+        state: { ...target, title: `Title ${i % 2}` },
+      });
+
+    const metrics: Metrics = {};
+    const sizes: number[] = [];
+    let count = initial.tabs.length;
+
+    for (const size of [10, 50, 200]) {
+      await kvist.dispatch("main", {
+        _tag: "SessionTabsRestored",
+        lazy: true,
+        activeIndex: 0,
+        tabs: Array.from({ length: size - count }, (_, i) => ({
+          url: kvist.url(`/page/${count + i}`),
+          title: "Page",
+          favicon: null,
+          history: null,
+        })),
+      });
+      count = size;
+      await kvist.settle();
+
+      for (let i = 0; i < 20; i++) await retitle(i);
+      await kvist.settle();
+      await kvist.perf(true);
+
+      for (let i = 0; i < EVENTS; i++) await retitle(i);
+      await kvist.settle();
+      const probe = await kvist.perf();
+      const state = await browser(kvist);
+      const dispatch = probe.loops.main?.["dispatch:TabChanged"];
+      const chrome = probe.loops.chrome;
+
+      const delivered =
+        (chrome?.["update:StateChanged"]?.count ?? 0) +
+        (chrome?.["update:TabsPatched"]?.count ?? 0);
+
+      const sent = probe.main.counters["tabs.events"];
+      const bytes = probe.main.counters["tabs.bytes"];
+
+      if (
+        state.tabs.length !== size ||
+        state.tabs.find(({ id }) => id === target.id)?.title !== "Title 1" ||
+        dispatch?.count !== EVENTS ||
+        delivered !== EVENTS ||
+        sent !== EVENTS ||
+        !bytes
+      )
+        throw new Error(
+          `At ${size} tabs: ${dispatch?.count} dispatched, ${sent} sent, ${delivered} delivered, ${bytes} bytes`,
+        );
+      sizes.push(bytes / EVENTS);
+      metrics[`tabs.${size}.event.bytes`] = bytes / EVENTS;
+      Object.assign(metrics, summaryMetrics(`tabs.${size}.dispatch`, dispatch));
+    }
+
+    metrics["tabs.event.spread.bytes"] = Math.max(...sizes) - Math.min(...sizes);
+
+    return metrics;
+  },
+};
 
 const RESTORED = 50;
 
