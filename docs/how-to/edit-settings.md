@@ -25,19 +25,27 @@ returns the tab to its previous page and keeps its history when possible.
 Returning may take a moment. If Kvist has to reopen the URL without its
 history, it warns you.
 
-The page has four sections:
+## Move the tabs to the left
 
-- **Setup choices.** Recipe, colorscheme, appearance, input mode, URL bar
-  position, tab position, density, and search engine.
-- **Layout.** The same fields as `[layout.<element>]` for every element.
-- **Theme tokens.** A filterable list of every token. A blank field means the
-  recipe, colorscheme, and your own CSS decide the value.
-- **Key bindings.** A read-only list of every command, its live keys, where
-  each binding came from, and any conflicts.
+1. In **Layout**, select **Tabs** in the browser map. The map includes hidden
+   parts and parts that only appear when needed.
+2. Set **Position** to **Left**. The map moves the strip, and the browser
+   shows how it looks at full size.
+3. Choose **Save** to keep the change or **Revert** to undo all unsaved edits.
 
-Edit a field and the chrome updates at once. The page does not write until you
-press **Save**. **Revert** throws the draft away. Leaving or reloading the
-Settings page also discards its unsaved preview.
+You can switch views without losing edits. **Save** and **Revert** apply to
+all four views. Leaving or reloading the Settings page discards the preview.
+
+- **Layout** also lets you change order, size and visibility. Only tabs can
+  auto-hide. Select **URL bar** to show the address in the tab strip when
+  the bar floats.
+- **Appearance** controls the recipe, colorscheme, light or dark appearance,
+  and density. Search for a theme token to see its current value, even in a
+  closed group. Clear its override to use the recipe, colorscheme and your CSS.
+- **Keys** lets you choose an input mode and look up a command or shortcut.
+  Each binding shows its key table and source. Conflicts appear in the list.
+- **Search** sets the search URL. Include `{q}` where the query belongs.
+  The example shows the resulting URL without sending a search.
 
 After pressing **Save**, keep Settings open until Kvist confirms the result.
 Leaving early can cancel the save. If Kvist has already started writing, the
@@ -111,8 +119,7 @@ The page checks what it is sent and refuses:
   cannot go left.
 - `autohide` on an element other than tabs.
 - A theme token Kvist does not define, or the same token twice.
-- A URL bar or tab region that differs between the setup choices and the
-  layout table. Both sections write the same fields, so they must agree.
+- A search URL without a `{q}` placeholder.
 
 The page also refuses to save while a setup preview is active. Finish or cancel
 the wizard first. Only the Settings tab can send changes. Other web pages
