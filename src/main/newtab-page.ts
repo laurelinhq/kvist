@@ -1,5 +1,5 @@
 import type { OnBeforeSendHeadersListenerDetails, WebFrameMain } from "electron";
-import { Effect } from "effect";
+import { Exit, type ManagedRuntime } from "effect";
 import { runtime } from "./app/runtime";
 import { HistoryRepo, type HistoryRow } from "./services/history-repo";
 
@@ -24,7 +24,7 @@ function isNewtab(frame: Frame): boolean {
       frame.origin === NEWTAB_ORIGIN &&
       url.protocol === "kvist:" &&
       url.host === "newtab" &&
-      (url.pathname === "/" || url.pathname === "" || url.pathname === "/index.html")
+      ["/", "", "/index.html"].includes(url.pathname)
     );
   } catch {
     // Electron throws when the document disappears during a request.
@@ -60,7 +60,7 @@ export function recentPages(
   for (const visit of visits) {
     const url = URL.parse(visit.url);
 
-    if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) continue;
+    if (!url || !["https:", "http:"].includes(url.protocol)) continue;
 
     if (url.username || url.password || pages.some((page) => page.url === url.href)) continue;
 
@@ -72,17 +72,20 @@ export function recentPages(
   return pages;
 }
 
-export async function handleRecentRequest(request: Request): Promise<Response> {
+export async function handleRecentRequest(
+  request: Request,
+  runner: Pick<ManagedRuntime.ManagedRuntime<HistoryRepo, unknown>, "runPromiseExit"> = runtime,
+): Promise<Response> {
   const headers = { "cache-control": "no-store" };
+  const error = (status: number) => new Response(null, { status, headers });
 
-  if (request.headers.get(RECENT_HEADER) !== stamp)
-    return new Response(null, { status: 403, headers });
+  if (request.headers.get(RECENT_HEADER) !== stamp) return error(403);
 
-  if (request.method !== "GET") return new Response(null, { status: 405, headers });
+  if (request.method !== "GET") return error(405);
 
-  const visits = await runtime.runPromise(
-    Effect.flatMap(Effect.service(HistoryRepo), (repo) => repo.recent(32)),
-  );
+  const visits = await runner.runPromiseExit(HistoryRepo.use((repo) => repo.recentOrFail(32)));
 
-  return Response.json(recentPages(visits), { headers });
+  if (Exit.isFailure(visits)) return error(500);
+
+  return Response.json(recentPages(visits.value), { headers });
 }

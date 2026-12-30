@@ -1,4 +1,8 @@
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { SqlClient } from "effect/sql";
 import { expect, test } from "vite-plus/test";
+import { testDatabase } from "./db/database";
+import { HistoryRepo } from "./services/history-repo";
 import { handleRecentRequest, recentPages, stampNewtabFrame } from "./newtab-page";
 
 const frame = { origin: "kvist://newtab", url: "kvist://newtab/" };
@@ -48,6 +52,32 @@ test("recent pages reject forged stamps and writes without caching the response"
   expect(forged.status).toBe(403);
   expect(post.status).toBe(405);
   expect(forged.headers.get("cache-control")).toBe("no-store");
+});
+
+test("a failed history read returns a non-cacheable error, not empty history", async () => {
+  const runner = ManagedRuntime.make(HistoryRepo.layer.pipe(Layer.provideMerge(testDatabase)));
+  const request = new Request(endpoint, { headers: stampNewtabFrame(details, frame) });
+
+  try {
+    const empty = await handleRecentRequest(request, runner);
+
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual([]);
+
+    await runner.runPromise(
+      Effect.flatMap(
+        Effect.service(SqlClient.SqlClient),
+        (sql) => sql`ALTER TABLE history RENAME TO unavailable_history`,
+      ),
+    );
+    const failed = await handleRecentRequest(request, runner);
+
+    expect(failed.status).toBe(500);
+    expect(failed.headers.get("cache-control")).toBe("no-store");
+    expect(await failed.text()).toBe("");
+  } finally {
+    await runner.dispose();
+  }
 });
 
 test("recent pages keep the latest title per web URL and cap the result at three", () => {

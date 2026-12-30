@@ -27,6 +27,7 @@ const CALLS: Readonly<Record<string, (repos: Repos) => Effect.Effect<unknown>>> 
   "history.search": ({ history }) => Effect.andThen(history.search(NEEDLE), history.search("ex")),
   "history.retitle": ({ history }) => history.retitle(1, "Renamed"),
   "history.recent": ({ history }) => history.recent(),
+  "history.recentOrFail": ({ history }) => Effect.orDie(history.recentOrFail(32)),
   "bookmarks.add": ({ bookmarks }) =>
     bookmarks.add({ url: "https://new.example/", title: "New", createdAt: 10 }),
   "bookmarks.remove": ({ bookmarks }) => bookmarks.remove(1),
