@@ -140,11 +140,13 @@ describe("port protocol", () => {
             Effect.forkScoped,
           );
 
+          const activation = ChromeIntent.cases.TabActivated.make({ id: 1 });
+
           const protocol = yield* clientProtocol({
             ...ends.b,
             post: (message) => {
               if ("tag" in message && message.tag === "Dispatch") {
-                ends.b.post({ ...message, payload: { id: "malformed" } });
+                ends.b.post({ ...message, payload: { ...activation, id: "malformed" } });
               } else ends.b.post(message);
             },
           });
@@ -156,9 +158,7 @@ describe("port protocol", () => {
           expect(yield* Stream.runCollect(client.Subscribe())).toStrictEqual(events);
           expect(yield* client.BookmarkRows({ query: "" })).toEqual([]);
 
-          const result = yield* Effect.exit(
-            client.Dispatch(ChromeIntent.cases.TabActivated.make({ id: 1 })),
-          );
+          const result = yield* Effect.exit(client.Dispatch(activation));
 
           expect(Exit.isFailure(result)).toBe(true);
           expect(dispatched).toBe(false);
