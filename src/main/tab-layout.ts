@@ -5,9 +5,8 @@ import type { Tab } from "./tab";
 export type Placeable = Pick<Tab, "setVisible" | "setBounds" | "setBorderRadius">;
 
 /**
- * The layout last applied to the page views. A new tab's layout and view
- * arrive on separate fibers, in no fixed order. A view made after its
- * layout arrived must still be shown: that layout is not published again.
+ * Main reconciles the layout before the command creates a new view.
+ * Keep the last layout so the new view can take its place immediately.
  */
 export class TabLayout {
   #applied: Layout | null = null;

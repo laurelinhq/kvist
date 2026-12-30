@@ -1,5 +1,12 @@
-import { Schema } from "effect";
-import { FindResult, Rect, TabId, TabState } from "../../../shared/schema/browser";
+import { Data, Schema, Struct } from "effect";
+import {
+  FindResult,
+  Rect,
+  TabFields,
+  TabId,
+  type TabPatch,
+  TabState,
+} from "../../../shared/schema/browser";
 import type { BrowserState } from "../../../shared/schema/browser";
 import { SavedHistory, SessionTab } from "../../session-state";
 import { DEFAULT_SETTINGS } from "../../../shared/config";
@@ -669,17 +676,71 @@ export function layout(model: Model): Layout {
   };
 }
 
-/** What the tab strip renders. */
+function stripTab(model: Model, id: TabId): TabState {
+  const snapshot = model.snapshots.get(id)!;
+
+  return model.dormant.has(id) ? { ...snapshot, dormant: true, loading: false } : snapshot;
+}
+
 export const strip = (model: Model): BrowserState => ({
-  tabs: model.order.flatMap((id) => {
-    const snapshot = model.snapshots.get(id);
-
-    if (snapshot === undefined) return [];
-
-    return [model.dormant.has(id) ? { ...snapshot, dormant: true, loading: false } : snapshot];
-  }),
+  tabs: model.order.map((id) => stripTab(model, id)),
   activeId: model.activeId,
 });
+
+const Patch = Data.taggedEnum<TabPatch>();
+const fieldNames = Struct.keys(TabFields.fields);
+
+export function tabPatches(before: Model, after: Model): ReadonlyArray<TabPatch> {
+  const structural = before.order !== after.order;
+  const changed = before.snapshots !== after.snapshots || before.dormant !== after.dormant;
+
+  if (!structural && !changed && before.activeId === after.activeId) return [];
+
+  const patches: TabPatch[] = [];
+
+  // Surviving tabs never move relative to one another. Reopening assigns a fresh id.
+  if (structural) {
+    for (const id of before.order) {
+      if (!after.snapshots.has(id)) patches.push(Patch.TabRemoved({ id }));
+    }
+
+    after.order.forEach((id, index) => {
+      if (!before.snapshots.has(id))
+        patches.push(Patch.TabAdded({ index, tab: stripTab(after, id) }));
+    });
+  }
+
+  if (changed) {
+    for (const id of after.order) {
+      const prior = before.snapshots.get(id);
+
+      if (
+        !prior ||
+        (prior === after.snapshots.get(id) && before.dormant.has(id) === after.dormant.has(id))
+      )
+        continue;
+
+      const previous = stripTab(before, id);
+      const current = stripTab(after, id);
+      const keys = fieldNames.filter((key) => previous[key] !== current[key]);
+
+      if (keys.length === 0) continue;
+      const fields = Struct.pick(current, keys);
+
+      patches.push(
+        Patch.TabChanged({
+          id,
+          fields: previous.dormant && !current.dormant ? { ...fields, dormant: false } : fields,
+        }),
+      );
+    }
+  }
+
+  if (before.activeId !== after.activeId)
+    patches.push(Patch.ActiveChanged({ activeId: after.activeId }));
+
+  return patches;
+}
 
 export const activeFind = (model: Model): FindResult | null =>
   model.activeId === null ? null : (model.finds.get(model.activeId) ?? null);

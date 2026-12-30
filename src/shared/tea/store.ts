@@ -13,6 +13,9 @@ export interface Store<Model, Msg> {
   readonly get: () => Model;
   /** Synchronous and re-entrant: a Msg raised mid-update is queued and handled in order. */
   readonly dispatch: (msg: Msg) => void;
+  readonly subscribe: (
+    publish: (model: Model, previous?: Model) => void,
+  ) => Effect.Effect<void, never, Scope.Scope>;
   /** Every new model, starting with the current one. */
   readonly changes: Stream.Stream<Model>;
 }
@@ -29,6 +32,7 @@ export interface CmdWatch<Msg> {
  * a store without one runs exactly as before.
  */
 export interface Observer<Model, Msg, Cmd> {
+  readonly dispatched?: ((msg: Msg, elapsed: number) => void) | undefined;
   /**
    * `msg` is null for the program's init. `elapsed` is how long `update` took,
    * in milliseconds. Returns one watch per Cmd, in order.
@@ -64,10 +68,12 @@ export const make = <Model, Msg, Cmd, E, R>(
     let open = true;
     let draining = false;
     const pending: Msg[] = [];
+    const listeners = new Set<(model: Model, previous?: Model) => void>();
 
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         open = false;
+        listeners.clear();
       }),
     );
 
@@ -116,9 +122,7 @@ export const make = <Model, Msg, Cmd, E, R>(
       return { result, elapsed: performance.now() - started };
     };
 
-    const drain = (): ReadonlyArray<readonly [Cmd, CmdWatch<Msg> | undefined]> => {
-      const started: Array<readonly [Cmd, CmdWatch<Msg> | undefined]> = [];
-
+    const drain = (started: Array<readonly [Cmd, CmdWatch<Msg> | undefined]>): void => {
       for (let msg = pending.shift(); msg !== undefined; msg = pending.shift()) {
         const before = model;
         const { result, elapsed } = timed(msg);
@@ -130,23 +134,28 @@ export const make = <Model, Msg, Cmd, E, R>(
 
         result.cmds.forEach((cmd, i) => started.push([cmd, watches[i]]));
       }
-
-      return started;
     };
 
     function dispatch(msg: Msg): void {
       if (!open) return;
+      const started = observer?.dispatched && performance.now();
       pending.push(msg);
 
       if (draining) return;
 
-      const before = model;
-      let cmds: ReadonlyArray<readonly [Cmd, CmdWatch<Msg> | undefined]>;
-
+      const cmds: Array<readonly [Cmd, CmdWatch<Msg> | undefined]> = [];
       draining = true;
 
       try {
-        cmds = drain();
+        do {
+          const before = model;
+          drain(cmds);
+
+          if (model === before) continue;
+          PubSub.publishUnsafe(models, model);
+
+          for (const publish of listeners) publish(model, before);
+        } while (pending.length > 0);
       } catch (error) {
         // A throwing update is a bug; dropping the queue keeps one bad Msg
         // from poisoning every Msg after it.
@@ -156,9 +165,9 @@ export const make = <Model, Msg, Cmd, E, R>(
         draining = false;
       }
 
-      if (model !== before) PubSub.publishUnsafe(models, model);
-
       for (const [cmd, watch] of cmds) start(cmd, watch);
+
+      if (started !== undefined) observer?.dispatched?.(msg, performance.now() - started);
     }
 
     PubSub.publishUnsafe(models, model);
@@ -172,6 +181,16 @@ export const make = <Model, Msg, Cmd, E, R>(
     return {
       get: () => model,
       dispatch,
+      subscribe: (publish) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const listener = (next: Model, previous?: Model) => publish(next, previous);
+            listeners.add(listener);
+
+            return listener;
+          }),
+          (listener) => Effect.sync(() => listeners.delete(listener)),
+        ).pipe(Effect.andThen(() => Effect.sync(() => publish(model)))),
       changes: Stream.fromPubSub(models),
     };
   });

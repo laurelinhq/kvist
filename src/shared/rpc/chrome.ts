@@ -7,6 +7,7 @@ import {
   Mode,
   Rect,
   TabId,
+  TabPatch,
   WindowControl,
   WindowState,
 } from "../schema/browser";
@@ -40,6 +41,7 @@ export const ChromeEvent = Schema.TaggedUnion({
   ChildLoaded: { request: ChildRequest },
   ChildRetired: { request: ChildRequest },
   StateChanged: { state: BrowserState },
+  TabsPatched: { patches: Schema.Array(TabPatch) },
   ConfigChanged: { config: UserConfig },
   ModeChanged: { mode: Mode },
   /** The chrome focuses its own omnibox input; main only moves window focus. */
@@ -106,20 +108,31 @@ export const ChromeIntent = Schema.TaggedUnion({
 
 export type ChromeIntent = typeof ChromeIntent.Type;
 
-export class ChromeRpcs extends RpcGroup.make(
-  Rpc.make("Subscribe", { success: ChromeEvent, stream: true }),
-  Rpc.make("Dispatch", { payload: ChromeIntent }),
-  Rpc.make("OmniboxSuggestions", {
-    payload: { query: Schema.String, source: Schema.Literals(["omnibox", "palette"]) },
-    success: Schema.Array(OmniboxSuggestion),
-  }),
-  Rpc.make("CommandCompletions", {
-    payload: { line: Schema.String },
-    success: Schema.Array(CompletionCandidate),
-  }),
-  /** The bookmarks panel's rows for a filter; a blank filter lists them all. */
-  Rpc.make("BookmarkRows", {
-    payload: { query: Schema.String },
-    success: Schema.Array(Bookmark),
-  }),
-) {}
+export function chromeRpcs(production: boolean) {
+  function reply<A>(schema: Schema.Codec<A, A>): Schema.Codec<A, A> {
+    if (!production) return schema;
+
+    // Only main produces these replies. Structured clone preserves explicit undefined fields.
+    return Schema.Any;
+  }
+
+  return RpcGroup.make(
+    Rpc.make("Subscribe", { success: reply(ChromeEvent), stream: true }),
+    Rpc.make("Dispatch", { payload: ChromeIntent }),
+    Rpc.make("OmniboxSuggestions", {
+      payload: { query: Schema.String, source: Schema.Literals(["omnibox", "palette"]) },
+      success: reply(Schema.Array(OmniboxSuggestion)),
+    }),
+    Rpc.make("CommandCompletions", {
+      payload: { line: Schema.String },
+      success: reply(Schema.Array(CompletionCandidate)),
+    }),
+    /** The bookmarks panel's rows for a filter; a blank filter lists them all. */
+    Rpc.make("BookmarkRows", {
+      payload: { query: Schema.String },
+      success: reply(Schema.Array(Bookmark)),
+    }),
+  );
+}
+
+export class ChromeRpcs extends chromeRpcs(import.meta.env.PROD) {}

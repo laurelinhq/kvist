@@ -10,6 +10,8 @@
 
   let { region }: { region: Region } = $props();
 
+  const tabs = $derived(browser.tabs);
+  const activeId = $derived(browser.activeId);
   const activeUrl = $derived(browser.active?.url ?? "");
   const activeSite = $derived(siteLabel(activeUrl));
 
@@ -86,8 +88,8 @@
     {#if layout.omniboxIntegrated}
       <Omnibox {region} integrated />
     {/if}
-    {#each browser.tabs as tab (tab.id)}
-      <div class={["kv-tab", { "is-active": tab.id === browser.activeId, "is-dormant": tab.dormant }]}>
+    {#each tabs as tab (tab.id)}
+      <div class={["kv-tab", { "is-active": tab.id === activeId, "is-dormant": tab.dormant }]}>
         <button class="kv-tab__label" aria-label={tab.dormant ? `${tab.title} (dormant)` : undefined} onclick={() => browse.activateTab(tab.id)}>
           {#if tab.loading || !tab.favicon}
             <span class="kv-tab__marker" class:is-loading={tab.loading}

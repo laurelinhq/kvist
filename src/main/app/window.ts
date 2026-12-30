@@ -17,28 +17,18 @@ import { SessionRepo, type SessionState } from "../services/session-repo";
 import type { WindowControl } from "../../shared/schema/browser";
 import { type CommandName, completeCommand, createCommands, keyMode, modeAfter } from "../commands";
 import { Msg as DownloadsMsg } from "../features/downloads/downloads.program";
-import { project, projectThrottled } from "./store";
+import { openingSize, projectWindow, throttleDownloads } from "./projections";
 import { say, warn } from "../features/messages/messages.program";
 import type { Messenger } from "../messenger";
 import { interceptKeys } from "../keys";
-import {
-  head as promptHead,
-  Msg as PromptsMsg,
-  sessionRestorePending,
-} from "../features/prompts/prompts.program";
+import { Msg as PromptsMsg, sessionRestorePending } from "../features/prompts/prompts.program";
 import { PromptsGate } from "../services/prompts-gate";
 import { LegacyWindow, type WindowHooks } from "../services/legacy-window";
 import { settingsOwner, TabViews } from "../tab-views";
 import { DEFAULT_CONFIG } from "../../shared/config";
 import { themeCss } from "../../shared/theme-css";
 import { Msg as CompletionMsg } from "../features/completion/completion.program";
-import {
-  activeFind,
-  layout,
-  Msg as TabsMsg,
-  sessionTabs,
-  strip,
-} from "../features/tabs/tabs.program";
+import { layout, Msg as TabsMsg, sessionTabs, strip } from "../features/tabs/tabs.program";
 import type { PageSenders } from "../links";
 import { isSettingsUrl } from "../tab";
 import { placeCompletion } from "../completion-bounds";
@@ -58,16 +48,16 @@ import { monitor } from "../features/tabs/tabs.effects";
 import { currentUnload, eligible } from "../features/tabs/lifecycle";
 import type { Fiber } from "effect";
 import { RpcServer } from "effect/rpc";
-import { ChromeEvent, ChromeIntent, ChromeRpcs } from "../../shared/rpc/chrome";
+import { ChromeIntent, ChromeRpcs } from "../../shared/rpc/chrome";
 import { PageIntent } from "../../shared/rpc/page";
-import { chromeLink } from "../links";
+import { chromeEvent as E, chromeLink } from "../links";
 import { watchPage } from "../services/page-bridge";
 import { Msg as ConfigMsg } from "../features/config/config.program";
 import { Msg as PaletteMsg } from "../features/palette/palette.program";
-import { Msg as WindowMsg, trafficLights } from "../features/window/window.program";
+import { Msg as WindowMsg } from "../features/window/window.program";
 import { acceptOmnibox } from "../../shared/omnibox-action";
 import { resolveUrl } from "../../shared/url";
-import { isPalette, paletteSize, urlFocusOpensPalette } from "../../shared/layout";
+import { isPalette, urlFocusOpensPalette } from "../../shared/layout";
 import { serve } from "../services/surface";
 import { Msg as SetupMsg } from "../features/setup/setup.program";
 import { Msg as SettingsMsg } from "../features/settings/settings.program";
@@ -160,7 +150,7 @@ export function createWindow(saved: SessionState | null): void {
 
   if (agentMode) win.showInactive();
 
-  const { events: chromeEvents, send: chrome } = chromeLink();
+  const { events: chromeEvents, send: chrome } = chromeLink(() => strip(mainStore().get().tabs));
 
   if (process.platform === "darwin") win.setWindowButtonVisibility(false);
 
@@ -362,55 +352,6 @@ export function createWindow(saved: SessionState | null): void {
     select: (position) => mainStore().dispatch(TabsMsg.cases.TabSelected.make({ position })),
   };
 
-  const tabsFiber = runtime.runFork(
-    Effect.all(
-      [
-        project(
-          (model) => strip(model.tabs),
-          (state) => chrome.state(state),
-        ),
-        project(
-          (model) => activeFind(model.tabs),
-          (result) => chrome.findResult(result),
-        ),
-        project(
-          (model) => layout(model.tabs),
-          (next) => tabViews.reconcile(next),
-        ),
-        project(
-          (model) => ({
-            platform: process.platform,
-            maximized: model.window.maximized,
-            fullscreen: model.tabs.windowFullscreen,
-          }),
-          (state) => chrome.windowState(state),
-        ),
-        ...(process.platform === "darwin"
-          ? [
-              project(
-                (model) => trafficLights(model.window, model.tabs.windowFullscreen),
-                (lights) => {
-                  if (win.isDestroyed()) return;
-                  win.setWindowButtonVisibility(lights.visible);
-
-                  if (lights.position !== null) win.setWindowButtonPosition(lights.position);
-                },
-              ),
-            ]
-          : []),
-      ],
-      { concurrency: "unbounded", discard: true },
-    ),
-  );
-
-  // The strip's star follows the bookmark set.
-  const bookmarksFiber = runtime.runFork(
-    project(
-      (model) => model.library.bookmarked,
-      () => tabViews.refresh(),
-    ),
-  );
-
   // Every write, not the URL set: deleting one of two rows for a URL leaves
   // the set as it was, but an open panel still has a row to drop.
   const bookmarkRowsFiber = runtime.runFork(
@@ -419,40 +360,7 @@ export function createWindow(saved: SessionState | null): void {
     ),
   );
 
-  const releaseBookmarks = () => {
-    bookmarksFiber.interruptUnsafe();
-    bookmarkRowsFiber.interruptUnsafe();
-  };
-
   tabManagers.add(tabViews);
-
-  const completionFiber = runtime.runFork(
-    project(
-      (model) => model.completion,
-      ({ state, height, reach }) => {
-        if (!state) {
-          children.render("overlay", null);
-          chromeEvents.publish(ChromeEvent.cases.CompletionInsetChanged.make({ inset: null }));
-
-          return;
-        }
-
-        const { bounds, inset } = placeCompletion(
-          state.anchor,
-          height ?? Number.POSITIVE_INFINITY,
-          state.grow,
-          win.getContentBounds(),
-          reach,
-        );
-
-        children.render("overlay", {
-          bounds,
-          publish: () =>
-            chromeEvents.publish(ChromeEvent.cases.CompletionInsetChanged.make({ inset })),
-        });
-      },
-    ),
-  );
 
   const loadChrome = () =>
     loadDocument(win.webContents, "index").catch((error) => {
@@ -534,24 +442,6 @@ export function createWindow(saved: SessionState | null): void {
     configureTabs(next);
     chrome.config(next);
   };
-
-  // Throttled: a transfer reports far more often than the panel can show.
-  const downloadsFiber = runtime.runFork(
-    projectThrottled(
-      (model) => model.downloads.items,
-      (list) => chrome.downloads(list),
-      "100 millis",
-    ),
-  );
-
-  const messageFiber = runtime.runFork(
-    project(
-      (model) => model.messages.current,
-      (message) => chrome.message(message),
-    ),
-  );
-
-  const releaseMessages = () => messageFiber.interruptUnsafe();
 
   const actions = createActions(
     tabs,
@@ -639,29 +529,6 @@ export function createWindow(saved: SessionState | null): void {
     dispatch: (msg: VimMsg) => mainStore().dispatch(msg),
   };
 
-  const modeFiber = runtime.runFork(
-    project(
-      (model) => model.vim.mode,
-      (mode) => chrome.mode(mode),
-    ),
-  );
-
-  // The prompt the window shows and the mode the keyboard is in both follow
-  // the one queue: a pending question captures normal mode, and answering it
-  // hands normal back.
-  const promptFiber = runtime.runFork(
-    project(
-      (model) => promptHead(model.prompts),
-      (head) => chrome.prompt(head),
-    ),
-  );
-
-  const releasePermissions = () => {
-    promptFiber.interruptUnsafe();
-    downloadsFiber.interruptUnsafe();
-    modeFiber.interruptUnsafe();
-  };
-
   // Any key at all ends whatever the echo area is showing, wherever it came
   // from — the page's keys and the chrome's both arrive here.
   const onKey = (input: KeyInput, source: KeySource): boolean => {
@@ -707,75 +574,87 @@ export function createWindow(saved: SessionState | null): void {
     commands.execute(name);
   };
 
-  const E = ChromeEvent.cases;
+  let loaded = false;
 
-  const paletteFiber = runtime.runFork(
-    project(
-      (model) =>
-        model.palette.open
-          ? {
-              ...layout(model.tabs).bounds,
-              opening: model.palette,
-              size: paletteSize((model.config.current ?? DEFAULT_CONFIG).settings.layout),
-            }
-          : null,
-      (view) => {
-        if (!view) {
-          children.render("palette", null);
-          chromeEvents.publish(E.PaletteClosed.make({}));
-
-          return;
-        }
-
-        const {
-          opening: { text, seq },
-          size,
-          ...bounds
-        } = view;
-
-        children.render("palette", {
-          bounds,
-          focus: seq,
-          publish: () => chromeEvents.publish(E.PaletteOpened.make({ text, seq, size })),
-        });
-      },
-    ),
+  const publishDownloads = runtime.runSync(
+    Scope.provide(windowScope)(throttleDownloads((items) => chrome.downloads(items))),
   );
 
-  const setupFiber = runtime.runFork(
-    project(
-      (model) =>
-        model.setup.open && model.setup.options
-          ? {
-              ...layout(model.tabs).bounds,
-              seq: model.setup.seq,
-              options: model.setup.options,
-              saving: model.setup.saving,
-              error: model.setup.error ?? undefined,
-            }
-          : null,
-      (view) => {
-        if (!view) {
-          children.render("setup", null);
-          chromeEvents.publish(E.SetupClosed.make({}));
+  const project = projectWindow({
+    chrome,
+    downloads: publishDownloads,
+    reconcile: (view) => tabViews.reconcile(view),
+    lights: ({ visible, position }) => {
+      if (win.isDestroyed()) return;
+      win.setWindowButtonVisibility(visible);
 
-          return;
-        }
+      if (position !== null) win.setWindowButtonPosition(position);
+    },
+    refresh: () => tabViews.refresh(),
+    config: (config) => {
+      if (loaded) applyToWindow(config);
+    },
+    completion: ({ state, height, reach }) => {
+      if (!state) {
+        children.render("overlay", null);
+        chromeEvents.publish(E.CompletionInsetChanged({ inset: null }));
 
-        const { seq, options, saving, error, ...bounds } = view;
-        children.render("setup", {
-          bounds,
-          focus: seq,
-          publish: () => {
-            chromeEvents.publish(
-              E.SetupOpened.make({ seq, options, draft: mainStore().get().setup.resume }),
-            );
-            chromeEvents.publish(E.SetupStatus.make({ saving, error }));
-          },
-        });
-      },
-    ),
-  );
+        return;
+      }
+
+      const { bounds, inset } = placeCompletion(
+        state.anchor,
+        height ?? Number.POSITIVE_INFINITY,
+        state.grow,
+        win.getContentBounds(),
+        reach,
+      );
+
+      children.render("overlay", {
+        bounds,
+        publish: () => chromeEvents.publish(E.CompletionInsetChanged({ inset })),
+      });
+    },
+    palette: (model) => {
+      if (!model.palette.open) {
+        children.render("palette", null);
+        chromeEvents.publish(E.PaletteClosed());
+
+        return;
+      }
+
+      const { text, seq } = model.palette;
+      const size = openingSize(model);
+      children.render("palette", {
+        bounds: layout(model.tabs).bounds,
+        focus: seq,
+        publish: () => chromeEvents.publish(E.PaletteOpened({ text, seq, size })),
+      });
+    },
+    setup: (model) => {
+      const { open, options, seq, saving, error } = model.setup;
+
+      if (!open || !options) {
+        children.render("setup", null);
+        chromeEvents.publish(E.SetupClosed());
+
+        return;
+      }
+
+      children.render("setup", {
+        bounds: layout(model.tabs).bounds,
+        focus: seq,
+        publish: () => {
+          chromeEvents.publish(
+            E.SetupOpened({ seq, options, draft: mainStore().get().setup.resume }),
+          );
+          chromeEvents.publish(E.SetupStatus({ saving, error: error ?? undefined }));
+        },
+      });
+    },
+  });
+
+  runtime.runSync(Scope.provide(windowScope)(mainStore().subscribe(project)));
 
   // Saves before `closed` because `getBounds` on a destroyed window is
   // undefined. `close` fires on every close path (user click, app quit,
@@ -847,35 +726,19 @@ export function createWindow(saved: SessionState | null): void {
   }
 
   win.on("closed", () => {
-    configFiber?.interruptUnsafe();
     idleFiber?.interruptUnsafe();
     Effect.runSync(Scope.close(windowScope, Exit.void));
     tabManagers.delete(tabViews);
-    tabsFiber.interruptUnsafe();
-    completionFiber.interruptUnsafe();
-    paletteFiber.interruptUnsafe();
-    setupFiber.interruptUnsafe();
     mainStore().dispatch(TabsMsg.cases.TabWindowClosed.make({}));
   });
 
-  // The window follows the config in force: now, and after every save.
-  let configFiber: Fiber.Fiber<void, unknown> | undefined;
-
   win.webContents.once("did-finish-load", () => {
     mark("chrome-loaded");
-    configFiber = runtime.runFork(
-      project(
-        (model) => model.config.current,
-        (config) => {
-          if (config !== null) applyToWindow(config);
-        },
-      ),
-    );
+    loaded = true;
+    const config = mainStore().get().config.current;
 
-    // The observer already wired `chrome.prompt` to the queue head on
-    // subscribe, and a question asked during page load (none today, but
-    // possible) would already have reached the chrome by the time we get
-    // here. Nothing else to push.
+    if (config !== null) applyToWindow(config);
+
     if (saved !== null) {
       // Ask before restoring: a relaunch with a saved session used to
       // resurrect tabs the user had no chance to discard, and the prompt
@@ -1017,8 +880,6 @@ export function createWindow(saved: SessionState | null): void {
     releaseChrome();
 
     if (legacy.current === windowHooks) legacy.current = undefined;
-    releaseMessages();
-    releasePermissions();
-    releaseBookmarks();
+    bookmarkRowsFiber.interruptUnsafe();
   });
 }

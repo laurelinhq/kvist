@@ -2,6 +2,8 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Layer, Schema, Scope, Stream } from "effect";
 import { Rpc, RpcClient, RpcGroup, type RpcMessage, RpcServer } from "effect/rpc";
 import { clientProtocol, type Port, serverProtocol } from "./port";
+import { ChromeEvent, ChromeIntent, chromeRpcs } from "./chrome";
+import { TabPatch } from "../schema/browser";
 
 class TestRpcs extends RpcGroup.make(
   Rpc.make("Echo", { payload: { text: Schema.String }, success: Schema.String }),
@@ -96,6 +98,74 @@ type RpcMessageIn = RpcMessage.FromClientEncoded;
 type RpcMessageOut = RpcMessage.FromServerEncoded;
 
 describe("port protocol", () => {
+  for (const production of [false, true]) {
+    it.effect(
+      `chrome replies preserve optional fields and validate requests (production: ${production})`,
+      () =>
+        Effect.gen(function* () {
+          const group = chromeRpcs(production);
+          const ends = pair<RpcMessageIn, RpcMessageOut>();
+
+          const events = [
+            ChromeEvent.cases.StateChanged.make({ state: { tabs: [], activeId: null } }),
+            ChromeEvent.cases.TabsPatched.make({
+              patches: [
+                TabPatch.cases.TabChanged.make({
+                  id: 1,
+                  fields: { favicon: null, dormant: false },
+                }),
+                TabPatch.cases.ActiveChanged.make({ activeId: null }),
+              ],
+            }),
+            ChromeEvent.cases.PaletteOpened.make({ text: "", seq: 1, size: undefined }),
+          ];
+
+          let dispatched = false;
+
+          const handlers = group.toLayer({
+            Subscribe: () => Stream.fromIterable(events),
+            Dispatch: () =>
+              Effect.sync(() => {
+                dispatched = true;
+              }),
+            OmniboxSuggestions: () => Effect.succeed([]),
+            CommandCompletions: () => Effect.succeed([]),
+            BookmarkRows: () => Effect.succeed([]),
+          });
+
+          yield* RpcServer.make(group).pipe(
+            Effect.provide(
+              Layer.mergeAll(handlers, Layer.effect(RpcServer.Protocol, serverProtocol(ends.a))),
+            ),
+            Effect.forkScoped,
+          );
+
+          const activation = ChromeIntent.cases.TabActivated.make({ id: 1 });
+
+          const protocol = yield* clientProtocol({
+            ...ends.b,
+            post: (message) => {
+              if ("tag" in message && message.tag === "Dispatch") {
+                ends.b.post({ ...message, payload: { ...activation, id: "malformed" } });
+              } else ends.b.post(message);
+            },
+          });
+
+          const client = yield* RpcClient.make(group).pipe(
+            Effect.provideService(RpcClient.Protocol, protocol),
+          );
+
+          expect(yield* Stream.runCollect(client.Subscribe())).toStrictEqual(events);
+          expect(yield* client.BookmarkRows({ query: "" })).toEqual([]);
+
+          const result = yield* Effect.exit(client.Dispatch(activation));
+
+          expect(Exit.isFailure(result)).toBe(true);
+          expect(dispatched).toBe(false);
+        }).pipe(Effect.scoped),
+    );
+  }
+
   it.effect("a request gets its answer back over the port", () =>
     Effect.gen(function* () {
       const { client } = yield* connect;

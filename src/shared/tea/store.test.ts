@@ -133,6 +133,25 @@ describe("Store", () => {
     }),
   );
 
+  it.effect("publishes each drain to every subscriber before processing a nested dispatch", () =>
+    Effect.gen(function* () {
+      const store = yield* Store.make(counter(), interpret);
+      const seen: number[] = [];
+      yield* store.subscribe(({ count }) => {
+        if (count === 2) store.dispatch(Msg.cases.Added.make({ by: 1 }));
+      });
+      const scope = yield* Scope.make();
+      yield* store.subscribe(({ count }) => seen.push(count)).pipe(Scope.provide(scope));
+      store.dispatch(Msg.cases.Added.make({ by: 0 }));
+      store.dispatch(Msg.cases.Added.make({ by: 1 }));
+      store.dispatch(Msg.cases.Doubled.make({}));
+      expect(seen).toEqual([0, 1, 2, 3]);
+      yield* Scope.close(scope, Exit.void);
+      store.dispatch(Msg.cases.Added.make({ by: 1 }));
+      expect(seen).toHaveLength(4);
+    }),
+  );
+
   it.effect("closing the scope interrupts cmds and stops dispatch", () =>
     Effect.gen(function* () {
       const scope = yield* Scope.make();

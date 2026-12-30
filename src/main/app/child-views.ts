@@ -3,7 +3,8 @@ import { Effect, Exit, type Fiber, Scope } from "effect";
 import type { ChildRequest, Surface } from "../../shared/schema/surface";
 import { emulatePerfDocumentFocus } from "../agent/mode";
 import { HIDDEN, OverlaySlot, type Presentation } from "../overlay-host";
-import { ChromeEvent } from "../../shared/rpc/chrome";
+import type { ChromeEvent } from "../../shared/rpc/chrome";
+import { chromeEvent } from "../links";
 import type { ViewStack } from "../view-stack";
 import { ChildRequests } from "./child-request";
 import { documentUrl } from "./documents";
@@ -83,7 +84,7 @@ export class ChildViews {
             }
 
             void emulatePerfDocumentFocus(contents);
-            hooks.publish(ChromeEvent.cases.ChildLoaded.make({ request }));
+            hooks.publish(chromeEvent.ChildLoaded({ request }));
           });
           hooks.attached(request.surface, contents, current);
 
@@ -171,7 +172,7 @@ export class ChildViews {
           if (this.#slots.get(surface) === slot) this.#slots.delete(surface);
           this.#hosts.get(surface)?.retire(request.id);
 
-          if (this.#connected) this.hooks.publish(ChromeEvent.cases.ChildRetired.make({ request }));
+          if (this.#connected) this.hooks.publish(chromeEvent.ChildRetired({ request }));
         }),
       ),
     );
@@ -188,7 +189,7 @@ export class ChildViews {
         Scope.provide(this.#scope),
       ),
     );
-    this.hooks.publish(ChromeEvent.cases.ChildRequested.make({ request }));
+    this.hooks.publish(chromeEvent.ChildRequested({ request }));
 
     return request.id;
   }

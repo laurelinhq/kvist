@@ -1,30 +1,40 @@
-import { Effect, PubSub, Stream } from "effect";
+import { Effect, Queue, Stream } from "effect";
 
-/**
- * Events for one surface. Tags listed as state are replayed to a new
- * subscriber, so a renderer that loads or reloads late still starts from
- * what main last said.
- */
 export class EventLink<E extends { readonly _tag: string }> {
-  readonly #pubsub = Effect.runSync(PubSub.unbounded<E>());
+  readonly #subscribers = new Set<(event: E) => void>();
   readonly #latest = new Map<string, E>();
   readonly #state: ReadonlySet<string>;
 
-  constructor(state: ReadonlyArray<E["_tag"]>) {
+  constructor(
+    state: ReadonlyArray<E["_tag"]>,
+    readonly snapshot: () => E,
+  ) {
     this.#state = new Set(state);
   }
 
   publish(event: E): void {
     if (this.#state.has(event._tag)) this.#latest.set(event._tag, event);
-    PubSub.publishUnsafe(this.#pubsub, event);
+
+    for (const send of this.#subscribers) send(event);
   }
 
-  readonly stream: Stream.Stream<E> = Stream.unwrap(
-    Effect.map(PubSub.subscribe(this.#pubsub), (subscription) =>
-      Stream.concat(
-        Stream.fromIterable([...this.#latest.values()]),
-        Stream.fromSubscription(subscription),
-      ),
-    ),
+  readonly stream: Stream.Stream<E> = Stream.callback(
+    (queue) => {
+      const send = (event: E) => Queue.offerUnsafe(queue, event);
+
+      // No yield between subscribing and taking the snapshot: a patch must be
+      // either in the snapshot or after it, never both.
+      return Effect.acquireRelease(
+        Effect.sync(() => {
+          const snapshot = this.snapshot();
+          this.#subscribers.add(send);
+          send(snapshot);
+
+          for (const event of this.#latest.values()) send(event);
+        }),
+        () => Effect.sync(() => this.#subscribers.delete(send)),
+      );
+    },
+    { bufferSize: Number.POSITIVE_INFINITY },
   );
 }

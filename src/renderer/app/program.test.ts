@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import { DEFAULT_CONFIG, DEFAULT_SETTINGS } from "../../shared/config";
 import { ChromeEvent, ChromeIntent } from "../../shared/rpc/chrome";
+import { TabPatch } from "../../shared/schema/browser";
 import type { DownloadState } from "../../shared/schema/downloads";
 import { Msg as DownloadsMsg, panelVisible } from "../features/downloads/downloads.program";
 import { Cmd as LayoutCmd, PEEK_AFTER_SHIFT } from "../features/layout/layout.program";
@@ -95,6 +96,30 @@ describe("events from main are Msgs", () => {
 
     expect(opened.cmds).toEqual([peek]);
     expect(opened.model.layout.tabsPeeking).toBe(true);
+
+    const P = TabPatch.cases;
+    const batch = (...patches: TabPatch[]) => E.TabsPatched.make({ patches });
+
+    const changed = run(
+      [batch(P.TabChanged.make({ id: 2, fields: { title: "b" } }))],
+      opened.model,
+    );
+
+    expect(changed.cmds).toEqual([]);
+    expect(changed.model.main.browser.tabs[0]).toBe(opened.model.main.browser.tabs[0]);
+    expect(changed.model.main.browser.tabs[1]?.title).toBe("b");
+    const selected = run([batch(P.ActiveChanged.make({ activeId: 2 }))], changed.model);
+
+    expect(selected.cmds).toEqual([peek]);
+    expect(selected.model.main.browser.tabs).toBe(changed.model.main.browser.tabs);
+
+    const closed = run(
+      [batch(P.TabRemoved.make({ id: 2 }), P.ActiveChanged.make({ activeId: 1 }))],
+      selected.model,
+    );
+
+    expect(closed.cmds).toEqual([peek]);
+    expect(closed.model.main.browser.tabs).toEqual([tab(1)]);
 
     const retitled = { ...state, tabs: [{ ...tab(1), title: "b" }, tab(2)] };
 

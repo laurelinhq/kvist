@@ -3,7 +3,7 @@ import { Effect, type Fiber } from "effect";
 import type { ManagedRuntime } from "effect";
 import { type RpcMessage, RpcServer } from "effect/rpc";
 import { type Port, serverProtocol } from "../../shared/rpc/port";
-import { countMessage } from "../agent/perf";
+import { countMessage, countTabEvents } from "../agent/perf";
 
 /** The ask a preload sends once it can receive a port, and the reply that carries it. */
 const CONNECT = "kvist:connect";
@@ -17,6 +17,7 @@ function mainPort(
   return {
     post: (message) => {
       countMessage(label, "out", message);
+      countTabEvents(message);
       port.postMessage(message);
     },
     listen: (onMessage, onClose) => {

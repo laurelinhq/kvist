@@ -229,6 +229,7 @@ export function inspector<Model, Msg extends Tagged, Cmd extends Tagged>({
   };
 
   return {
+    dispatched: lean ? (msg, elapsed) => time(`dispatch:${msg._tag}`, elapsed) : undefined,
     handled: (msg, before, after, cmds, elapsed) => {
       const started = cmds.map((cmd) => ({ id: ++nextCmd, tag: cmd._tag }));
       const tag = msg === null ? "(init)" : msg._tag;

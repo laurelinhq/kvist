@@ -80,7 +80,7 @@ test("a bundle budget points inside dist", () => {
 test("check plays the CI scenarios, and timing adds every other scenario a budget names", () => {
   const ci = scenariosFor(BUDGETS, false).map((scenario) => scenario.name);
 
-  expect(ci).toEqual(["startup", "idle", "tabs-10", "restore-50", "keys"]);
+  expect(ci).toEqual(["startup", "idle", "tabs-10", "tab-events", "restore-50", "keys"]);
 
   const timing = scenariosFor(BUDGETS, true).map((scenario) => scenario.name);
 

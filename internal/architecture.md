@@ -18,7 +18,7 @@ flowchart LR
   S -- msg + model --> U
   U -- "model', cmds, msgs" --> S
   S -- model --> V
-  V -- "native layout / wire snapshot / Svelte" --> R[Reconciler / RPC / Svelte]
+  V -- "native layout / wire events / Svelte" --> R[Reconciler / RPC / Svelte]
   S -- Cmd --> I["interpret(cmd): Effect"]
   I -- "result Msg" --> S
 ```
@@ -56,8 +56,8 @@ plain documents that talk to main over the `kvist://` scheme.
 5. **view.** A pure projection of the model.
    - Main has two views. **Native layout** says which tab views are visible and
      at what bounds; a reconciler applies the difference after every change.
-     **Wire snapshots** are what each renderer is sent, streamed over RPC and
-     deduplicated.
+     **Wire events** carry the initial strip, subsequent tab patches and
+     other state changes to chrome.
    - In a renderer, the view is Svelte.
 
 > **Rule:** State the native layer should _be in_ is derived and reconciled. Things it
@@ -106,8 +106,12 @@ long-running interpreter. `update` stays pure.
   key is consumed. The interceptor dispatches `KeyPressed` and calls
   `preventDefault` after the dispatch returns. `update` stays the only state
   writer.
-- Dispatch is re-entrant. A Msg raised while another is being handled is queued
-  and handled in order.
+- After dispatch drains follow-up Msgs, a changed model runs one synchronous
+  projection pass per window. Compare inputs by reference before building
+  views. A window subscription starts with the current model and stops when
+  its scope closes. Chrome still consumes the store's `changes` stream.
+- Dispatch is re-entrant. A Msg raised by a projection waits until the whole
+  pass finishes. The store drains that queue before starting the Cmds.
 - `make` takes an optional `Observer`, which sees every Msg, the Cmds it
   started and how each Cmd ended. Only agent mode passes one
   (`inspectable` in `src/shared/tea/inspect.ts`), for `pnpm drive`.
@@ -148,9 +152,19 @@ long-running interpreter. `update` stays pure.
 
 - **Chrome uses Effect RPC.** The chrome preload forwards a `ChromeRpcs`
   port to chrome. A website cannot reach the port.
-- Main streams snapshots and events. Renderers send `dispatch(intent)` or ask
-  a question through a request/response RPC. The three child documents have
-  no preload, port or RPC group.
+- Each `Subscribe` captures the current strip and registers for live events
+  in one synchronous turn. `StateChanged` comes first. `EventLink` replays the
+  latest values of other state tags, never past patches or one-off requests.
+- Each changed strip produces one `TabsPatched` event. Remove by id, insert
+  at final indices, merge changed fields, then update the active id. Chrome
+  applies the batch in one update and keeps unchanged tab objects. A missing
+  field means no change. A null favicon clears the icon. A false `dormant`
+  removes that optional flag when a tab wakes.
+- Chrome sends `dispatch(intent)` or asks a question through a request/response
+  RPC. Every build checks these inputs. Only trusted success payloads from
+  main skip Schema validation in production: the port carries structured
+  clones. Development and tests check both directions. The three child
+  documents have no preload, port or RPC group.
 - Decode input at the trusted boundary with Schema: renderer reports, agent
   commands, `config.toml`, style files, SQL rows, and JSON columns.
 
@@ -199,7 +213,8 @@ handler starts recovery. Main retires children, drops completion geometry
 and resets orphaned input modes. It reloads chrome without running window
 startup or restoring the session again. Tabs stay alive.
 
-`serve` replaces the port and `EventLink` replays current snapshots. Once
+`serve` replaces the port. The new subscription starts from the live tabs,
+including any changes made while chrome was disconnected. Once
 chrome has applied its theme, main reconciles open views. A palette starts
 from its original text. If the palette cannot reopen, main dismisses it
 and ends its input mode. Setup resumes with the last accepted choices,

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+import { TabPatch } from "../../../shared/schema/browser";
 import { readTab, savedHistory } from "../../session-state";
 import { warn } from "../messages/messages.program";
 import { Msg as VimMsg } from "../vim/vim.program";
@@ -11,6 +12,7 @@ import {
   Msg,
   sessionTabs,
   strip,
+  tabPatches,
   update,
 } from "./tabs.program";
 
@@ -42,6 +44,57 @@ const ready = run([
   M.ContentRectMeasured.make({ rect: content, radius: 11 }),
   M.WindowResized.make({ rect: windowRect }),
 ]).model;
+
+describe("tab patches", () => {
+  const P = TabPatch.cases;
+  const two = run([open("https://a/"), open("https://b/")]).model;
+
+  test("only changed fields cross the wire, including a cleared icon", () => {
+    const state = { ...two.snapshots.get(1)!, favicon: "icon" };
+    const next = run([M.TabChanged.make({ id: 1, state })], two).model;
+    expect(tabPatches(two, next)).toEqual([
+      P.TabChanged.make({ id: 1, fields: { favicon: "icon" } }),
+    ]);
+    expect(tabPatches(next, two)).toEqual([
+      P.TabChanged.make({ id: 1, fields: { favicon: null } }),
+    ]);
+    expect(
+      tabPatches(next, run([M.TabChanged.make({ id: 1, state: { ...state } })], next).model),
+    ).toEqual([]);
+    expect(tabPatches(two, run([M.WindowResized.make({ rect: windowRect })], two).model)).toEqual(
+      [],
+    );
+  });
+
+  test("reports final insertion positions and updates selection last", () => {
+    const next = run(
+      [M.TabCloseRequested.make({ id: 1 }), M.TabReopenRequested.make({})],
+      two,
+    ).model;
+
+    expect(tabPatches(two, next)).toEqual([
+      P.TabRemoved.make({ id: 1 }),
+      P.TabAdded.make({ index: 0, tab: strip(next).tabs[0]! }),
+      P.ActiveChanged.make({ activeId: 3 }),
+    ]);
+  });
+
+  test("waking a restored tab clears dormancy explicitly", () => {
+    const asleep = run([
+      M.SessionTabsRestored.make({
+        tabs: [readTab("https://a/"), readTab("https://b/")],
+        activeIndex: 0,
+        lazy: true,
+      }),
+    ]).model;
+
+    const awake = run([M.TabActivated.make({ id: 2 })], asleep).model;
+    expect(tabPatches(asleep, awake)).toEqual([
+      P.TabChanged.make({ id: 2, fields: { loading: true, dormant: false } }),
+      P.ActiveChanged.make({ activeId: 2 }),
+    ]);
+  });
+});
 
 describe("the collection", () => {
   test("a new tab is created, made active and focused; the homepage when no URL is given", () => {

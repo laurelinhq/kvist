@@ -128,7 +128,7 @@ export function loopMetrics(loops: PerfReply["loops"]): Metrics {
     if (timings === null) continue;
 
     for (const [key, summary] of Object.entries(timings)) {
-      const kind = key.startsWith("cmd:") ? "cmd" : "update";
+      const kind = key.split(":")[0];
       const id = `loop.${loop}.${kind}`;
       const sum = totals.get(id) ?? { count: 0, total: 0, max: 0 };
 
@@ -163,7 +163,9 @@ export function probeMetrics(perf: PerfReply): Metrics {
     metrics[`${name}.total`] = summary.total;
   }
 
-  for (const [name, value] of Object.entries(perf.main.counters)) metrics[`${name}.count`] = value;
+  for (const [name, value] of Object.entries(perf.main.counters)) {
+    metrics[name.endsWith(".bytes") ? name : `${name}.count`] = value;
+  }
 
   for (const [label, channel] of Object.entries(perf.main.ipc)) {
     for (const direction of ["in", "out"] as const) {

@@ -114,6 +114,7 @@ not retain those strings.
 | `heavy`        | Open a generated heavy page: 10k nodes, 300 images, 1.5 MB JS.    |
 | `tabs-10`      | Open 10 light pages, all but the last in the background.          |
 | `tabs-50`      | The same with 50.                                                 |
+| `tab-events`   | Retitle one live tab 500 times at each of 10, 50 and 200 tabs.    |
 | `restore-50`   | Open 50 tabs, quit, relaunch, and answer yes to restoring.        |
 | `history-100k` | Seed 100k history rows, then type two words in the omnibox.       |
 | `keys`         | 200 × `j` on a long page in one burst, then 30 × `i` / `<Esc>`.   |
@@ -132,6 +133,33 @@ before relaunch. The fixture closes the initial homepage before saving so the
 session has exactly 50 tabs. After restore it checks the order, selection,
 49 dormant tabs, one tab view creation and a single live tab target. Count
 views rather than renderer processes: several views can share one process.
+
+### Tab patches (KVI-96)
+
+Run `pnpm perf run --scenario tab-events,tabs-10,restore-50 --repeat 3`.
+The table shows medians of three runs per build on the same M1 Max (64 GB,
+Electron 45.6.1), with ad blocking on.
+
+| Tabs | Bytes per title change, before | After | Main dispatch p99, before |    After |
+| ---: | -----------------------------: | ----: | ------------------------: | -------: |
+|   10 |                          1,511 |    92 |                  0.121 ms | 0.046 ms |
+|   50 |                          7,318 |    92 |                  0.145 ms | 0.021 ms |
+|  200 |                         29,341 |    92 |                  0.300 ms | 0.034 ms |
+
+`tab-events` grows the session with lazy restore. It keeps the same target
+and alternates two equal-length titles. After warm-up, it resets the probes
+and checks that main sent and chrome handled 500 updates and that the final
+title matches. The byte count sizes each outgoing tab event separately with
+V8 serialization, excluding RPC framing. The spread across sizes must be zero.
+
+`tabs.200.dispatch.p99` has a 1 ms budget on `macos-m1-max-64gb`. It times the
+synchronous store call, including projections and command start, not Drive
+decoding or later delivery. The earlier build ran projections on separate
+fibers. This is not a measure of time to paint.
+
+`ipc.chrome.snapshot.bytes` still counts whole subscription chunks, including
+patches and non-tab events. Opening ten pages fell from 65.8 to 6.6 KB;
+restoring 50 tabs fell from 32.8 to 10.1 KB.
 
 ### Shared UI renderer (KVI-90)
 
@@ -185,23 +213,23 @@ The unit follows the name: `*.count` and `*.messages` are counts, `memory.*`,
 `heap.*` and `*.bytes` are bytes, everything else is milliseconds. `pnpm perf`
 prints a megabyte as 1024 × 1024 bytes, and so does this page.
 
-| Metric                                             | Meaning                                                                                                                                                                      |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory.total`                                     | Physical footprint of every Kvist process, shared pages counted once. macOS: `footprint`, what Activity Monitor shows. Linux: the sum of `Pss`. Never summed RSS.            |
-| `memory.<kind>`                                    | The same, summed per kind: `main`, `gpu`, `network`, `utility`, `chrome`, `overlay`, `palette`, `setup`, `tab`, `renderer` (a renderer that shows none of these).            |
-| `memory.tab.mean`                                  | `memory.tab` divided by the tab processes.                                                                                                                                   |
-| `heap.main.used`, `heap.chrome.used`               | V8 heap in use after a collection.                                                                                                                                           |
-| `eld.p50`, `eld.p99`, `eld.max`                    | Main's event-loop delay during the scenario, from `monitorEventLoopDelay`. Main's thread is Chromium's UI thread, so this is how long input and IPC can wait.                |
-| `startup.*`                                        | Time from process start to: app ready, first config applied, window created, chrome loaded, chrome's first paint, first tab loaded.                                          |
-| `keys.update.*`                                    | Time main's `update` took per `KeyPressed`.                                                                                                                                  |
-| `keys.screen.*`                                    | From a key reaching `before-input-event` to the chrome's next paint after the mode change it causes. A lower bound: the compositor and the display add up to one more frame. |
-| `loop.<loop>.update.*`, `loop.<loop>.cmd.*`        | Every `update` and Cmd in a loop, totalled. All tab pages count as one loop, `page`. A Cmd is timed from start to end, so a Cmd that sleeps or waits counts its wait.        |
-| `ipc.<surface>.<in\|out>.*`                        | Message counts in both directions. Only outgoing payloads are sized; the probe does not reserialize renderer input. `snapshot` is outgoing state from `Subscribe`.           |
-| `adblock.beforeRequest.*`, `adblock.blocked.count` | Time in the blocker's request hook on main, and how many requests it blocked or redirected.                                                                                  |
-| `adblock.headersReceived.*`, `adblock.cosmetics.*` | Time and call counts for document headers and cosmetic rule matching on main.                                                                                                |
-| `completion.omnibox.*`, `history.search.*`         | Time to answer one omnibox query, and the history search inside it.                                                                                                          |
-| `hidden.*`                                         | In a background tab: whether it reports `visible` (want 0), frames painted in 1 s (want 0), and 10 ms timer ticks in 2 s (throttled: a few, unthrottled: about 200).         |
-| `*.delta.*`                                        | `churn-500` only: the change from before the churn to after it.                                                                                                              |
+| Metric                                                                | Meaning                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory.total`                                                        | Physical footprint of every Kvist process, shared pages counted once. macOS: `footprint`, what Activity Monitor shows. Linux: the sum of `Pss`. Never summed RSS.                            |
+| `memory.<kind>`                                                       | The same, summed per kind: `main`, `gpu`, `network`, `utility`, `chrome`, `overlay`, `palette`, `setup`, `tab`, `renderer` (a renderer that shows none of these).                            |
+| `memory.tab.mean`                                                     | `memory.tab` divided by the tab processes.                                                                                                                                                   |
+| `heap.main.used`, `heap.chrome.used`                                  | V8 heap in use after a collection.                                                                                                                                                           |
+| `eld.p50`, `eld.p99`, `eld.max`                                       | Main's event-loop delay during the scenario, from `monitorEventLoopDelay`. Main's thread is Chromium's UI thread, so this is how long input and IPC can wait.                                |
+| `startup.*`                                                           | Time from process start to: app ready, first config applied, window created, chrome loaded, chrome's first paint, first tab loaded.                                                          |
+| `keys.update.*`                                                       | Time main's `update` took per `KeyPressed`.                                                                                                                                                  |
+| `keys.screen.*`                                                       | From a key reaching `before-input-event` to the chrome's next paint after the mode change it causes. A lower bound: the compositor and the display add up to one more frame.                 |
+| `loop.<loop>.update.*`, `loop.<loop>.cmd.*`, `loop.<loop>.dispatch.*` | Updates, commands and synchronous dispatches, totalled separately. All tab pages count as one loop, `page`. A Cmd is timed from start to end, so a Cmd that sleeps or waits counts its wait. |
+| `ipc.<surface>.<in\|out>.*`                                           | Message counts in both directions. Only outgoing payloads are sized; the probe does not reserialize renderer input. `snapshot` counts all outgoing `Subscribe` chunks.                       |
+| `adblock.beforeRequest.*`, `adblock.blocked.count`                    | Time in the blocker's request hook on main, and how many requests it blocked or redirected.                                                                                                  |
+| `adblock.headersReceived.*`, `adblock.cosmetics.*`                    | Time and call counts for document headers and cosmetic rule matching on main.                                                                                                                |
+| `completion.omnibox.*`, `history.search.*`                            | Time to answer one omnibox query, and the history search inside it.                                                                                                                          |
+| `hidden.*`                                                            | In a background tab: whether it reports `visible` (want 0), frames painted in 1 s (want 0), and 10 ms timer ticks in 2 s (throttled: a few, unthrottled: about 200).                         |
+| `*.delta.*`                                                           | `churn-500` only: the change from before the churn to after it.                                                                                                                              |
 
 ## Traces
 
@@ -270,8 +298,8 @@ What the first numbers show:
   the median and 51 ms at worst. All of it is `history.search`: SQLite runs on
   main's thread, so typing raises the event-loop p99 to 18.6 ms. See the
   [indexed history measurements](#indexed-history-kvi-94).
-- **The chrome gets full snapshots.** Opening 50 tabs pushes 1.4 MB to the
-  chrome, about 13 KB a message at 50 tabs. KVI-96 targets this.
+- **Full snapshots grew with the strip.** Opening 50 tabs sent 1.4 MB to
+  chrome. See the [tab patch measurements](#tab-patches-kvi-96).
 - **Main is the largest fixed cost.** At idle, main uses 121 MB, more than
   the GPU process. Most of it is Node, the app code and the ad-block engine.
   This has not been broken down yet.
@@ -404,11 +432,11 @@ is over, so one slow run cannot fail a build.
 
 ### Run it
 
-| Command                    | Runs                                                                      | Time    |
-| -------------------------- | ------------------------------------------------------------------------- | ------- |
-| `pnpm perf check --static` | Bundle sizes and query plans. Electron does not start.                    | seconds |
-| `pnpm perf check`          | The above, then `startup`, `idle`, `tabs-10`, `keys`, `restore-50`, once. | 1.5 min |
-| `pnpm perf check --timing` | Every scenario a budget names, 3 runs each. Machine budgets gate.         | 30 min  |
+| Command                    | Runs                                                                                    | Time    |
+| -------------------------- | --------------------------------------------------------------------------------------- | ------- |
+| `pnpm perf check --static` | Bundle sizes and query plans. Electron does not start.                                  | seconds |
+| `pnpm perf check`          | The above, then `startup`, `idle`, `tabs-10`, `tab-events`, `restore-50`, `keys`, once. | 1.5 min |
+| `pnpm perf check --timing` | Every scenario a budget names, 3 runs each. Machine budgets gate.                       | 30 min  |
 
 `pnpm build` first: the check measures `dist/`. Other options:
 `--results <file>` checks a results file from `pnpm perf run`, `--no-adblock`
@@ -433,9 +461,8 @@ cannot get worse. When every run meets `max`, the waiver is `STALE` and the
 check fails until you remove it. Remove it in the change that fixes the
 number.
 
-| Budget                   | Goal    | Waiver |
-| ------------------------ | ------- | ------ |
-| `keys` `keys.screen.p99` | 16.7 ms | KVI-98 |
+The KVI-96 timing run met the 16.7 ms `keys.screen.p99` goal in all three
+runs, so the KVI-98 waiver no longer applies.
 
 ### Page preload (KVI-89)
 
