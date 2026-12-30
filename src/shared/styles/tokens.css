@@ -310,12 +310,15 @@
     --kv-omnibox-integrated-width: 32ch;
 
     --kv-newtab-glow: transparent;
-    /* A second, quieter glow from the other end of the window. */
     --kv-newtab-glow-alt: transparent;
-    --kv-newtab-greeting-fg: var(--kv-color-fg-dim);
+    --kv-newtab-bg: var(--kv-color-bg);
+    --kv-newtab-logo: var(--kv-color-accent);
+    --kv-newtab-ink: var(--kv-color-accent-alt);
+    --kv-newtab-greeting-fg: var(--kv-color-fg);
+    --kv-newtab-focus-outline: 2px solid var(--kv-newtab-search-focus-border-color);
     --kv-newtab-date-fg: var(--kv-color-fg-faint);
     --kv-newtab-clock-fg: var(--kv-color-fg);
-    --kv-newtab-clock-size: 72px;
+    --kv-newtab-clock-size: 15px;
     --kv-newtab-clock-weight: var(--kv-font-weight-strong);
     --kv-newtab-search-bg: var(--kv-color-bg-raised);
     --kv-newtab-search-border: var(--kv-border-width) var(--kv-border-style) var(--kv-border-color);
@@ -330,8 +333,7 @@
     --kv-newtab-tile-hover-fg: var(--kv-color-fg);
     --kv-newtab-tile-bg: transparent;
     --kv-newtab-tile-radius: var(--kv-radius);
-    /* An unset tile colour comes from its "-base" token, with the tile's own
-       hue (--kv-newtab-tile-h) swapped in. A set colour is used as it is. */
+    /* Unset colours use the tile’s hue with the -base token. */
     --kv-newtab-tile-hover-bg: initial;
     --kv-newtab-tile-hover-bg-base: color-mix(in oklch, oklch(65% 0.14 270) 8%, transparent);
     --kv-newtab-tile-mark-bg: initial;

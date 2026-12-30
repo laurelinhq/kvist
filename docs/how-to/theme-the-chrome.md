@@ -138,12 +138,21 @@ Style the drawn buttons with `--kv-window-controls-hover-bg`,
 ## New tab page
 
 Every recipe uses the same layout for `kvist://newtab`. The active recipe
-and colorscheme still style it. Use `--kv-newtab-*` tokens to change its look.
+and colorscheme style the search field and the Kvist logo beside it. In narrow
+windows, the logo moves above the search field. In short windows, it disappears.
+
+Set `--kv-newtab-logo` and `--kv-newtab-ink` for the two colours of the logo
+and its outlines. The logo brightens when you focus search. Set
+`--kv-newtab-bg` for the background. Reload the tab to see your changes.
 
 - **Clock.** Set `[newtab] timezone` to an IANA name or `UTC±n`. Without it,
   the clock follows your system timezone.
 - **Quick links.** Set `[[newtab.links]]` to replace the default tiles.
 - **Search.** The field uses your `search` template, as the URL bar does.
+  Set `--kv-newtab-focus-outline` to change the focus ring.
+- **Resume browsing.** Page titles share the search text colour
+  (`--kv-newtab-query-fg`). Site names share the quick-link colour
+  (`--kv-newtab-tile-fg`).
 
 The old TUI dashboard and its scratchpad no longer appear. You can remove
 any `--kv-newtab-style` setting from your CSS; it no longer has an effect.

@@ -95,7 +95,7 @@ Part tokens follow the element they style. Each group is declared together in
 | Downloads        | `--kv-downloads-*`                | Rows, bars, and one colour per state.                                  |
 | Bookmarks        | `--kv-bookmarks-*`                | Rows, filter, and delete button.                                       |
 | Palette          | `--kv-palette-*`                  | The floating command palette.                                          |
-| New tab          | `--kv-newtab-*`                   | The clock, search field, and quick-link tiles.                         |
+| New tab          | `--kv-newtab-*`                   | Kvist logo, clock, search, quick links and recent pages.               |
 | Icons            | `--kv-icon-<role>`                | One picture per role, as a CSS image.                                  |
 
 The tab strip marks unloaded tabs with `.kv-tab.is-dormant`. Set
