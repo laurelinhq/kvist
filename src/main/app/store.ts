@@ -1,4 +1,4 @@
-import { Context, type Duration, Effect, Layer, Stream } from "effect";
+import { Context, Layer } from "effect";
 import { interpretAll, interpretersFor, type Store } from "../../shared/tea/store";
 import * as Config from "../features/config/config.program";
 import * as ConfigFx from "../features/config/config.effects";
@@ -78,38 +78,3 @@ export class MainStore extends Context.Service<MainStore, Store<Model, Msg>>()("
     inspectable("main", Msg, mainInspection, program, interpret),
   );
 }
-
-/**
- * A slice of the model, pushed out every time it changes. This is how a
- * view leaves main: the selector is the view, `publish` the transport.
- */
-export const project = <A>(
-  select: (model: Model) => A,
-  publish: (value: A) => void,
-): Effect.Effect<void, never, MainStore> =>
-  Effect.flatMap(Effect.service(MainStore), (store) =>
-    store.changes.pipe(
-      Stream.map(select),
-      Stream.changes,
-      Stream.runForEach((value) => Effect.sync(() => publish(value))),
-    ),
-  );
-
-/**
- * Like `project`, at most once per `every`, always ending on the latest
- * value: a transfer reports far more often than anyone can read.
- */
-export const projectThrottled = <A>(
-  select: (model: Model) => A,
-  publish: (value: A) => void,
-  every: Duration.Input,
-): Effect.Effect<void, never, MainStore> =>
-  Effect.flatMap(Effect.service(MainStore), (store) =>
-    store.changes.pipe(
-      Stream.map(select),
-      Stream.changes,
-      Stream.throttle({ cost: () => 1, units: 1, duration: every }),
-      Stream.mapArray((values) => [values[values.length - 1]!] as const),
-      Stream.runForEach((value) => Effect.sync(() => publish(value))),
-    ),
-  );

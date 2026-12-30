@@ -41,8 +41,8 @@ when the two drift.
 
 **Read [`internal/architecture.md`](internal/architecture.md) first.** It is the
 rulebook: Effect services and layers, an Elm-style loop (Model, Msg, pure
-`update`, Cmds, view) in every process, scopes for lifetimes, and Schema at
-every boundary.
+`update`, Cmds, view) in every process, scopes for lifetimes, and Schema for
+untrusted input.
 
 Where things are, with the _why_ living next to the code it constrains.
 
@@ -75,8 +75,10 @@ Where things are, with the _why_ living next to the code it constrains.
   (`:not(:has(> *))`), so no list of open conditions lives anywhere else.
   The chrome's own visibility state (tab-strip auto-hide, a summoned hidden
   omnibox) is `features/layout/layout.program.ts`.
-- **Chrome IPC is Effect RPC over a `MessagePort`**, full snapshots main →
-  renderer and `dispatch(intent)` back. Tabs use a private command port and raw
+- **Chrome IPC is Effect RPC over a `MessagePort`.** Each subscription gets
+  one current tab snapshot, then ordered patches. Chrome sends `dispatch(intent)`
+  back. Main validates requests in all builds. Development and tests also
+  validate replies from main. Tabs use a private command port and raw
   IPC reports checked by main. See [IPC](internal/architecture.md#ipc) and
   [Tab preload](internal/architecture.md#tab-preload).
 - **The mode machine lives in main** (`features/vim`). `before-input-event`

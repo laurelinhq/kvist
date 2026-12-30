@@ -1,5 +1,5 @@
-import { Deferred, Effect } from "effect";
-import { ChromeEvent } from "../shared/rpc/chrome";
+import { Data, Deferred, Effect } from "effect";
+import type { ChromeEvent } from "../shared/rpc/chrome";
 import { PageEvent } from "../shared/rpc/page";
 import type {
   BrowserState,
@@ -7,6 +7,7 @@ import type {
   Message,
   Mode,
   ScrollCommand,
+  TabPatch,
   WindowState,
 } from "../shared/schema/browser";
 import type { UserConfig } from "../shared/schema/config";
@@ -23,7 +24,7 @@ export interface Link<E extends { readonly _tag: string }, S> {
 
 /** What main says to the chrome, as calls; each one publishes an event. */
 export interface ChromeSenders {
-  state(state: BrowserState): void;
+  patches(patches: ReadonlyArray<TabPatch>): void;
   config(config: UserConfig): void;
   mode(mode: Mode): void;
   focusOmnibox(): void;
@@ -37,35 +38,39 @@ export interface ChromeSenders {
   windowState(window: WindowState): void;
 }
 
-export function chromeLink(): Link<ChromeEvent, ChromeSenders> {
-  const events = new EventLink<ChromeEvent>([
-    "StateChanged",
-    "ConfigChanged",
-    "ModeChanged",
-    "FindResultChanged",
-    "DownloadsChanged",
-    "MessageChanged",
-    "PromptChanged",
-    "WindowStateChanged",
-  ]);
+export const chromeEvent = Data.taggedEnum<ChromeEvent>();
 
-  const event = ChromeEvent.cases;
+export function chromeLink(snapshot: () => BrowserState): Link<ChromeEvent, ChromeSenders> {
+  const event = chromeEvent;
+
+  const events = new EventLink<ChromeEvent>(
+    [
+      "ConfigChanged",
+      "ModeChanged",
+      "FindResultChanged",
+      "DownloadsChanged",
+      "MessageChanged",
+      "PromptChanged",
+      "WindowStateChanged",
+    ],
+    () => event.StateChanged({ state: snapshot() }),
+  );
 
   return {
     events,
     send: {
-      state: (state) => events.publish(event.StateChanged.make({ state })),
-      config: (config) => events.publish(event.ConfigChanged.make({ config })),
-      mode: (mode) => events.publish(event.ModeChanged.make({ mode })),
-      focusOmnibox: () => events.publish(event.OmniboxFocusRequested.make({})),
-      findResult: (result) => events.publish(event.FindResultChanged.make({ result })),
-      downloads: (downloads) => events.publish(event.DownloadsChanged.make({ downloads })),
-      downloadsToggle: () => events.publish(event.DownloadsToggled.make({})),
-      message: (message) => events.publish(event.MessageChanged.make({ message })),
-      prompt: (prompt) => events.publish(event.PromptChanged.make({ prompt })),
-      bookmarksOpen: () => events.publish(event.BookmarksOpenRequested.make({})),
-      bookmarksChanged: () => events.publish(event.BookmarksChanged.make({})),
-      windowState: (window) => events.publish(event.WindowStateChanged.make({ window })),
+      patches: (patches) => events.publish(event.TabsPatched({ patches })),
+      config: (config) => events.publish(event.ConfigChanged({ config })),
+      mode: (mode) => events.publish(event.ModeChanged({ mode })),
+      focusOmnibox: () => events.publish(event.OmniboxFocusRequested()),
+      findResult: (result) => events.publish(event.FindResultChanged({ result })),
+      downloads: (downloads) => events.publish(event.DownloadsChanged({ downloads })),
+      downloadsToggle: () => events.publish(event.DownloadsToggled()),
+      message: (message) => events.publish(event.MessageChanged({ message })),
+      prompt: (prompt) => events.publish(event.PromptChanged({ prompt })),
+      bookmarksOpen: () => events.publish(event.BookmarksOpenRequested()),
+      bookmarksChanged: () => events.publish(event.BookmarksChanged()),
+      windowState: (window) => events.publish(event.WindowStateChanged({ window })),
     },
   };
 }
