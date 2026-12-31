@@ -1,110 +1,142 @@
+/* Registered as colours so the art can read them with light-dark() resolved. */
+@property --kv-newtab-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kv-newtab-glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kv-newtab-art-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kv-newtab-art-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kv-newtab-art-3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kv-newtab-art-4 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kv-newtab-art-ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
 @layer kvist.components {
   body {
     min-height: 100vh;
     background: var(--kv-newtab-bg);
   }
 
-  .kv-mark {
+  /* The art centres itself on .kv-art and fits inside it. The canvas is
+     larger, so the glow and the entrance can spill past that box. */
+  .kv-art,
+  .kv-art__canvas {
     position: fixed;
-    left: 75%;
-    top: 43%;
-    width: min(43vw, 82vh);
-    background:
-      radial-gradient(closest-side, var(--kv-newtab-glow), transparent),
-      radial-gradient(closest-side at 68% 68%, var(--kv-newtab-glow-alt), transparent);
-    translate: -50% -50%;
-    overflow: visible;
+    inset: 0;
+    width: 100%;
+    height: 100vh;
     pointer-events: none;
-    color: var(--kv-newtab-logo);
   }
 
-  .kv-mark__accent {
-    stop-color: var(--kv-newtab-ink);
+  .kv-art {
+    inset: 0 0 auto auto;
+    width: 49vw;
+    height: 97vh;
   }
 
-  .kv-mark > g {
-    color: var(--kv-newtab-bg);
-  }
-
-  .kv-mark__face {
-    fill-opacity: 0.1;
-    stroke-opacity: 0.55;
-    stroke-width: 5;
-  }
-
-  #start:has(#start-search:focus-within) + .kv-mark .kv-mark__face {
-    fill-opacity: 0.24;
-    stroke-opacity: 1;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .kv-mark__face {
-      transition:
-        fill-opacity var(--kv-motion-duration),
-        stroke-opacity var(--kv-motion-duration);
-    }
-  }
-
-  @media (width < 800px) {
-    .kv-mark {
-      position: absolute;
-      left: 48%;
-      top: calc(23vh - 62px);
-      width: min(42vw, 24vh);
-    }
-  }
-
-  @media (height < 560px) {
-    .kv-mark {
-      display: none;
-    }
-  }
-
-  /* Local pages get no component styles, so the icon is drawn here. */
-  .kv-icon {
-    display: inline-block;
-    flex: none;
-    inline-size: var(--kv-icon-size);
-    block-size: var(--kv-icon-size);
-    background-color: currentColor;
-    mask: var(--kv-icon-image) center / contain no-repeat;
+  .is-plain .kv-art__canvas {
+    visibility: hidden;
   }
 
   #start {
-    width: min(48vw, 640px);
-    margin-inline-start: 10vw;
-    padding-block: max(32px, 46vh - 112px) 40px;
+    position: relative;
+    width: min(44vw, 620px);
+    margin-inline-start: 7vw;
+    padding-block: max(32px, 50vh - 210px) 40px;
   }
 
-  @media (width < 800px) {
-    #start {
-      width: min(88vw, 560px);
-      margin-inline: auto;
+  .is-loading #start {
+    opacity: 0;
+  }
+
+  .has-entrance #start {
+    transition:
+      opacity calc(var(--kv-motion-duration) * 4),
+      translate calc(var(--kv-motion-duration) * 4);
+  }
+
+  .is-entering #start {
+    opacity: 0;
+    translate: 0 10px;
+    transition: none;
+  }
+
+  @media (width < 900px) {
+    .kv-art,
+    .kv-art__canvas {
+      position: absolute;
     }
-  }
 
-  @media (height < 560px) {
+    .kv-art {
+      width: 100%;
+      height: 42vh;
+    }
+
     #start {
-      width: min(88vw, 640px);
+      width: min(88vw, 620px);
       margin-inline: auto;
+      padding-top: 44vh;
+    }
+
+    .is-plain #start {
       padding-top: 32px;
     }
   }
 
-  #start-greeting {
-    color: var(--kv-newtab-greeting-fg);
-    font-size: 24px;
-    font-weight: var(--kv-font-weight-strong);
-    letter-spacing: -0.025em;
+  @media (width < 900px) and (height < 620px) {
+    .kv-art {
+      display: none;
+    }
   }
 
-  .kv-newtab__time {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 14px;
-    margin-block: 6px 26px;
-    font-size: 15px;
+  .kv-newtab__title {
+    font-size: var(--kv-newtab-greeting-size);
+    font-weight: var(--kv-font-weight-strong);
+    letter-spacing: -0.04em;
+    line-height: 1.08;
+    text-wrap: balance;
+  }
+
+  .kv-newtab__title span {
+    display: block;
+  }
+
+  #start-greeting {
+    color: var(--kv-newtab-greeting-fg);
+  }
+
+  #start-date {
+    color: var(--kv-newtab-date-fg);
   }
 
   #start-clock {
@@ -114,26 +146,82 @@
     font-variant-numeric: tabular-nums;
   }
 
-  #start-date {
-    color: var(--kv-newtab-date-fg);
+  /* The art shows the time, so the text is for screen readers alone. */
+  body:not(.is-plain) #start-clock {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .kv-newtab__panel {
+    position: relative;
+    margin-top: 28px;
+  }
+
+  .kv-newtab__panel::before {
+    display: var(--kv-panel-label-display);
+    content: attr(data-label) / "";
+    position: absolute;
+    top: 0;
+    left: var(--kv-panel-label-horizontal-offset);
+    transform: translateY(var(--kv-panel-label-vertical-offset));
+    padding: var(--kv-panel-label-padding);
+    color: var(--kv-panel-label-fg);
+    font-size: var(--kv-panel-label-size);
+    background: var(--kv-newtab-bg);
+  }
+
+  @container style(--kv-icon-style: image) {
+    /* Local pages get no component styles, so the icon is drawn here. */
+    .kv-icon {
+      display: inline-block;
+      flex: none;
+      inline-size: var(--kv-icon-size);
+      block-size: var(--kv-icon-size);
+      overflow: hidden;
+      font-size: 0;
+      background-color: currentColor;
+      mask: var(--kv-icon-image) center / contain no-repeat;
+    }
   }
 
   #start-search {
     display: flex;
     align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 60px;
-    padding: 0 clamp(12px, 3vw, 22px);
+    gap: 14px;
+    min-height: 64px;
+    padding: 0 clamp(12px, 3vw, 24px);
     color: var(--kv-newtab-search-icon-fg);
-    --kv-icon-size: 20px;
-    background: var(--kv-newtab-search-bg);
+    --kv-icon-size: 21px;
+    background: radial-gradient(60% 160% at 104% 50%, var(--kv-newtab-glow), transparent)
+      var(--kv-newtab-search-bg);
+    background-origin: border-box;
     border: var(--kv-newtab-search-border);
     border-radius: var(--kv-newtab-search-radius);
     box-shadow: var(--kv-newtab-search-shadow);
     transition:
       border-color var(--kv-motion-duration),
       box-shadow var(--kv-motion-duration);
+  }
+
+  /* The clock's light on the rim of the field: a ring, cut out by the mask. */
+  #start-search::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--kv-border-width));
+    padding: var(--kv-border-width);
+    pointer-events: none;
+    border-radius: var(--kv-newtab-search-radius);
+    background: linear-gradient(
+      100deg,
+      transparent 40%,
+      oklch(from var(--kv-newtab-glow) l c h / calc(alpha * 5))
+    );
+    mask:
+      linear-gradient(currentColor 0 0) content-box exclude,
+      linear-gradient(currentColor 0 0);
   }
 
   #start-search:focus-within {
@@ -167,30 +255,109 @@
     display: none;
   }
 
-  #start-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 14px;
+  /* One grid for the links and Resume browsing, so they line up. */
+  .kv-newtab__links {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
   }
 
-  #start-links:not(:empty) {
-    margin-top: 20px;
-  }
-
+  #start-links,
   .kv-resume {
-    margin-top: 24px;
-    color: var(--kv-newtab-tile-fg);
-    font-size: 14px;
+    display: contents;
   }
 
-  .kv-resume summary {
-    width: fit-content;
-    padding-block: 8px;
+  .kv-resume::details-content {
+    grid-column: 1 / -1;
+  }
+
+  .start-tile {
+    --kv-newtab-tile-colour: var(--kv-newtab-art-1);
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    padding: 16px;
+    color: var(--kv-newtab-tile-fg);
+    font-size: 15px;
+    text-decoration: none;
+    list-style: none;
     cursor: pointer;
+    background: var(--kv-newtab-tile-bg);
+    border: var(--kv-newtab-tile-border);
+    border-radius: var(--kv-newtab-tile-radius);
+    box-shadow: var(--kv-newtab-tile-shadow);
+    transition:
+      background-color var(--kv-motion-duration),
+      box-shadow var(--kv-motion-duration),
+      transform var(--kv-motion-duration);
+  }
+
+  .start-tile:nth-child(4n + 2) {
+    --kv-newtab-tile-colour: var(--kv-newtab-art-2);
+  }
+
+  .start-tile:nth-child(4n + 3),
+  .kv-resume > .start-tile {
+    --kv-newtab-tile-colour: var(--kv-newtab-art-3);
+  }
+
+  .start-tile:nth-child(4n) {
+    --kv-newtab-tile-colour: var(--kv-newtab-art-4);
+  }
+
+  .start-tile:is(:hover, :focus-visible) {
+    background: var(--kv-newtab-tile-hover-bg);
+    box-shadow: var(--kv-newtab-tile-hover-shadow);
+    transform: var(--kv-lift-transform);
+  }
+
+  .start-tile:active {
+    box-shadow: var(--kv-shadow-pressed);
+    transform: var(--kv-sink-transform);
+  }
+
+  .start-tile__mark {
+    --kv-icon-size: 20px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin-bottom: 18px;
+    /* Black on a light mark, white on a dark one. */
+    color: var(
+      --kv-newtab-tile-mark-fg,
+      oklch(from var(--kv-newtab-tile-colour) clamp(0.12, (0.62 - l) * 999, 1) 0 h)
+    );
+    font-size: 18px;
+    font-weight: var(--kv-font-weight-strong);
+    background:
+      var(--kv-newtab-tile-mark-gloss), var(--kv-newtab-tile-mark-bg, var(--kv-newtab-tile-colour));
+    border: var(--kv-newtab-tile-mark-border);
+    border-radius: var(--kv-newtab-tile-mark-radius);
+  }
+
+  .start-tile__name {
+    font-weight: var(--kv-font-weight-strong);
+  }
+
+  .start-tile__host {
+    color: var(--kv-newtab-tile-host-fg);
+    font-size: 13px;
+  }
+
+  .start-tile__name,
+  .start-tile__host,
+  .kv-resume__title,
+  .kv-resume__host {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .kv-resume__pages {
-    margin-top: 6px;
+    padding: 4px 4px 0;
+    color: var(--kv-newtab-tile-host-fg);
+    font-size: 14px;
   }
 
   .kv-resume__link {
@@ -202,107 +369,77 @@
     text-decoration: none;
   }
 
-  .kv-resume__title,
-  .kv-resume__host {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .kv-resume__host {
     flex: none;
     max-width: 42%;
     margin-inline-start: auto;
     font-size: 13px;
-    color: var(--kv-newtab-tile-fg);
+    color: var(--kv-newtab-tile-host-fg);
   }
 
-  .kv-resume :is(summary, a):is(:hover, :focus-visible) {
+  .kv-resume__link:is(:hover, :focus-visible) {
     color: var(--kv-newtab-search-focus-border-color);
   }
 
-  .start-tile {
-    --kv-newtab-tile-h: 270;
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    max-width: 100%;
-    padding: 6px 10px 6px 6px;
-    color: var(--kv-newtab-tile-fg);
-    font-size: 14px;
-    text-decoration: none;
-    background: var(--kv-newtab-tile-bg);
-    border-radius: var(--kv-newtab-tile-radius);
-    transition:
-      background-color var(--kv-motion-duration),
-      color var(--kv-motion-duration),
-      transform var(--kv-motion-duration);
-  }
+  @container style(--kv-newtab-links: rows) {
+    .kv-newtab__title {
+      letter-spacing: normal;
+      line-height: 1.3;
+    }
 
-  .start-tile:hover,
-  .start-tile:focus-visible {
-    color: var(--kv-newtab-tile-hover-fg);
-    background: var(
-      --kv-newtab-tile-hover-bg,
-      oklch(from var(--kv-newtab-tile-hover-bg-base) l c var(--kv-newtab-tile-h))
-    );
-    transform: var(--kv-lift-transform);
-  }
+    .kv-newtab__links {
+      display: block;
+      padding: 14px 1ch 8px;
+      background: var(--kv-newtab-bg);
+      border: var(--kv-newtab-search-border);
+      border-radius: var(--kv-newtab-tile-radius);
+    }
 
-  .start-tile:active {
-    transform: var(--kv-sink-transform);
-  }
+    .kv-resume {
+      display: block;
+    }
 
-  /* Keeps the pointer while the tile moves away from under it. */
-  .start-tile:hover::after {
-    content: "";
-    position: absolute;
-    inset: calc(-1 * var(--kv-pointer-slop));
-    z-index: -1;
-  }
+    .start-tile {
+      display: flex;
+      align-items: baseline;
+      gap: 2ch;
+      padding: 5px 1ch;
+      font-size: inherit;
+      border: none;
+      border-radius: var(--kv-radius-control);
+      box-shadow: none;
+    }
 
-  .start-tile:hover .start-tile__mark,
-  .start-tile:focus-visible .start-tile__mark {
-    background: var(
-      --kv-newtab-tile-mark-hover-bg,
-      oklch(from var(--kv-newtab-tile-mark-hover-bg-base) l c var(--kv-newtab-tile-h))
-    );
-    box-shadow: var(--kv-newtab-tile-mark-hover-shadow);
-  }
+    .start-tile:not(:hover, :focus-visible) {
+      background: none;
+    }
 
-  .start-tile:active .start-tile__mark {
-    box-shadow: var(--kv-newtab-tile-mark-active-shadow);
-  }
+    .start-tile__mark {
+      --kv-icon-size: 14px;
+      display: block;
+      width: auto;
+      height: auto;
+      margin: 0;
+      color: var(--kv-newtab-tile-mark-fg, var(--kv-newtab-tile-colour));
+      font-size: inherit;
+      background: none;
+      border: none;
+    }
 
-  .start-tile__mark {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 32px;
-    height: 32px;
-    color: var(
-      --kv-newtab-tile-mark-fg,
-      oklch(from var(--kv-newtab-tile-mark-fg-base) l c var(--kv-newtab-tile-h))
-    );
-    font-size: 15px;
-    font-weight: var(--kv-font-weight-strong);
-    background: var(
-      --kv-newtab-tile-mark-bg,
-      oklch(from var(--kv-newtab-tile-mark-bg-base) l c var(--kv-newtab-tile-h))
-    );
-    border: var(--kv-newtab-tile-mark-border);
-    border-radius: var(--kv-newtab-tile-mark-radius);
-    box-shadow: var(--kv-newtab-tile-mark-shadow);
-    transition:
-      background-color var(--kv-motion-duration),
-      box-shadow var(--kv-motion-duration);
-  }
+    .start-tile__name {
+      font-weight: inherit;
+    }
 
-  .start-tile__name {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    .start-tile__host {
+      margin-inline-start: auto;
+    }
+
+    .kv-resume__pages {
+      padding: 0 1ch 0 4ch;
+    }
+
+    .kv-resume__link {
+      padding-block: 5px;
+    }
   }
 }

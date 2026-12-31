@@ -76,27 +76,27 @@ A colorscheme must set every role, in both schemes. A recipe must set none.
 Part tokens follow the element they style. Each group is declared together in
 `tokens.css`, next to the component that reads it.
 
-| Group            | Prefix                            | Covers                                                                 |
-| ---------------- | --------------------------------- | ---------------------------------------------------------------------- |
-| Chrome and frame | `--kv-chrome-*`, `--kv-content-*` | The window background and the page's frame.                            |
-| Scrollbars       | `--kv-scrollbar-*`                | Size, track, and thumb of scrollbars in Kvist's own views and pages.   |
-| Panels           | `--kv-panel-*`                    | The framed box every region is built from, including its border label. |
-| Tab strip        | `--kv-tabstrip-*`                 | The strip box, its padding, gap, and edge.                             |
-| Tabs             | `--kv-tab-*`                      | Tab states, close button, loading animation.                           |
-| Window buttons   | `--kv-window-controls-*`          | The native gap and the drawn buttons.                                  |
-| Mode badge       | `--kv-mode-*`                     | The badge for each mode.                                               |
-| Command line     | `--kv-cmdline-*`                  | The `:` line.                                                          |
-| Find             | `--kv-find-*`                     | The `/` line and its match count.                                      |
-| Prompts          | `--kv-prompt-*`                   | Permission questions and their answers.                                |
-| Messages         | `--kv-message-*`                  | The echo line and its levels.                                          |
-| URL bar          | `--kv-omnibox-*`                  | The bar, its buttons, and its placeholder.                             |
-| Completion       | `--kv-completion-*`               | The list, its rows, badges, and shadow.                                |
-| Menus            | `--kv-menu-*`                     | The in-page context menu.                                              |
-| Downloads        | `--kv-downloads-*`                | Rows, bars, and one colour per state.                                  |
-| Bookmarks        | `--kv-bookmarks-*`                | Rows, filter, and delete button.                                       |
-| Palette          | `--kv-palette-*`                  | The floating command palette.                                          |
-| New tab          | `--kv-newtab-*`                   | Kvist logo, clock, search, quick links and recent pages.               |
-| Icons            | `--kv-icon-<role>`                | One picture per role, as a CSS image.                                  |
+| Group            | Prefix                            | Covers                                                                                                 |
+| ---------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Chrome and frame | `--kv-chrome-*`, `--kv-content-*` | The window background and the page's frame.                                                            |
+| Scrollbars       | `--kv-scrollbar-*`                | Size, track, and thumb of scrollbars in Kvist's own views and pages.                                   |
+| Panels           | `--kv-panel-*`                    | The framed box every region is built from, including its border label.                                 |
+| Tab strip        | `--kv-tabstrip-*`                 | The strip box, its padding, gap, and edge.                                                             |
+| Tabs             | `--kv-tab-*`                      | Tab states, close button, loading animation.                                                           |
+| Window buttons   | `--kv-window-controls-*`          | The native gap and the drawn buttons.                                                                  |
+| Mode badge       | `--kv-mode-*`                     | The badge for each mode.                                                                               |
+| Command line     | `--kv-cmdline-*`                  | The `:` line.                                                                                          |
+| Find             | `--kv-find-*`                     | The `/` line and its match count.                                                                      |
+| Prompts          | `--kv-prompt-*`                   | Permission questions and their answers.                                                                |
+| Messages         | `--kv-message-*`                  | The echo line and its levels.                                                                          |
+| URL bar          | `--kv-omnibox-*`                  | The bar, its buttons, and its placeholder.                                                             |
+| Completion       | `--kv-completion-*`               | The list, its rows, badges, and shadow.                                                                |
+| Menus            | `--kv-menu-*`                     | The in-page context menu.                                                                              |
+| Downloads        | `--kv-downloads-*`                | Rows, bars, and one colour per state.                                                                  |
+| Bookmarks        | `--kv-bookmarks-*`                | Rows, filter, and delete button.                                                                       |
+| Palette          | `--kv-palette-*`                  | The floating command palette.                                                                          |
+| New tab          | `--kv-newtab-*`                   | Clock, search, links and recent pages. See [New tab page](../how-to/theme-the-chrome.md#new-tab-page). |
+| Icons            | `--kv-icon-<role>`                | One picture per role, as a CSS image.                                                                  |
 
 The tab strip marks unloaded tabs with `.kv-tab.is-dormant`. Set
 `--kv-tab-dormant-opacity` (default `0.7`) to change how dim the label looks.

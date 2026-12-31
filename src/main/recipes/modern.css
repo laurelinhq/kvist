@@ -167,9 +167,10 @@
   --kv-settings-toast-border: var(--kv-border-width) var(--kv-border-style) var(--kv-color-border);
   --kv-settings-toast-radius: 10px;
 
-  --kv-newtab-clock-weight: 500;
+  --kv-newtab-art: glass;
   --kv-newtab-glow: color-mix(in srgb, var(--kv-color-accent) 18%, transparent);
-  --kv-newtab-glow-alt: color-mix(in srgb, var(--kv-color-accent-alt) 10%, transparent);
+  --kv-newtab-greeting-size: clamp(32px, 4.1vw, 60px);
+  --kv-newtab-search-bg: var(--kv-color-bg-raised);
   --kv-newtab-search-radius: 999px;
   --kv-newtab-search-shadow:
     0 1px 2px var(--kv-color-shadow), 0 18px 48px -18px var(--kv-color-shadow);
@@ -177,7 +178,16 @@
     0 0 0 1px var(--kv-color-accent),
     0 0 0 5px color-mix(in srgb, var(--kv-color-accent) 22%, transparent),
     0 18px 48px -18px var(--kv-color-shadow);
-  --kv-newtab-tile-radius: var(--kv-radius);
+  --kv-newtab-links: tiles;
+  --kv-newtab-tile-bg: color-mix(in srgb, var(--kv-color-bg-raised) 70%, transparent);
+  --kv-newtab-tile-hover-bg: var(--kv-color-bg-raised);
+  --kv-newtab-tile-border: 1px solid var(--kv-color-border);
+  --kv-newtab-tile-radius: 20px;
+  --kv-newtab-tile-mark-gloss: radial-gradient(
+    90% 70% at 32% 14%,
+    rgb(255 255 255 / 55%),
+    transparent 60%
+  );
   --kv-newtab-tile-mark-radius: 14px;
 }
 

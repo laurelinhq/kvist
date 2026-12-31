@@ -85,7 +85,7 @@ top.
 
 The new tab page reads `config.json` for its links and clock timezone.
 Only the top-level new tab page can request recent pages from
-`kvist://newtab/recent`. It does so when you open **Resume browsing**.
+`kvist://newtab/recent`. It does so when you open **Resume**.
 
 The settings page talks to main over the scheme's own handler; only requests
 from the `kvist://settings` frame are accepted.

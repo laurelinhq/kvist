@@ -31,7 +31,7 @@ function greeting(hour) {
  * System time, or the [newtab] timezone from config.toml when set. Main
  * validates the configured value, so `timezone` is always safe to format.
  */
-export async function initClock() {
+export async function initClock(onTime) {
   const clockEl = document.getElementById("start-clock");
   const greetingEl = document.getElementById("start-greeting");
   const dateEl = document.getElementById("start-date");
@@ -45,17 +45,23 @@ export async function initClock() {
     // No config is not worth breaking the clock over.
   }
 
+  let shown = "";
+
   const tick = () => {
     const now = new Date();
     const time = formatTime(now, timezone);
 
+    if (time === shown) return;
+    shown = time;
     clockEl.textContent = time;
-    greetingEl.textContent = greeting(parseInt(time));
+    clockEl.dateTime = time;
+    greetingEl.textContent = `${greeting(parseInt(time))}.`;
     dateEl.textContent = now.toLocaleDateString([], {
       weekday: "long",
       day: "numeric",
       month: "long",
     });
+    onTime(time);
   };
 
   setInterval(tick, 1000);

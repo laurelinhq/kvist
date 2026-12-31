@@ -137,47 +137,70 @@ Style the drawn buttons with `--kv-window-controls-hover-bg`,
 
 ## New tab page
 
-Every recipe uses the same layout for `kvist://newtab`. The active recipe
-and colorscheme style the search field and the Kvist logo beside it. In narrow
-windows, the logo moves above the search field. In short windows, it disappears.
+`kvist://newtab` has one layout. Tokens decide how it is drawn, so a recipe
+or your `config.css` can restyle it. Reload the tab to see a change.
 
-Set `--kv-newtab-logo` and `--kv-newtab-ink` for the two colours of the logo
-and its outlines. The logo brightens when you focus search. Set
-`--kv-newtab-bg` for the background. Reload the tab to see your changes.
+### Change the clock
 
-- **Clock.** Set `[newtab] timezone` to an IANA name or `UTC±n`. Without it,
-  the clock follows your system timezone.
-- **Quick links.** Set `[[newtab.links]]` to replace the default tiles.
-- **Search.** The field uses your `search` template, as the URL bar does.
-  Set `--kv-newtab-focus-outline` to change the focus ring.
-- **Resume browsing.** Page titles share the search text colour
-  (`--kv-newtab-query-fg`). Site names share the quick-link colour
-  (`--kv-newtab-tile-fg`).
+`--kv-newtab-art` picks how the clock is drawn:
 
-The old TUI dashboard and its scratchpad no longer appear. You can remove
-any `--kv-newtab-style` setting from your CSS; it no longer has an effect.
+| Value   | Look                                              | Default in     |
+| ------- | ------------------------------------------------- | -------------- |
+| `glass` | Glossy glass with a glow.                         | `modern`       |
+| `glyph` | Text characters.                                  | `tui`          |
+| `print` | A thick outline, a hard shadow and halftone dots. | `neobrutalism` |
+| `none`  | Plain text above the search field.                |                |
 
-Each quick-link tile has its own hue, taken from the link's name.
-Four tile colours follow that hue: `--kv-newtab-tile-hover-bg`,
-`--kv-newtab-tile-mark-bg`, `--kv-newtab-tile-mark-hover-bg`, and
-`--kv-newtab-tile-mark-fg`.
-
-- Set the colour itself to give every tile that exact colour.
-- Set its `-base` token instead to keep a hue per tile. The tile keeps the
-  colour's lightness, chroma, and alpha, and uses its own hue.
-
-A recipe can set a tile colour itself. Then its `-base` token has no effect
-until you set the colour back to `initial`. `neobrutalism` sets
-`--kv-newtab-tile-hover-bg` and `--kv-newtab-tile-mark-fg` this way.
+Any style works with any recipe and colorscheme:
 
 ```css
 :root {
-  /* Every tile's letter in the same red. */
-  --kv-newtab-tile-mark-fg: oklch(60% 0.2 25);
-  /* Brighter tiles, each in its own hue. */
-  --kv-newtab-tile-mark-bg-base: oklch(85% 0.12 0);
+  --kv-newtab-art: print;
+  --kv-newtab-art-1: hotpink;
+  --kv-newtab-clock-weight: 400;
 }
 ```
+
+- **Colours.** `--kv-newtab-art-1` to `--kv-newtab-art-4` colour the clock and
+  the link marks. They follow the colorscheme's accent, danger, second accent
+  and warning colours. `--kv-newtab-art-ink` is the outline and shadow of
+  `print`.
+- **Thickness.** `--kv-newtab-clock-weight` takes a number from 100 to 900.
+- **Glow.** `--kv-newtab-glow` lights the `glass` clock and the search field.
+  Its opacity sets the strength.
+- **Text size.** `--kv-newtab-clock-size` sizes the plain text clock.
+- **Place.** The clock fills the `.kv-art` box. Move or resize that box to move
+  the clock.
+- **Time zone.** Set `[newtab] timezone` to an IANA name or `UTC±n`. Without
+  it, the clock follows your system.
+
+The Kvist logo melts into the clock in the first new tab of each day. It comes
+back while you use the search field. If your system asks for reduced motion,
+the clock and logo change without moving. Kvist also shows plain text in small
+windows, and on computers without graphics acceleration.
+
+### Change the links and search field
+
+- **Links.** Set `[[newtab.links]]` to replace the default links. Set
+  `--kv-newtab-links` to `tiles` or `rows` to change how they are laid out.
+- **Link marks.** Each mark takes the next of the four art colours. Set
+  `--kv-newtab-tile-mark-bg` and `--kv-newtab-tile-mark-fg` to give every mark
+  the same colours.
+- **Greeting.** Use `--kv-newtab-greeting-size` and `--kv-newtab-greeting-fg`.
+  `--kv-newtab-date-fg` colours the date.
+- **Search.** The field uses your `search` template, as the URL bar does. Set
+  `--kv-newtab-focus-outline` to change the focus ring.
+
+### Removed new tab tokens
+
+These no longer have an effect, so you can remove them from your CSS:
+
+- `--kv-newtab-style`, `--kv-newtab-glow-alt`, `--kv-newtab-logo` and
+  `--kv-newtab-ink`.
+- The `-base` tile tokens, such as `--kv-newtab-tile-mark-bg-base`. Marks take
+  their colours from the art instead of the link's name.
+- `--kv-newtab-tile-hover-fg` and the `--kv-newtab-tile-mark-*` hover, active
+  and shadow tokens.
 
 ## Renamed tokens
 
