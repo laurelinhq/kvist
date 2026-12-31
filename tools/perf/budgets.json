@@ -379,6 +379,7 @@
     "history.record",
     "history.retitle",
     "history.recent",
+    "history.recentOrFail",
     "bookmarks.add",
     "bookmarks.remove",
     "bookmarks.removeUrl",

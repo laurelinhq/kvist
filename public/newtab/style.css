@@ -1,16 +1,63 @@
-/* Reset and theme tokens are served appended to this file — see
- * src/main/local-pages.ts. Only layout lives here. */
 @layer kvist.components {
   body {
-    display: flex;
-    justify-content: center;
-    align-items: center;
     min-height: 100vh;
-    overflow: hidden;
+    background: var(--kv-newtab-bg);
+  }
+
+  .kv-mark {
+    position: fixed;
+    left: 75%;
+    top: 43%;
+    width: min(43vw, 82vh);
     background:
-      radial-gradient(60% 42% at 50% -6%, var(--kv-newtab-glow), transparent 70%),
-      radial-gradient(46% 30% at 88% 106%, var(--kv-newtab-glow-alt), transparent 70%),
-      var(--kv-color-bg);
+      radial-gradient(closest-side, var(--kv-newtab-glow), transparent),
+      radial-gradient(closest-side at 68% 68%, var(--kv-newtab-glow-alt), transparent);
+    translate: -50% -50%;
+    overflow: visible;
+    pointer-events: none;
+    color: var(--kv-newtab-logo);
+  }
+
+  .kv-mark__accent {
+    stop-color: var(--kv-newtab-ink);
+  }
+
+  .kv-mark > g {
+    color: var(--kv-newtab-bg);
+  }
+
+  .kv-mark__face {
+    fill-opacity: 0.1;
+    stroke-opacity: 0.55;
+    stroke-width: 5;
+  }
+
+  #start:has(#start-search:focus-within) + .kv-mark .kv-mark__face {
+    fill-opacity: 0.24;
+    stroke-opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .kv-mark__face {
+      transition:
+        fill-opacity var(--kv-motion-duration),
+        stroke-opacity var(--kv-motion-duration);
+    }
+  }
+
+  @media (width < 800px) {
+    .kv-mark {
+      position: absolute;
+      left: 48%;
+      top: calc(23vh - 62px);
+      width: min(42vw, 24vh);
+    }
+  }
+
+  @media (height < 560px) {
+    .kv-mark {
+      display: none;
+    }
   }
 
   /* Local pages get no component styles, so the icon is drawn here. */
@@ -24,33 +71,51 @@
   }
 
   #start {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: min(620px, 88vw);
-    max-height: 90vh;
-    margin-bottom: 12vh;
+    width: min(48vw, 640px);
+    margin-inline-start: 10vw;
+    padding-block: max(32px, 46vh - 112px) 40px;
+  }
+
+  @media (width < 800px) {
+    #start {
+      width: min(88vw, 560px);
+      margin-inline: auto;
+    }
+  }
+
+  @media (height < 560px) {
+    #start {
+      width: min(88vw, 640px);
+      margin-inline: auto;
+      padding-top: 32px;
+    }
   }
 
   #start-greeting {
     color: var(--kv-newtab-greeting-fg);
-    font-size: 16px;
+    font-size: 24px;
+    font-weight: var(--kv-font-weight-strong);
+    letter-spacing: -0.025em;
+  }
+
+  .kv-newtab__time {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 14px;
+    margin-block: 6px 26px;
+    font-size: 15px;
   }
 
   #start-clock {
-    margin: 4px 0 6px;
     color: var(--kv-newtab-clock-fg);
     font-size: var(--kv-newtab-clock-size);
     font-weight: var(--kv-newtab-clock-weight);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.03em;
-    line-height: 1.1;
   }
 
   #start-date {
-    margin-bottom: 36px;
     color: var(--kv-newtab-date-fg);
-    font-size: 14px;
   }
 
   #start-search {
@@ -58,10 +123,10 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    height: 52px;
-    padding: 0 22px;
+    min-height: 60px;
+    padding: 0 clamp(12px, 3vw, 22px);
     color: var(--kv-newtab-search-icon-fg);
-    --kv-icon-size: 18px;
+    --kv-icon-size: 20px;
     background: var(--kv-newtab-search-bg);
     border: var(--kv-newtab-search-border);
     border-radius: var(--kv-newtab-search-radius);
@@ -76,13 +141,19 @@
     box-shadow: var(--kv-newtab-search-focus-shadow);
   }
 
+  #start-search:focus-within,
+  #start :is(a, summary):focus-visible {
+    outline: var(--kv-newtab-focus-outline);
+    outline-offset: 3px;
+  }
+
   #start-query {
     flex: 1;
     min-width: 0;
     appearance: none;
     color: var(--kv-newtab-query-fg);
     font: inherit;
-    font-size: 15px;
+    font-size: clamp(15px, 4vw, 18px);
     background: none;
     border: none;
     outline: none;
@@ -99,28 +170,67 @@
   #start-links {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
-    gap: 10px;
-    min-height: 0;
-    margin-top: 32px;
-    overflow-y: auto;
+    gap: 8px 14px;
   }
 
-  /* The fallback hue; the tile's own link names its own. */
+  #start-links:not(:empty) {
+    margin-top: 20px;
+  }
+
+  .kv-resume {
+    margin-top: 24px;
+    color: var(--kv-newtab-tile-fg);
+    font-size: 14px;
+  }
+
+  .kv-resume summary {
+    width: fit-content;
+    padding-block: 8px;
+    cursor: pointer;
+  }
+
+  .kv-resume__pages {
+    margin-top: 6px;
+  }
+
+  .kv-resume__link {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding-block: 9px;
+    color: var(--kv-newtab-query-fg);
+    text-decoration: none;
+  }
+
+  .kv-resume__title,
+  .kv-resume__host {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .kv-resume__host {
+    flex: none;
+    max-width: 42%;
+    margin-inline-start: auto;
+    font-size: 13px;
+    color: var(--kv-newtab-tile-fg);
+  }
+
+  .kv-resume :is(summary, a):is(:hover, :focus-visible) {
+    color: var(--kv-newtab-search-focus-border-color);
+  }
+
   .start-tile {
     --kv-newtab-tile-h: 270;
-  }
-
-  .start-tile {
     position: relative;
     display: flex;
-    flex-direction: column;
     align-items: center;
     gap: 10px;
-    width: 96px;
-    padding: 14px 6px;
+    max-width: 100%;
+    padding: 6px 10px 6px 6px;
     color: var(--kv-newtab-tile-fg);
-    font-size: 12px;
+    font-size: 14px;
     text-decoration: none;
     background: var(--kv-newtab-tile-bg);
     border-radius: var(--kv-newtab-tile-radius);
@@ -168,13 +278,14 @@
   .start-tile__mark {
     display: grid;
     place-items: center;
-    width: 48px;
-    height: 48px;
+    flex: none;
+    width: 32px;
+    height: 32px;
     color: var(
       --kv-newtab-tile-mark-fg,
       oklch(from var(--kv-newtab-tile-mark-fg-base) l c var(--kv-newtab-tile-h))
     );
-    font-size: 20px;
+    font-size: 15px;
     font-weight: var(--kv-font-weight-strong);
     background: var(
       --kv-newtab-tile-mark-bg,

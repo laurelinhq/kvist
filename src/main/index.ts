@@ -160,14 +160,17 @@ if (!gotTheLock) {
       ),
     );
     mark("config-applied");
-    registerKvistProtocol(() => {
-      for (const views of tabManagers) {
-        const frame = views.settingsFrame();
+    registerKvistProtocol({
+      settingsFrame: () => {
+        for (const views of tabManagers) {
+          const frame = views.settingsFrame();
 
-        if (frame) return frame;
-      }
+          if (frame) return frame;
+        }
 
-      return undefined;
+        return undefined;
+      },
+      isTab: (contents) => [...tabManagers].some((views) => views.tabFor(contents) !== undefined),
     });
 
     // The single prompt queue: permission asks and the session-restore ask

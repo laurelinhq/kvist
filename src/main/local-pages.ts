@@ -1,5 +1,5 @@
 import { extname, join, normalize, sep } from "node:path";
-import { app, protocol, session, type WebFrameMain } from "electron";
+import { app, protocol, session, type WebContents, type WebFrameMain } from "electron";
 import { readText } from "./platform";
 import {
   DEFAULT_SETTINGS,
@@ -9,7 +9,9 @@ import {
 } from "../shared/config";
 import { LAYER_ORDER, themeCss } from "../shared/theme-css";
 import { resolveUrl } from "../shared/url";
-import { handleSettingsRequest, stampSettingsRequests } from "./settings-page";
+import { mainStore } from "./app/runtime";
+import { handleSettingsRequest, stampSettingsFrame } from "./settings-page";
+import { handleRecentRequest, stampNewtabFrame } from "./newtab-page";
 
 /** Config-driven data for the newtab page, served as config.json. */
 export interface NewtabConfig {
@@ -108,9 +110,41 @@ function isLocalPage(hostname: string): hostname is LocalPage {
   return PAGES.some((page) => page === hostname);
 }
 
+interface LocalTabs {
+  settingsFrame: () => WebFrameMain | undefined;
+  isTab: (contents: WebContents) => boolean;
+}
+
 /** Must be called after app.whenReady(). */
-export function registerKvistProtocol(settingsFrame: () => WebFrameMain | undefined): void {
-  stampSettingsRequests(session.defaultSession, settingsFrame);
+export function registerKvistProtocol(tabs: LocalTabs): void {
+  // Electron keeps only the last listener for this event, even with separate URL filters.
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ["kvist://settings/*", "kvist://newtab/recent*"] },
+    (details, callback) => {
+      const { requestHeaders, frame, webContents } = details;
+
+      if (new URL(details.url).hostname === "settings") {
+        callback({
+          requestHeaders: stampSettingsFrame(
+            requestHeaders,
+            frame,
+            tabs.settingsFrame(),
+            mainStore().get().settings.generation,
+          ),
+        });
+
+        return;
+      }
+
+      const owner =
+        webContents && !webContents.isDestroyed() && tabs.isTab(webContents)
+          ? webContents.mainFrame
+          : undefined;
+
+      callback({ requestHeaders: stampNewtabFrame(details, owner) });
+    },
+  );
+
   protocol.handle("kvist", async (request) => {
     const url = new URL(request.url);
 
@@ -125,6 +159,8 @@ export function registerKvistProtocol(settingsFrame: () => WebFrameMain | undefi
       ["/state", "/preview", "/save", "/revert"].includes(pathname)
     )
       return handleSettingsRequest(request);
+
+    if (url.hostname === "newtab" && pathname === "/recent") return handleRecentRequest(request);
 
     // Config-driven data, served rather than read from disk.
     if (url.hostname === "newtab" && pathname === "/config.json") return json(currentConfig);

@@ -92,8 +92,18 @@ search belongs to the tab, so switching tabs switches what is highlighted.
 ## Search from the new tab page
 
 The new tab page has its own search field. It uses the same `search` template
-and the same URL rules as the omnibox. The field is present in the `start`
-layout; see [Theme the chrome](theme-the-chrome.md#new-tab-page).
+and the same URL rules as the omnibox. To change its appearance, see
+[Theme the chrome](theme-the-chrome.md#new-tab-page).
+
+## Resume browsing
+
+On `kvist://newtab`, open **Resume browsing** to see up to three recent
+pages. Select a title to open it in the current tab. To hide the list,
+select **Resume browsing** again.
+
+The list starts closed. Kvist reads your local history for this list only
+when you expand it. It checks the last 32 visits, skips duplicate addresses
+and shows only HTTP and HTTPS pages without credentials in the address.
 
 ## Use the palette instead of a bar
 

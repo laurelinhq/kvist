@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
 import { originOf } from "../../shared/url";
 import { historyIndexReady, writeHistory } from "../db/history-index";
 import { clampLimit, DEFAULT_LIMIT, escapeLike } from "../db/query";
@@ -44,6 +44,9 @@ export class HistoryRepo extends Context.Service<
      */
     readonly search: (pattern: string, limit?: number) => Effect.Effect<ReadonlyArray<HistoryRow>>;
     readonly recent: (limit?: number) => Effect.Effect<ReadonlyArray<HistoryRow>>;
+    readonly recentOrFail: (
+      limit?: number,
+    ) => Effect.Effect<ReadonlyArray<HistoryRow>, SqlError.SqlError | Schema.SchemaError>;
   }
 >()("kvist/HistoryRepo") {
   static layer = Layer.effect(
@@ -101,6 +104,8 @@ export class HistoryRepo extends Context.Service<
           sql`SELECT ${columns} FROM history ORDER BY visited_at DESC, id DESC LIMIT ${limit}`,
       });
 
+      const recentOrFail = (limit = DEFAULT_LIMIT) => recentRows(clampLimit(limit));
+
       const orNothing = <A>(effect: Effect.Effect<ReadonlyArray<A>, unknown>) =>
         effect.pipe(
           Effect.catchCause((cause) =>
@@ -142,7 +147,8 @@ export class HistoryRepo extends Context.Service<
 
           return orNothing(searchRows({ pattern, limit: clampLimit(limit) }));
         },
-        recent: (limit = DEFAULT_LIMIT) => orNothing(recentRows(clampLimit(limit))),
+        recentOrFail,
+        recent: (limit) => orNothing(recentOrFail(limit)),
       };
     }),
   );
