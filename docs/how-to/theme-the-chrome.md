@@ -182,6 +182,7 @@ windows, and on computers without graphics acceleration.
 
 - **Links.** Set `[[newtab.links]]` to replace the default links. Set
   `--kv-newtab-links` to `tiles` or `rows` to change how they are laid out.
+  Rows touch each other, so they do not lift or sink.
 - **Link marks.** Each mark takes the next of the four art colours. Set
   `--kv-newtab-tile-mark-fg` to give every mark the same text colour. In the
   `tiles` layout, `--kv-newtab-tile-mark-bg` gives them the same background.

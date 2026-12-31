@@ -409,6 +409,10 @@
     }
 
     .start-tile {
+      /* Rows touch, so a row that moves would take clicks meant for the next one. */
+      --kv-lift-transform: none;
+      --kv-sink-transform: none;
+      --kv-pointer-slop: 0px;
       display: flex;
       align-items: baseline;
       gap: 2ch;
