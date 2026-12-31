@@ -83,7 +83,7 @@ A local page gets the shared reset, tokens, recipe, colorscheme, and your
 `config.css`, so it themes like the chrome. Its own `style.css` is applied on
 top.
 
-The new tab page reads `config.json` for its links and clock timezone.
+The new tab page reads `config.json` for its links.
 Only the top-level new tab page can request recent pages from
 `kvist://newtab/recent`. It does so when you open **Resume**.
 

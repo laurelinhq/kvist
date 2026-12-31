@@ -6,13 +6,15 @@ import { initSearch } from "./widgets/search.js";
 
 const art = initArt();
 
-const content = [initClock((time) => art.setTime(time)), initLinks()];
+initClock((time) => art.setTime(time));
+
+const links = initLinks();
 
 initSearch();
 
 initResume();
 
-// Shown at once and whole, so nothing moves as the greeting and links arrive.
-await Promise.allSettled(content);
+// Shown at once and whole, so nothing moves as the links arrive.
+await Promise.allSettled([links]);
 
 document.body.classList.remove("is-loading");

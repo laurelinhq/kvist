@@ -16,8 +16,6 @@ import { handleRecentRequest, stampNewtabFrame } from "./newtab-page";
 /** Config-driven data for the newtab page, served as config.json. */
 export interface NewtabConfig {
   links: readonly NewtabLink[];
-  /** IANA name or "UTC±n"; undefined follows the system timezone. */
-  timezone: string | undefined;
 }
 
 // Served to the local pages ahead of the user's config.css, so the pages
@@ -48,7 +46,6 @@ let currentCss = "";
 
 let currentConfig: NewtabConfig = {
   links: DEFAULT_SETTINGS.newtabLinks,
-  timezone: undefined,
 };
 
 let currentSearchUrl = DEFAULT_SETTINGS.searchUrl;
@@ -82,20 +79,17 @@ export function registerKvistScheme(): void {
 
 /**
  * What the local pages take from the config: the recipe, the colorscheme,
- * the user's stylesheet, and the clock and links the new tab page shows. Picked up on
- * the next page load.
+ * the user's stylesheet, and the links the new tab page shows. Picked up on the next
+ * page load.
  */
 export function applySettings(
   config: Pick<UserConfig, "css" | "recipe" | "colorscheme"> & {
-    settings: Pick<Settings, "newtabLinks" | "newtabTimezone" | "searchUrl">;
+    settings: Pick<Settings, "newtabLinks" | "searchUrl">;
   },
 ): void {
   currentCss = themeCss(config);
   currentSearchUrl = config.settings.searchUrl;
-  currentConfig = {
-    links: config.settings.newtabLinks,
-    timezone: config.settings.newtabTimezone,
-  };
+  currentConfig = { links: config.settings.newtabLinks };
 }
 
 function pageDir(page: LocalPage): string {

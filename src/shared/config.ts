@@ -23,7 +23,6 @@ export const DEFAULT_SETTINGS: Settings = {
   appearance: undefined,
   homepage: "kvist://newtab",
   searchUrl: "https://duckduckgo.com/?q={q}",
-  newtabTimezone: undefined,
   newtabLinks: [
     { name: "github", url: "https://github.com" },
     { name: "youtube", url: "https://youtube.com" },
@@ -54,7 +53,7 @@ export const DEFAULT_CONFIG: UserConfig = {
  * trace left of something the user meant.
  */
 export interface Problem {
-  /** Dotted path as the file spells it, e.g. "newtab.timezone". */
+  /** Dotted path as the file spells it, e.g. "newtab.links". */
   field: string;
   reason: string;
   /** The file it was found in, when that is not config.toml, e.g. "recipes/modern.toml". */
