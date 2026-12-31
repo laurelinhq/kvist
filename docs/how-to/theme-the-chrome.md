@@ -184,8 +184,9 @@ windows, and on computers without graphics acceleration.
 - **Links.** Set `[[newtab.links]]` to replace the default links. Set
   `--kv-newtab-links` to `tiles` or `rows` to change how they are laid out.
 - **Link marks.** Each mark takes the next of the four art colours. Set
-  `--kv-newtab-tile-mark-bg` and `--kv-newtab-tile-mark-fg` to give every mark
-  the same colours.
+  `--kv-newtab-tile-mark-fg` to give every mark the same text colour. In the
+  `tiles` layout, `--kv-newtab-tile-mark-bg` gives them the same background.
+  The `rows` layout, the default unless a recipe sets `tiles`, draws no background.
 - **Greeting.** Use `--kv-newtab-greeting-size` and `--kv-newtab-greeting-fg`.
   `--kv-newtab-date-fg` colours the date.
 - **Search.** The field uses your `search` template, as the URL bar does. Set

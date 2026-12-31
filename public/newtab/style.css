@@ -273,6 +273,7 @@
 
   .start-tile {
     --kv-newtab-tile-colour: var(--kv-newtab-art-1);
+    position: relative;
     display: grid;
     align-content: start;
     min-width: 0;
@@ -309,6 +310,14 @@
     background: var(--kv-newtab-tile-hover-bg);
     box-shadow: var(--kv-newtab-tile-hover-shadow);
     transform: var(--kv-lift-transform);
+  }
+
+  /* Keeps the pointer while the tile moves away from under it. */
+  .start-tile:hover::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--kv-pointer-slop));
+    z-index: -1;
   }
 
   .start-tile:active {

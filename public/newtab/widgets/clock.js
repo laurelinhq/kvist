@@ -51,16 +51,19 @@ export async function initClock(onTime) {
     const now = new Date();
     const time = formatTime(now, timezone);
 
+    const date = now.toLocaleDateString([], {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+
+    if (dateEl.textContent !== date) dateEl.textContent = date;
+
     if (time === shown) return;
     shown = time;
     clockEl.textContent = time;
     clockEl.dateTime = time;
     greetingEl.textContent = `${greeting(parseInt(time))}.`;
-    dateEl.textContent = now.toLocaleDateString([], {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-    });
     onTime(time);
   };
 

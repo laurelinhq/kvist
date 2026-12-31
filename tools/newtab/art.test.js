@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { figureField, SIZE } from "../../public/newtab/art/fields.js";
 import { BOX, flatten, logoFigure, timeFigure } from "../../public/newtab/art/figures.js";
+import { createMelt } from "../../public/newtab/art/melt.js";
 import { fragment } from "../../public/newtab/art/shader.js";
 import { STYLE_NAMES } from "../../public/newtab/art/styles.js";
 
@@ -68,4 +69,51 @@ test.each([70, 95])("every digit fits its box with a pen of %i", (pen) => {
 
 test("each art style has a shader", () => {
   for (const name of STYLE_NAMES) expect(fragment(name)).toContain("void main()");
+});
+
+const moving = () => false;
+
+test("a melt told to go back turns around where it is", () => {
+  const melt = createMelt("09:41", moving);
+
+  melt.start("logo", 1000);
+  melt.step(300);
+  const before = melt.amount();
+
+  melt.start("09:41", 1000);
+  expect(melt.figures()).toEqual(["logo", "09:41"]);
+  expect(melt.amount()).toBeCloseTo(1 - before, 10);
+  expect(melt.step(300)).toBe(false);
+});
+
+test("a melt to a third figure waits for the running one", () => {
+  const melt = createMelt("logo", moving);
+
+  melt.start("09:41", 1000);
+  melt.step(500);
+  melt.start("09:42", 1000);
+  expect(melt.figures()).toEqual(["logo", "09:41"]);
+  expect(melt.target()).toBe("09:42");
+
+  expect(melt.step(500)).toBe(true);
+  expect(melt.figures()).toEqual(["09:41", "09:42"]);
+  expect(melt.amount()).toBe(0);
+  expect(melt.step(1000)).toBe(false);
+});
+
+test("settling shows the last figure asked for, and a still melt never moves", () => {
+  const melt = createMelt("logo", moving);
+
+  melt.start("09:41", 1000);
+  melt.step(500);
+  melt.start("09:42", 1000);
+  melt.settle();
+  expect(melt.figures()).toEqual(["09:42", "09:42"]);
+  expect(melt.amount()).toBe(1);
+
+  const still = createMelt("logo", () => true);
+
+  still.start("09:41", 1000);
+  expect(still.figures()).toEqual(["09:41", "09:41"]);
+  expect(still.amount()).toBe(1);
 });

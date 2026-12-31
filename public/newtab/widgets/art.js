@@ -1,3 +1,4 @@
+import { createMelt, ease } from "../art/melt.js";
 import { LOGO, STYLE_NAMES } from "../art/styles.js";
 
 const ENTRANCE_KEY = "kv-newtab-entrance";
@@ -10,7 +11,6 @@ const FRAMES_IN_FLIGHT = 2;
 /** The logo fills less of its box than the digits do. */
 const LOGO_SCALE = 1.27;
 
-const ease = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
 const clamp = (x, limit) => Math.max(-limit, Math.min(limit, x));
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -60,35 +60,6 @@ function readTheme(element) {
       ink3: rgb("art-3"),
       ink4: rgb("art-4"),
     },
-  };
-}
-
-/** Which figures are on show, and how far one has melted into the other. */
-function createMelt(figure) {
-  let from = figure;
-  let to = figure;
-  let progress = 1;
-  let duration = 1;
-
-  return {
-    target: () => to,
-    show(next) {
-      from = to = next;
-      progress = 1;
-    },
-    start(next, ms) {
-      from = to;
-      to = next;
-      progress = reducedMotion.matches ? 1 : 0;
-      duration = ms;
-    },
-    step(ms) {
-      progress = Math.min(1, progress + ms / duration);
-
-      return progress < 1;
-    },
-    figures: () => [from, to],
-    amount: () => (from === to ? 1 : ease(progress)),
   };
 }
 
@@ -172,7 +143,7 @@ export function initArt() {
       font: theme.font,
       pen: theme.pen,
       figures: melt.figures(),
-      next: melt.target() === LOGO ? time : undefined,
+      next: melt.figures().includes(melt.target()) ? time : melt.target(),
       frame: {
         width: Math.max(1, Math.round(area.width * scale)),
         height: Math.max(1, Math.round(area.height * scale)),
@@ -280,9 +251,9 @@ export function initArt() {
       return;
     }
 
-    melt = createMelt(time);
+    melt = createMelt(isSearching() ? LOGO : time, () => reducedMotion.matches);
 
-    if (reducedMotion.matches || !isFirstToday()) {
+    if (reducedMotion.matches || isSearching() || !isFirstToday()) {
       wake();
 
       return;
@@ -310,7 +281,7 @@ export function initArt() {
   search.addEventListener("focus", () => {
     document.body.classList.remove("is-entering");
 
-    if (!melt || !isShown()) return;
+    if (!melt) return;
 
     if (melt.target() !== LOGO) melt.start(LOGO, 800);
     wake(0.8);
@@ -335,15 +306,33 @@ export function initArt() {
     else if (time) catchUp();
   });
 
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    theme = readTheme(slot);
-    wake();
-  });
-
-  const sizes = new ResizeObserver(() => {
+  function redraw() {
     if (melt) wake();
     else if (time && isShown()) start();
+  }
+
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    const { style, font, pen } = theme;
+
+    theme = readTheme(slot);
+
+    // The worker builds its shader, letters and digits from these once.
+    if (theme.style !== style || theme.font !== font || theme.pen !== pen) letGo();
+    redraw();
   });
+
+  reducedMotion.addEventListener("change", () => {
+    if (!reducedMotion.matches) return;
+    document.body.classList.remove("is-entering");
+    entrance = 1;
+    hold = 0;
+    energy = 0;
+    lean = tilt;
+    melt?.settle();
+    redraw();
+  });
+
+  const sizes = new ResizeObserver(redraw);
 
   sizes.observe(canvas);
   sizes.observe(slot);
