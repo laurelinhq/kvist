@@ -1,22 +1,22 @@
 {
   "skills": {
     "coderabbit-autofix": {
-      "commit": "049134b886992864a8e398221b3d6a43df093698",
-      "computedHash": "4be998d0259611a5a9b3d9943477f4c858b38384dd8a01245b995e0f22f2d6e9",
+      "commit": "e021108f605c30133b8700cdb53cc79aa1838555",
+      "computedHash": "b35c91423712ee71795ea1e5c1e9cfce90f73a28a4c81717c63c9551cf7204ce",
       "skillPath": "skills/coderabbit-autofix/SKILL.md",
       "source": "coderabbitai/skills",
       "sourceType": "github"
     },
     "coderabbit-config": {
-      "commit": "049134b886992864a8e398221b3d6a43df093698",
-      "computedHash": "a488386a65b1d8d4d94c1fb41011bf6c6e6196a1dac281e37e621c206f0531a5",
+      "commit": "e021108f605c30133b8700cdb53cc79aa1838555",
+      "computedHash": "ebca8d41f07e3ba50735da7ea888648d09a7c1353ad03bb827502d764017f7bd",
       "skillPath": "skills/coderabbit-config/SKILL.md",
       "source": "coderabbitai/skills",
       "sourceType": "github"
     },
     "coderabbit-review": {
-      "commit": "049134b886992864a8e398221b3d6a43df093698",
-      "computedHash": "0794bddb923392f39eacbbb442502523e39339ca0d2517fad5b74cf54b2efb73",
+      "commit": "e021108f605c30133b8700cdb53cc79aa1838555",
+      "computedHash": "794eec230aff0e9bb471a18b332c9338894cd59aed75c6e0440036496899213d",
       "skillPath": "skills/coderabbit-review/SKILL.md",
       "source": "coderabbitai/skills",
       "sourceType": "github"
@@ -36,17 +36,31 @@
       "source": "dmmulroy/anti-slop",
       "sourceType": "github"
     },
+    "modern-web-guidance": {
+      "commit": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0",
+      "computedHash": "cea4e1fd92b904de76fde0c8509b57ee371872d132aedcf67ba343579371d5f9",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
+    },
     "svelte-code-writer": {
-      "commit": "32e081d9b0e5f444bbdfda1cdad6a67a57275692",
+      "commit": "0b1b4fca5d3000b15ca0c05ae6528b419f3f108b",
       "computedHash": "8eccb2e23091d482aeaca1c95db6c5aa34d055ac2d0c9797efbbecbe5a8e4fd0",
-      "skillPath": "plugins/claude/svelte/skills/svelte-code-writer/SKILL.md",
+      "skillPath": "tools/skills/svelte-code-writer/SKILL.md",
       "source": "sveltejs/ai-tools",
       "sourceType": "github"
     },
     "svelte-core-bestpractices": {
-      "commit": "32e081d9b0e5f444bbdfda1cdad6a67a57275692",
+      "commit": "0b1b4fca5d3000b15ca0c05ae6528b419f3f108b",
       "computedHash": "32070b91f54f92dba3f6e1739d82bf944c14e7a4a75cfe609a59bf1117c34338",
-      "skillPath": "plugins/claude/svelte/skills/svelte-core-bestpractices/SKILL.md",
+      "skillPath": "tools/skills/svelte-core-bestpractices/SKILL.md",
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
+    },
+    "svelte-mcp-feedback": {
+      "commit": "0b1b4fca5d3000b15ca0c05ae6528b419f3f108b",
+      "computedHash": "f2b1f2873f394611c8c39567e982523c6dbf9a018125f92a3fb501eeca027248",
+      "skillPath": "tools/skills/svelte-mcp-feedback/SKILL.md",
       "source": "sveltejs/ai-tools",
       "sourceType": "github"
     }
