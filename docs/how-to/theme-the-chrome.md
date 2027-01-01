@@ -171,7 +171,6 @@ Any style works with any recipe and colorscheme:
 - **Text size.** `--kv-newtab-clock-size` sizes the plain text clock.
 - **Place.** The clock fills the `.kv-art` box. Move or resize that box to move
   the clock.
-- **Time zone.** The clock and date follow your system.
 
 The Kvist logo melts into the clock in the first new tab of each day. It comes
 back while you use the search field. If your system asks for reduced motion,

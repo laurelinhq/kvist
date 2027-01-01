@@ -139,15 +139,6 @@ test("an empty list of links is a list, not a mistake", () => {
   });
 });
 
-test("newtab.timezone is gone, and saying so does not cost the rest of the file", () => {
-  const { settings, problems } = parseSettings(
-    "[newtab]\ntimezone = 'Europe/Stockholm'\nlinks = []",
-  );
-
-  expect(settings.newtabLinks).toEqual([]);
-  expect(problems.map(({ field }) => field)).toEqual(["newtab.timezone"]);
-});
-
 test("a section written as something other than a table is reported once", () => {
   expect(problemsOf("tabs = 5")).toEqual(["tabs"]);
   expect(problemsOf("newtab = 'links'")).toEqual(["newtab"]);
@@ -416,15 +407,6 @@ describe("layout", () => {
     expect(problems).toEqual([
       { field: "layout.status.autohide", reason: "status cannot auto-hide" },
     ]);
-  });
-
-  test("tabs.orientation is gone, and saying so does not cost the rest of the file", () => {
-    const { settings, problems } = parseSettings(
-      "homepage = 'https://a.b'\n[tabs]\norientation = 'vertical'",
-    );
-
-    expect(settings).toEqual({ ...DEFAULT_SETTINGS, homepage: "https://a.b" });
-    expect(problems.map(({ field }) => field)).toEqual(["tabs.orientation"]);
   });
 });
 

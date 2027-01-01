@@ -385,20 +385,6 @@ export function parseSettings(
   const string = Schema.String;
   const boolean = Schema.Boolean;
 
-  if (tabs.orientation !== undefined) {
-    problems.push({
-      field: "tabs.orientation",
-      reason: 'removed; use [layout.tabs] region = "left" (or "top", "bottom", "right")',
-    });
-  }
-
-  if (newtab.timezone !== undefined) {
-    problems.push({
-      field: "newtab.timezone",
-      reason: "removed; the clock follows the system's time zone",
-    });
-  }
-
   const settings: Settings = {
     // Already resolved: `readRecipeName` reported a bad name, and an unknown one falls back.
     recipe: base.recipe,

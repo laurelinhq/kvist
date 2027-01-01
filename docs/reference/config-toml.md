@@ -65,9 +65,6 @@ even if both timers are off. See [Manage tab memory](../how-to/manage-tab-memory
 Vim keys reach main only from a focused webContents. With `focus-page = false`,
 a tab switch leaves the keyboard on the chrome.
 
-`tabs.orientation` is removed. Use `[layout.tabs] region` instead. Kvist
-reports the old key as a problem.
-
 ## `[input]`
 
 | Key    | Type   | Default             | Notes                                         |
@@ -171,9 +168,6 @@ The link list is all-or-nothing. One entry without a `name` or `url` keeps the
 whole default list. Setting links replaces the default list; it does not add to
 it.
 
-`newtab.timezone` is removed. The clock follows your system's time zone. Kvist
-reports the old key as a problem.
-
 ## Validation rules
 
 Kvist reports these problems in the status row:
@@ -185,7 +179,6 @@ Kvist reports these problems in the status row:
 - A size without a supported unit.
 - A malformed link entry.
 - An unknown key inside `[input]` or a `[layout.<element>]` table.
-- A removed key, such as `tabs.orientation` or `newtab.timezone`.
 - A key notation or command that Kvist cannot parse. See
   [Rebind keys](../how-to/rebind-keys.md#read-the-conflicts).
 
