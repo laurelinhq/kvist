@@ -7,6 +7,7 @@ const BLOCK = 8;
 const UNIT = BOX / SIZE;
 const COARSE_PASSES = 80;
 const FINE_PASSES = 24;
+const RIM_BLUR_PASSES = 2;
 
 /** Squared, because the nearest segment is the same and the root can wait. */
 function squaredDistance(segments, at, x, y) {
@@ -146,8 +147,8 @@ function inflate(distance) {
     height = next;
   }
 
-  blur(height);
-  blur(height);
+  // Texels are either in or out, so the rim is a staircase that the light would show.
+  for (let pass = 0; pass < RIM_BLUR_PASSES; pass++) blur(height);
 
   return height;
 }
