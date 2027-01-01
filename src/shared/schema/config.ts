@@ -44,8 +44,6 @@ export const Settings = Schema.Struct({
   searchUrl: Schema.String,
   /** Quick links on the default new tab page, from [[newtab.links]]. */
   newtabLinks: Schema.Array(NewtabLink),
-  /** Clock timezone on the new tab page, an IANA name or "UTC±n". Undefined follows the system. */
-  newtabTimezone: Schema.UndefinedOr(Schema.String),
   /** Where every chrome element lives, from the [layout.<element>] tables. */
   layout: Layout,
   /**

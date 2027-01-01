@@ -55,7 +55,6 @@ test("every field is read", () => {
     dir = "~/dl"
 
     [newtab]
-    timezone = "Europe/Stockholm"
     [[newtab.links]]
     name = "docs"
     url = "https://docs.rs"
@@ -76,7 +75,6 @@ test("every field is read", () => {
     inputMode: "standard",
     keymap: builtInKeymap("standard"),
     downloadDir: "~/dl",
-    newtabTimezone: "Europe/Stockholm",
     newtabLinks: [{ name: "docs", url: "https://docs.rs" }],
   });
 });
@@ -139,20 +137,6 @@ test("an empty list of links is a list, not a mistake", () => {
     settings: { ...DEFAULT_SETTINGS, newtabLinks: [] },
     problems: [],
   });
-});
-
-test("timezones may be IANA names or UTC offsets", () => {
-  expect(settingsOf("[newtab]\ntimezone = 'Europe/Stockholm'").newtabTimezone).toBe(
-    "Europe/Stockholm",
-  );
-  expect(settingsOf("[newtab]\ntimezone = 'UTC+2'").newtabTimezone).toBe("UTC+2");
-  expect(settingsOf("[newtab]\ntimezone = '  UTC - 5 '").newtabTimezone).toBe("UTC - 5");
-});
-
-test("a timezone that is neither is dropped and reported", () => {
-  expect(settingsOf("[newtab]\ntimezone = 'Mars/Olympus'").newtabTimezone).toBeUndefined();
-  expect(problemsOf("[newtab]\ntimezone = 'Mars/Olympus'")).toEqual(["newtab.timezone"]);
-  expect(problemsOf("[newtab]\ntimezone = 7")).toEqual(["newtab.timezone"]);
 });
 
 test("a section written as something other than a table is reported once", () => {
@@ -423,15 +407,6 @@ describe("layout", () => {
     expect(problems).toEqual([
       { field: "layout.status.autohide", reason: "status cannot auto-hide" },
     ]);
-  });
-
-  test("tabs.orientation is gone, and saying so does not cost the rest of the file", () => {
-    const { settings, problems } = parseSettings(
-      "homepage = 'https://a.b'\n[tabs]\norientation = 'vertical'",
-    );
-
-    expect(settings).toEqual({ ...DEFAULT_SETTINGS, homepage: "https://a.b" });
-    expect(problems.map(({ field }) => field)).toEqual(["tabs.orientation"]);
   });
 });
 

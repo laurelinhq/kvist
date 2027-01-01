@@ -271,6 +271,22 @@ the `--kv-icon-<role>` picture as a mask in `currentColor`.
 - Local pages get no component CSS, so `public/newtab/style.css` carries its
   own `.kv-icon` rule.
 
+## New tab art
+
+The clock on `kvist://newtab` is one moving shape in three styles
+(`public/newtab/art/`). `--kv-newtab-art` picks the style.
+
+- **Shapes are data, not SVGs or fonts.** `figures.js` holds the logo path and
+  the digits as pen strokes. A system font would differ on each platform.
+- **Distances must stay exact** (`fields.js`). `print` draws its outline and
+  shadow away from the edge, where a rasterised distance visibly wobbles.
+- **A still page draws nothing.** Frames run only while something moves. The
+  GPU context is dropped soon after, and the canvas keeps the last bitmap.
+- **The page must work without the art.** Any failure adds `is-plain`, which
+  shows the text clock.
+- **`public/` is outside the bundle budgets, `tokens.css` is not.** Main and
+  chrome both ship it, so a new token costs bytes twice.
+
 ## Window buttons
 
 macOS keeps its frame (`titleBarStyle: "hidden"`) so the native traffic

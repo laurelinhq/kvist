@@ -65,9 +65,6 @@ even if both timers are off. See [Manage tab memory](../how-to/manage-tab-memory
 Vim keys reach main only from a focused webContents. With `focus-page = false`,
 a tab switch leaves the keyboard on the chrome.
 
-`tabs.orientation` is removed. Use `[layout.tabs] region` instead. Kvist
-reports the old key as a problem.
-
 ## `[input]`
 
 | Key    | Type   | Default             | Notes                                         |
@@ -151,17 +148,13 @@ See [Manage downloads](../how-to/manage-downloads.md) for the fallback order.
 
 ## `[newtab]`
 
-| Key        | Type            | Default          | Notes                            |
-| ---------- | --------------- | ---------------- | -------------------------------- |
-| `timezone` | string          | your system zone | An IANA name or `UTC±n`.         |
-| `links`    | array of tables | GitHub, YouTube  | Quick links on `kvist://newtab`. |
+| Key     | Type            | Default         | Notes                            |
+| ------- | --------------- | --------------- | -------------------------------- |
+| `links` | array of tables | GitHub, YouTube | Quick links on `kvist://newtab`. |
 
 Each link has `name` and `url`:
 
 ```toml
-[newtab]
-timezone = "Europe/Stockholm"
-
 [[newtab.links]]
 name = "github"
 url = "https://github.com"
@@ -175,8 +168,6 @@ The link list is all-or-nothing. One entry without a `name` or `url` keeps the
 whole default list. Setting links replaces the default list; it does not add to
 it.
 
-An invalid timezone falls back to the system zone and is reported.
-
 ## Validation rules
 
 Kvist reports these problems in the status row:
@@ -186,10 +177,8 @@ Kvist reports these problems in the status row:
 - An unknown region, or a region the element does not support.
 - An `autohide` on an element other than tabs.
 - A size without a supported unit.
-- An invalid timezone.
 - A malformed link entry.
 - An unknown key inside `[input]` or a `[layout.<element>]` table.
-- A removed key, such as `tabs.orientation`.
 - A key notation or command that Kvist cannot parse. See
   [Rebind keys](../how-to/rebind-keys.md#read-the-conflicts).
 

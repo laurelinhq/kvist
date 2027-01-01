@@ -309,18 +309,23 @@
     /* The URL field's width before the tabs in a row ([layout.omnibox] region = "integrated"). */
     --kv-omnibox-integrated-width: 32ch;
 
-    --kv-newtab-glow: transparent;
-    --kv-newtab-glow-alt: transparent;
     --kv-newtab-bg: var(--kv-color-bg);
-    --kv-newtab-logo: var(--kv-color-accent);
-    --kv-newtab-ink: var(--kv-color-accent-alt);
+    --kv-newtab-glow: transparent;
+    /* glass, glyph, print, or none for text */
+    --kv-newtab-art: glyph;
+    --kv-newtab-art-1: var(--kv-color-accent);
+    --kv-newtab-art-2: var(--kv-color-danger);
+    --kv-newtab-art-3: var(--kv-color-accent-alt);
+    --kv-newtab-art-4: var(--kv-color-warning);
+    --kv-newtab-art-ink: var(--kv-color-border);
     --kv-newtab-greeting-fg: var(--kv-color-fg);
+    --kv-newtab-greeting-size: clamp(22px, 2.3vw, 32px);
     --kv-newtab-focus-outline: 2px solid var(--kv-newtab-search-focus-border-color);
     --kv-newtab-date-fg: var(--kv-color-fg-faint);
     --kv-newtab-clock-fg: var(--kv-color-fg);
     --kv-newtab-clock-size: 15px;
     --kv-newtab-clock-weight: var(--kv-font-weight-strong);
-    --kv-newtab-search-bg: var(--kv-color-bg-raised);
+    --kv-newtab-search-bg: transparent;
     --kv-newtab-search-border: var(--kv-border-width) var(--kv-border-style) var(--kv-border-color);
     --kv-newtab-search-radius: var(--kv-radius);
     --kv-newtab-search-shadow: var(--kv-shadow-raised);
@@ -329,32 +334,22 @@
     --kv-newtab-search-icon-fg: var(--kv-color-fg-faint);
     --kv-newtab-query-fg: var(--kv-color-fg);
     --kv-newtab-placeholder-fg: var(--kv-color-fg-faint);
-    --kv-newtab-tile-fg: var(--kv-color-fg-dim);
-    --kv-newtab-tile-hover-fg: var(--kv-color-fg);
+    /* rows or tiles */
+    --kv-newtab-links: rows;
+    --kv-newtab-tile-fg: var(--kv-color-fg);
+    --kv-newtab-tile-host-fg: var(--kv-color-fg-dim);
     --kv-newtab-tile-bg: transparent;
+    --kv-newtab-tile-hover-bg: var(--kv-color-bg-selected);
+    --kv-newtab-tile-border: none;
     --kv-newtab-tile-radius: var(--kv-radius);
-    /* Unset colours use the tile’s hue with the -base token. */
-    --kv-newtab-tile-hover-bg: initial;
-    --kv-newtab-tile-hover-bg-base: color-mix(in oklch, oklch(65% 0.14 270) 8%, transparent);
+    --kv-newtab-tile-shadow: none;
+    --kv-newtab-tile-hover-shadow: var(--kv-newtab-tile-shadow);
+    /* Unset, a mark takes its tile's art colour and a readable ink. */
     --kv-newtab-tile-mark-bg: initial;
-    --kv-newtab-tile-mark-bg-base: color-mix(
-      in oklch,
-      oklch(65% 0.14 270) 16%,
-      var(--kv-color-bg-raised)
-    );
-    --kv-newtab-tile-mark-hover-bg: initial;
-    --kv-newtab-tile-mark-hover-bg-base: color-mix(
-      in oklch,
-      oklch(65% 0.14 270) 24%,
-      var(--kv-color-bg-raised)
-    );
     --kv-newtab-tile-mark-fg: initial;
-    --kv-newtab-tile-mark-fg-base: light-dark(oklch(45% 0.15 270), oklch(80% 0.1 270));
+    --kv-newtab-tile-mark-gloss: none;
     --kv-newtab-tile-mark-radius: var(--kv-radius-control);
     --kv-newtab-tile-mark-border: none;
-    --kv-newtab-tile-mark-shadow: none;
-    --kv-newtab-tile-mark-hover-shadow: var(--kv-newtab-tile-mark-shadow);
-    --kv-newtab-tile-mark-active-shadow: var(--kv-newtab-tile-mark-shadow);
 
     /* the command palette, a floating omnibox ([layout.omnibox] region = "floating") */
     --kv-palette-width: 80ch;

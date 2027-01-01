@@ -90,37 +90,6 @@ function parseLinks(
   return links === undefined ? fallback : links.map(({ name, url }) => ({ name, url }));
 }
 
-// Intl only accepts IANA names; "UTC±n" is handled by the clock itself.
-const UTC_RX = /^UTC\s*([+-])\s*(\d+)$/i;
-
-function isTimezone(name: string): boolean {
-  if (UTC_RX.test(name)) return true;
-
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: name });
-
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function parseTimezone(
-  value: unknown,
-  fallback: string | undefined,
-  problems: Problem[],
-): string | undefined {
-  const named = read(value, "newtab.timezone", Schema.String, "not a string", undefined, problems);
-
-  if (named === undefined) return fallback;
-  const timezone = named.trim();
-
-  if (isTimezone(timezone)) return timezone;
-  problems.push({ field: "newtab.timezone", reason: `not a timezone: "${timezone}"` });
-
-  return fallback;
-}
-
 /** A search URL template is only useful with somewhere to put the query. */
 export const SearchTemplate = Schema.String.check(
   Schema.makeFilter((template: string) => template.includes("{q}")),
@@ -416,13 +385,6 @@ export function parseSettings(
   const string = Schema.String;
   const boolean = Schema.Boolean;
 
-  if (tabs.orientation !== undefined) {
-    problems.push({
-      field: "tabs.orientation",
-      reason: 'removed; use [layout.tabs] region = "left" (or "top", "bottom", "right")',
-    });
-  }
-
   const settings: Settings = {
     // Already resolved: `readRecipeName` reported a bad name, and an unknown one falls back.
     recipe: base.recipe,
@@ -430,7 +392,6 @@ export function parseSettings(
     homepage: read(root.homepage, "homepage", string, "not a string", base.homepage, problems),
     searchUrl: parseSearchUrl(root.search, base.searchUrl, problems),
     newtabLinks: parseLinks(newtab.links, base.newtabLinks, problems),
-    newtabTimezone: parseTimezone(newtab.timezone, base.newtabTimezone, problems),
     adblock: read(root.adblock, "adblock", boolean, "not true or false", base.adblock, problems),
     adblockCosmetics: read(
       root["adblock-cosmetics"],

@@ -219,21 +219,19 @@
   --kv-settings-focus-outline: var(--kv-focus-outline);
   --kv-settings-toast-border: var(--kv-panel-border);
 
-  --kv-newtab-clock-weight: var(--kv-font-weight-strong);
+  --kv-newtab-art: print;
+  --kv-newtab-greeting-size: clamp(32px, 4.1vw, 60px);
+  --kv-newtab-search-bg: var(--kv-color-bg-raised);
   --kv-newtab-search-radius: var(--kv-radius-control);
   --kv-newtab-search-focus-border-color: var(--kv-color-accent-alt);
   --kv-newtab-search-focus-shadow: var(--kv-shadow-lifted);
-  --kv-newtab-tile-fg: var(--kv-color-fg);
-  --kv-newtab-tile-hover-bg: transparent;
-  --kv-newtab-tile-radius: var(--kv-radius);
-  --kv-newtab-tile-mark-bg-base: oklch(86% 0.15 90);
-  --kv-newtab-tile-mark-hover-bg-base: oklch(90% 0.13 90);
-  --kv-newtab-tile-mark-fg: var(--kv-color-on-accent);
-  --kv-newtab-tile-mark-radius: var(--kv-radius-control);
+  --kv-newtab-links: tiles;
+  --kv-newtab-tile-bg: var(--kv-color-bg-raised);
+  --kv-newtab-tile-hover-bg: var(--kv-color-bg-raised);
+  --kv-newtab-tile-border: var(--kv-panel-border);
+  --kv-newtab-tile-shadow: var(--kv-shadow-raised);
+  --kv-newtab-tile-hover-shadow: var(--kv-shadow-lifted);
   --kv-newtab-tile-mark-border: 2px solid var(--kv-color-border);
-  --kv-newtab-tile-mark-shadow: 3px 3px 0 var(--kv-color-shadow);
-  --kv-newtab-tile-mark-hover-shadow: 5px 5px 0 var(--kv-color-shadow);
-  --kv-newtab-tile-mark-active-shadow: var(--kv-shadow-pressed);
 }
 
 @media (prefers-reduced-motion: reduce) {

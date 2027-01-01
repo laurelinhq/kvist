@@ -97,9 +97,9 @@ and the same URL rules as the omnibox. To change its appearance, see
 
 ## Resume browsing
 
-On `kvist://newtab`, open **Resume browsing** to see up to three recent
+On `kvist://newtab`, open **Resume** to see up to three recent
 pages. Select a title to open it in the current tab. To hide the list,
-select **Resume browsing** again.
+select **Resume** again.
 
 The list starts closed. Kvist reads your local history for this list only
 when you expand it. It checks the last 32 visits, skips duplicate addresses
