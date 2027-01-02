@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import { TabId } from "../../../shared/schema/browser";
 import { next, type Next } from "../../../shared/tea/program";
-import { SessionState } from "../../session-state";
 import { clamp } from "../../zoom";
 import { type Msg as MessagesMsg, say } from "../messages/messages.program";
 
@@ -51,10 +50,6 @@ export const Msg = Schema.TaggedUnion({
   /** One row deleted from the bookmarks panel; other rows for the same URL stay. */
   BookmarkRemoveRequested: { id: Schema.Int },
   ZoomChanged: { origin: Schema.String, level: Schema.Finite },
-  /** The window closing with tabs open: the next launch restores them. */
-  SessionClosed: { state: SessionState, at: Schema.Finite },
-  /** Closing everything means the next launch looks like a first launch. */
-  SessionEmptied: {},
 });
 
 export type Msg = typeof Msg.Type;
@@ -66,8 +61,6 @@ export const Cmd = Schema.TaggedUnion({
   RemoveBookmarks: { url: Schema.String },
   RemoveBookmark: { id: Schema.Int },
   SaveZoom: { origin: Schema.String, level: Schema.Finite },
-  SaveSession: { state: SessionState, at: Schema.Finite },
-  ClearSession: {},
 });
 
 export type Cmd = typeof Cmd.Type;
@@ -144,7 +137,5 @@ export function update(msg: Msg, model: Model): Next<Model, MessagesMsg, Cmd> {
         Cmd.cases.SaveZoom.make({ origin, level: clamped }),
       ]);
     },
-    SessionClosed: ({ state, at }) => next(model, [Cmd.cases.SaveSession.make({ state, at })]),
-    SessionEmptied: () => next(model, [Cmd.cases.ClearSession.make({})]),
   });
 }

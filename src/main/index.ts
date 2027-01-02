@@ -225,9 +225,8 @@ if (!gotTheLock) {
     runtime.runFork(Effect.logInfo("kvist started"));
 
     app.on("activate", () => {
-      // macOS reopen: a re-launched app with no windows restores the last
-      // session, same as cold start. Re-reading from the store is cheap and
-      // avoids the alternative of carrying the row across the app's lifetime.
+      // macOS reopen: same as a cold start. Closing the last window saved the
+      // session, so the row is read again.
       if (BrowserWindow.getAllWindows().length === 0) createWindow(loadSession());
     });
   });

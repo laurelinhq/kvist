@@ -331,6 +331,8 @@ export interface LaunchOptions {
   readonly build?: boolean;
   /** Stops this exact session, then starts again in its profile. */
   readonly reuse?: Session;
+  /** Kills the session being reused instead of letting it quit, as a crash would. */
+  readonly crash?: boolean;
   readonly signal?: AbortSignal | undefined;
   /** Extra Electron switches, such as `--js-flags=--expose-gc`. */
   readonly args?: ReadonlyArray<string>;
@@ -367,7 +369,8 @@ export async function launch(options: LaunchOptions = {}): Promise<Session> {
 
   signal?.throwIfAborted();
 
-  if (reuse !== undefined) await quit(reuse, "relaunch");
+  if (reuse !== undefined && options.crash === true) await crash(reuse);
+  else if (reuse !== undefined) await quit(reuse, "relaunch");
 
   // Short, for the Unix socket path limit (104 bytes on macOS).
   const dir = reuse?.dir ?? mkdtempSync(join(tmpdir(), "kvist-agent-"));
@@ -495,6 +498,11 @@ async function spawnGate(dir: string, options: LaunchOptions): Promise<LaunchGat
 }
 
 export type Stopped = { readonly stopped: number } | { readonly removed: string };
+
+async function crash(session: Session): Promise<void> {
+  if (!(await terminate(session)))
+    fail(`pid ${session.pid} may still run, or ps could not check it; the session is kept`);
+}
 
 async function quit(session: Session, goal: "stop" | "relaunch"): Promise<void> {
   if (!alive(session.pid)) {

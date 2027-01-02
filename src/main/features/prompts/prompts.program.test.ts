@@ -7,7 +7,6 @@ import {
   type Model,
   Msg,
   rulePermission,
-  sessionRestorePending,
   update,
 } from "./prompts.program";
 
@@ -192,11 +191,11 @@ describe("session restore", () => {
   test("a window closed mid-prompt abandons the question without deciding", () => {
     const asked = run([M.SessionRestoreAsked.make({ tabCount: 3 })]).model;
 
-    expect(sessionRestorePending(asked)).toBe(true);
+    expect(asked.queue).toHaveLength(1);
 
     const { model, cmds } = run([M.SessionRestoreAbandoned.make({})], asked);
 
-    expect(sessionRestorePending(model)).toBe(false);
+    expect(model.queue).toEqual([]);
     expect(cmds).toEqual([]);
   });
 });

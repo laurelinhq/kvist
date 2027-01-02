@@ -176,6 +176,7 @@ function createTab(
   const callbacks: TabCallbacks = {
     changed: vi.fn(),
     died: vi.fn(),
+    sent: vi.fn(),
     openRequest: vi.fn(),
     found: vi.fn(),
     editable: vi.fn(),
@@ -230,6 +231,18 @@ const menuParams = (overrides: Record<string, unknown> = {}): Record<string, unk
 });
 
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+test("only an address after the first counts as sending the tab somewhere", () => {
+  const sent = vi.fn();
+  const { tab } = createTab({ sent });
+
+  tab.navigate("https://a.example/");
+  expect(sent).not.toHaveBeenCalled();
+  tab.navigate("mailto:someone@a.example");
+  expect(sent).not.toHaveBeenCalled();
+  tab.navigate("https://b.example/");
+  expect(sent).toHaveBeenCalledOnce();
+});
 
 test("restoring uses the exact history and does not also navigate", async () => {
   const { tab, host } = createTab();

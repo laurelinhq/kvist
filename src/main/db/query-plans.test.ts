@@ -47,10 +47,12 @@ const CALLS: Readonly<Record<string, (repos: Repos) => Effect.Effect<unknown>>> 
         height: 600,
         x: null,
         y: null,
+        cleanExit: true,
       },
       1,
     ),
-  "session.clear": ({ session }) => session.clear,
+  "session.markClean": ({ session }) =>
+    session.markClean({ width: 800, height: 600, x: null, y: null }),
   "session.load": ({ session }) => session.load,
   "zoom.get": ({ zoom }) => zoom.get("https://a.example"),
   "zoom.set": ({ zoom }) => zoom.set("https://a.example", 1),

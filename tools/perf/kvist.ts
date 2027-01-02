@@ -145,10 +145,11 @@ export class Kvist {
     return id;
   }
 
-  async openSetup(): Promise<void> {
+  /** Runs a `:` line, as the command line would. */
+  async command(line: string): Promise<void> {
     await this.dispatch("chrome", {
       _tag: "IntentSent",
-      intent: { _tag: "CommandEntered", line: "setup" },
+      intent: { _tag: "CommandEntered", line },
     });
   }
 

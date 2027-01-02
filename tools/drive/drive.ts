@@ -10,6 +10,7 @@ const R = Request.cases;
 const USAGE = `pnpm drive <command>
 
   start [--config file] [--build]   launch an isolated Kvist in the background
+  restart [--kill]                  quit it, or crash it, and start again in the same profile
   stop                              quit it and delete its profile
   targets                           what can be named: chrome, overlay, palette, setup, tab:<id>
   state <loop> [path]               main, chrome, page[:<id>] or chrome slice: overlay, palette, setup
@@ -34,7 +35,7 @@ function flags(args: ReadonlyArray<string>): Flags {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
 
-    if (arg === "--build") named.set("build", "true");
+    if (arg === "--build" || arg === "--kill") named.set(arg.slice(2), "true");
     else if (arg.startsWith("--"))
       named.set(arg.slice(2), args[++i] ?? fail(`${arg} needs a value`));
     else rest.push(arg);
@@ -67,6 +68,14 @@ async function start(args: ReadonlyArray<string>): Promise<void> {
   );
 }
 
+async function restart(args: ReadonlyArray<string>): Promise<void> {
+  const reuse = readSession() ?? fail("not running; run `pnpm drive start` first");
+
+  if (reuse.perf === true) fail("pnpm perf owns this session; wait for the run to finish");
+
+  print(await launch({ reuse, crash: flags(args).named.has("kill") }));
+}
+
 async function shot(args: ReadonlyArray<string>): Promise<void> {
   const { rest, named } = flags(args);
   const [target] = rest;
@@ -93,6 +102,7 @@ interface LogArgs {
 
 const commands = {
   start,
+  restart,
   stop: async () => print(await shutdown()),
   shot,
   targets: async () => print(await send(R.Targets.make({}))),

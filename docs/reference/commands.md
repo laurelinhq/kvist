@@ -26,9 +26,11 @@ the short aliases. Aliases and dotted names both complete at the `:` prompt.
 | `tab.unload`        |             | `<n\|last>` | Unload a background tab by position, starting at 1.                         |
 | `tab.unload-others` |             |             | Unload all eligible background tabs.                                        |
 | `tab.keep-loaded`   |             |             | Toggle protection from freezing and unloading for this tab until it closes. |
+| `session.restore`   |             |             | Reopen the tabs from the last session.                                      |
 
 The active tab never unloads. See [Manage tab memory](../how-to/manage-tab-memory.md)
-for the other protections.
+for the other protections, and for
+[when Kvist offers to restore a session](../how-to/manage-tab-memory.md#bring-back-your-last-session).
 
 ## Navigation
 

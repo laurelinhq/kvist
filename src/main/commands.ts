@@ -91,6 +91,10 @@ const COMMANDS = {
       ],
     },
   },
+  "session.restore": {
+    run: (a) => a.session.restore,
+    description: "Reopen the tabs from the last session",
+  },
 
   "nav.back": {
     run: (a) => a.nav.back,

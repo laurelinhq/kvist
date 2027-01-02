@@ -38,6 +38,8 @@ export interface TabCallbacks {
   navigated(page: PageContents, url: string, load: number): void;
   /** The page set its title. Arrives after `navigated`, which only knows the last page's. */
   titled(load: number, title: string): void;
+  /** The user sent this tab to another address. */
+  sent(): void;
   /** `window.open` or `target="_blank"`, which wants a tab next to this one. */
   openRequest(url: string, background: boolean, origin: string | null): void;
   found(result: FindResult | null): void;
@@ -437,7 +439,7 @@ export class Tab {
 
   navigate(url: string): void {
     if (this.#closed) return;
-    this.#navigation++;
+    const first = this.#navigation++ === 0;
     // will-navigate does not fire for loadURL, so a scheme the desktop owns
     // has to be intercepted here — an omnibox-typed mailto: would otherwise
     // fail as a navigation. Typed directly by the user, not a page, so no
@@ -454,6 +456,7 @@ export class Tab {
       return;
     }
 
+    if (!first) this.#on.sent();
     void this.#page.loadURL(url);
   }
 

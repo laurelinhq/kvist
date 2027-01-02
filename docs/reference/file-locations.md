@@ -49,6 +49,10 @@ navigation history. Chromium’s page state can include scroll positions and
 form values. These records are not encrypted by Kvist. Treat the database
 and its backups as private.
 
+While Kvist runs, it saves only the URLs, titles and order of your tabs, and
+the size and position of the window. It adds icon URLs and navigation history
+when you quit. The saved session also records whether Kvist closed normally.
+
 If you save a session in an older version that stores only URLs, Kvist
 clears the previous navigation history and form data from the saved
 session. Existing backups can still contain that data.

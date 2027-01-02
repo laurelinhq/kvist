@@ -6,8 +6,8 @@
       "source": {
         "file": "dist/main/index.js"
       },
-      "max": 481280,
-      "why": "Main's own code. Effect is external."
+      "max": 486400,
+      "why": "Main's own code. Effect is external. Raised from 470 KB for session recovery (KVI-105)."
     },
     {
       "kind": "bundle",
@@ -388,7 +388,7 @@
     "bookmarks.urls",
     "bookmarks.changes",
     "session.save",
-    "session.clear",
+    "session.markClean",
     "session.load",
     "zoom.get",
     "zoom.set"

@@ -24,6 +24,39 @@ export const throttleDownloads = (publish: ChromeSenders["downloads"]) =>
     return (items: Model["downloads"]["items"]) => Queue.offerUnsafe(queue, items);
   });
 
+/** How much browsing a crash may cost. */
+const SAVE_DELAY = "3 seconds";
+
+/**
+ * Saves a while after the first change, not the last: a page that keeps
+ * changing its address must not put the save off for ever. Not a Cmd, so
+ * `settle` does not wait for it.
+ */
+export const delaySaves = (save: () => void) =>
+  Effect.gen(function* () {
+    const changes = yield* Effect.acquireRelease(Queue.sliding<void>(1), Queue.shutdown);
+
+    yield* Queue.take(changes).pipe(
+      Effect.andThen(Effect.sleep(SAVE_DELAY)),
+      // The save about to run covers every change made during the wait.
+      Effect.andThen(Queue.clear(changes)),
+      Effect.andThen(Effect.sync(save)),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+
+    return () => void Queue.offerUnsafe(changes, undefined);
+  });
+
+/** Titles do not count: a page that ticks its title would never let the disk rest. */
+function addressesChanged(before: Model["tabs"], after: Model["tabs"]): boolean {
+  if (before.order !== after.order || before.activeId !== after.activeId) return true;
+
+  if (before.snapshots === after.snapshots) return false;
+
+  return after.order.some((id) => before.snapshots.get(id)?.url !== after.snapshots.get(id)?.url);
+}
+
 interface Views {
   readonly chrome: ChromeSenders;
   readonly downloads: ChromeSenders["downloads"];
@@ -34,6 +67,8 @@ interface Views {
   readonly completion: (value: Model["completion"]) => void;
   readonly palette: (model: Model) => void;
   readonly setup: (model: Model) => void;
+  /** What a relaunch would restore has changed. */
+  readonly session: () => void;
 }
 
 export const openingSize = (model: Model) =>
@@ -120,6 +155,13 @@ export const projectWindow =
           setup.error !== previous.setup.error))
     )
       views.setup(model);
+
+    // Changes made while the question waited were not saved, so its answer counts as one.
+    if (
+      previous &&
+      (addressesChanged(previous.tabs, tabs) || model.session.phase !== previous.session.phase)
+    )
+      views.session();
 
     if (model.library.bookmarked !== previous?.library.bookmarked) views.refresh();
 

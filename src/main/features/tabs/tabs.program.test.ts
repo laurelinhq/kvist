@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { TabPatch } from "../../../shared/schema/browser";
+import { TabPatch, type TabState } from "../../../shared/schema/browser";
 import { readTab, savedHistory } from "../../session-state";
 import { warn } from "../messages/messages.program";
 import { Msg as VimMsg } from "../vim/vim.program";
@@ -7,12 +7,14 @@ import {
   CLOSED_TABS_KEPT,
   Cmd,
   init,
+  isHomepage,
   layout,
   type Model,
   Msg,
   sessionTabs,
   strip,
   tabPatches,
+  untouchedHomepage,
   update,
 } from "./tabs.program";
 
@@ -219,7 +221,106 @@ describe("the collection", () => {
       tabs: [{ url: "https://a/" }, { url: "https://b/" }],
       activeIndex: 0,
     });
-    expect(sessionTabs(init, () => null)).toBeNull();
+    expect(sessionTabs(init, () => null)).toEqual({ tabs: [], activeIndex: 0 });
+  });
+
+  test("a tab with no address is left out, and the selection moves with the rest", () => {
+    const { model } = run([open("https://a/"), open(""), open("https://b/")], ready);
+    const saved = (id: number) => sessionTabs({ ...model, activeId: id });
+
+    expect(saved(3).tabs.map((tab) => tab.url)).toEqual(["https://a/", "https://b/"]);
+    expect([1, 2, 3].map((id) => saved(id).activeIndex)).toEqual([0, 1, 1]);
+    expect(sessionTabs(run([open("")], ready).model)).toEqual({ tabs: [], activeIndex: 0 });
+  });
+
+  test("a save while running leaves out history and icons", () => {
+    const url = "https://a/";
+    const history = savedHistory(url, { entries: [{ url, title: "A" }], index: 0 });
+    const { model } = run([open(url)], ready);
+    const snapshot = { ...model.snapshots.get(1)!, title: "A", favicon: "https://a/icon" };
+
+    const asleep = {
+      ...model,
+      snapshots: new Map([[1, snapshot]]),
+      dormant: new Map([[1, history]]),
+    };
+
+    expect(sessionTabs(asleep).tabs).toEqual([{ url, title: "A", favicon: null, history: null }]);
+  });
+});
+
+describe("the untouched homepage", () => {
+  const fresh = run([open()], ready).model;
+
+  const changed = (fields: Partial<TabState>) =>
+    run([M.TabChanged.make({ id: 1, state: { ...fresh.snapshots.get(1)!, ...fields } })], fresh)
+      .model;
+
+  test("is the only tab, still where Kvist opened it", () => {
+    expect(untouchedHomepage(fresh)).toBe(1);
+    expect(untouchedHomepage(changed({ url: "kvist://newtab/", loading: false }))).toBe(1);
+    expect(untouchedHomepage(init)).toBeNull();
+  });
+
+  test("ends with a visit, history either way, a second tab or unsent edits", () => {
+    const edit = M.TabActivityChanged.make({ id: 1, busy: true, edited: true });
+
+    for (const used of [
+      changed({ url: "https://a/", loading: false, canGoBack: true }),
+      changed({ canGoBack: true }),
+      changed({ canGoForward: true }),
+      run([open()], fresh).model,
+      run([edit], fresh).model,
+    ])
+      expect(untouchedHomepage(used)).toBeNull();
+  });
+
+  test("may redirect during its first load, and counts as used when it moves later", () => {
+    const at = (url: string, loading: boolean) =>
+      M.TabChanged.make({ id: 1, state: { ...fresh.snapshots.get(1)!, url, loading } });
+
+    const landed = run([at("https://a/", true), at("https://a/en", false)], fresh).model;
+
+    expect(untouchedHomepage(landed)).toBe(1);
+    expect(landed.used).toBe(false);
+    const moved = run([at("https://a/other", false)], landed).model;
+
+    expect(untouchedHomepage(moved)).toBeNull();
+    expect(moved.used).toBe(true);
+  });
+
+  test("ends when the user types an address before the first page arrives", () => {
+    const sent = run([M.TabSent.make({ id: 1 })], fresh).model;
+
+    expect(untouchedHomepage(sent)).toBeNull();
+    expect(sent.used).toBe(true);
+  });
+
+  test("is not a page the user opened at the same address", () => {
+    expect(untouchedHomepage(run([open(fresh.homepage)], ready).model)).toBeNull();
+  });
+
+  test("stays remembered as used once another tab has been open", () => {
+    const back = run([open("https://a/"), M.TabCloseRequested.make({ id: 2 })], fresh).model;
+
+    expect(untouchedHomepage(back)).toBe(1);
+    expect(back.used).toBe(true);
+    expect(run([M.TabWindowClosed.make({})], back).model.used).toBe(false);
+  });
+
+  test("a saved address must match it, but for the slash Chromium gives a bare host", () => {
+    const model = { ...fresh, homepage: "https://a/work" };
+
+    expect(isHomepage(fresh, "kvist://newtab/")).toBe(true);
+    expect(isHomepage(model, "https://a/work")).toBe(true);
+    expect(isHomepage(model, "https://a/work/")).toBe(false);
+    expect(isHomepage(model, "https://a/work?q=1")).toBe(false);
+  });
+
+  test("still counts while the page loads", () => {
+    const loading = M.TabActivityChanged.make({ id: 1, busy: true, edited: false });
+
+    expect(untouchedHomepage(run([loading], fresh).model)).toBe(1);
   });
 });
 
@@ -315,6 +416,44 @@ describe("session restore", () => {
     expect(strip(loaded).tabs[1]?.favicon).toBe(state.favicon);
   });
 
+  test.each([true, false])(
+    "takes the place of a tab without closing the window, lazy=%s",
+    (lazy) => {
+      const { model } = run([open()], ready);
+
+      const { model: after, cmds } = run(
+        [M.SessionTabsRestored.make({ tabs: tabs.slice(0, 3), activeIndex: 1, lazy, replace: 1 })],
+        model,
+      );
+
+      expect(after.order).toEqual([2, 3, 4]);
+      expect(after.activeId).toBe(3);
+      expect(after.closed).toEqual([]);
+      expect(cmds).toContainEqual(C.DestroyTabView.make({ id: 1 }));
+      expect(cmds.some(Cmd.guards.CloseWindow)).toBe(false);
+      expect(cmds.filter(Cmd.guards.CreateTabView)).toHaveLength(lazy ? 1 : 3);
+    },
+  );
+
+  test("with nothing it can reopen, the open tab stays", () => {
+    const { model } = run([open()], ready);
+
+    const result = run(
+      [
+        M.SessionTabsRestored.make({
+          tabs: [readTab("mailto:test")],
+          activeIndex: 0,
+          lazy: true,
+          replace: 1,
+        }),
+      ],
+      model,
+    );
+
+    expect(result.model).toBe(model);
+    expect(result.follow).toEqual([warn("none of the saved tabs can be reopened")]);
+  });
+
   test("no unsafe saved URL is opened", () => {
     const { model } = run([
       M.SessionTabsRestored.make({
@@ -349,7 +488,7 @@ describe("session restore", () => {
         ],
         model,
       ).model;
-      expect(sessionTabs(model, () => null)?.tabs[17]?.history).toEqual(history);
+      expect(sessionTabs(model, () => null).tabs[17]?.history).toEqual(history);
       model = run([M.TabActivated.make({ id: 18 })], model).model;
       expect(model.order).toHaveLength(50);
       expect(model.closed).toEqual([]);

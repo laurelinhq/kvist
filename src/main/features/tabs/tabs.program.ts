@@ -8,7 +8,7 @@ import {
   TabState,
 } from "../../../shared/schema/browser";
 import type { BrowserState } from "../../../shared/schema/browser";
-import { SavedHistory, SessionTab } from "../../session-state";
+import { SavedHistory, type SessionState, SessionTab } from "../../session-state";
 import { DEFAULT_SETTINGS } from "../../../shared/config";
 import { next, type Next } from "../../../shared/tea/program";
 import { canRestoreTab, externalProtocolTarget, looksLikeHostPort } from "../../external";
@@ -47,7 +47,13 @@ export interface Model {
   readonly frozen: ReadonlySet<TabId>;
   readonly kept: ReadonlySet<TabId>;
   readonly busy: ReadonlySet<TabId>;
+  /** Pages holding edits the user has not sent. */
+  readonly edited: ReadonlySet<TabId>;
   readonly dormant: ReadonlyMap<TabId, SavedHistory | null>;
+  /** Tabs opened on the homepage, with where its first load ended: it may redirect. */
+  readonly homepages: ReadonlyMap<TabId, string | null>;
+  /** Whether this window has shown more than one untouched homepage. */
+  readonly used: boolean;
   readonly editable: ReadonlyMap<TabId, boolean>;
   readonly finds: ReadonlyMap<TabId, FindResult | null>;
   readonly contentRect: Rect;
@@ -77,7 +83,10 @@ export const init: Model = {
   frozen: new Set(),
   kept: new Set(),
   busy: new Set(),
+  edited: new Set(),
   dormant: new Map(),
+  homepages: new Map(),
+  used: false,
   editable: new Map(),
   finds: new Map(),
   contentRect: NOWHERE,
@@ -107,13 +116,15 @@ export const Msg = Schema.TaggedUnion({
     tabs: Schema.Array(SessionTab),
     activeIndex: Schema.Int,
     lazy: Schema.Boolean,
+    /** A tab the restored ones take the place of. */
+    replace: Schema.optionalKey(TabId),
   },
   TabWindowClosed: {},
   TabBackgrounded: { id: TabId, at: Schema.Finite },
   TabTimersChecked: { at: Schema.Finite, pressure: Schema.Boolean },
   TabThawed: { id: TabId },
   TabThawFailed: { id: TabId },
-  TabActivityChanged: { id: TabId, busy: Schema.Boolean },
+  TabActivityChanged: { id: TabId, busy: Schema.Boolean, edited: Schema.Boolean },
   TabKeepToggled: {},
   TabUnloadRequested: { position: Schema.NullOr(TabPosition) },
   TabSleepPrepared: { attempt: UnloadAttempt, history: Schema.NullOr(SavedHistory) },
@@ -128,6 +139,8 @@ export const Msg = Schema.TaggedUnion({
   TabStepped: { offset: Schema.Int },
   TabSelected: { position: TabPosition },
   TabChanged: { id: TabId, state: TabState },
+  /** The user sent the tab somewhere else, perhaps before its first page arrived. */
+  TabSent: { id: TabId },
   /** `focused`: whether the page holds the keyboard, so mode should follow it. */
   TabEditableChanged: { id: TabId, editable: Schema.Boolean, focused: Schema.Boolean },
   TabFindChanged: { id: TabId, result: Schema.NullOr(FindResult) },
@@ -252,7 +265,9 @@ function forget(model: Model, id: TabId, cmds: ReadonlyArray<Cmd>, target?: TabI
     order,
     snapshots: without(model.snapshots, id),
     dormant: without(model.dormant, id),
+    homepages: without(model.homepages, id),
     busy: membership(model.busy, id, false),
+    edited: membership(model.edited, id, false),
     kept: membership(model.kept, id, false),
     frozen: membership(model.frozen, id, false),
     background: without(model.background, id),
@@ -339,6 +354,7 @@ function open(model: Model, msg: Extract<Msg, { _tag: "TabOpenRequested" }>, at?
     order,
     nextId: id + 1,
     snapshots: new Map(model.snapshots).set(id, placeholder),
+    homepages: msg.url === undefined ? new Map(model.homepages).set(id, null) : model.homepages,
   };
 
   const create = C.CreateTabView.make({ id, url });
@@ -383,7 +399,10 @@ function restore(model: Model, msg: Extract<Msg, { _tag: "SessionTabsRestored" }
 
   const selected = active ?? order[model.order.length];
 
-  if (selected === undefined)
+  if (selected === undefined) {
+    if (model.order.length > 0)
+      return next(model, [], [warn("none of the saved tabs can be reopened")]);
+
     return next(
       model,
       [],
@@ -397,13 +416,22 @@ function restore(model: Model, msg: Extract<Msg, { _tag: "SessionTabsRestored" }
         }),
       ],
     );
+  }
 
   if (!msg.lazy)
     for (const id of order.slice(model.order.length))
       if (id !== selected) cmds.push(C.StampBackground.make({ id }));
-  const result = activate({ ...model, order, nextId, snapshots, dormant }, selected);
+  const shown = activate({ ...model, order, nextId, snapshots, dormant }, selected);
 
-  return next(result.model, [...cmds, ...result.cmds], result.msgs);
+  // Closed last: with a restored tab in its place, the window never runs out of tabs.
+  const result =
+    msg.replace === undefined ? next(shown.model) : close(shown.model, msg.replace, false);
+
+  return next(
+    result.model,
+    [...cmds, ...shown.cmds, ...result.cmds],
+    [...shown.msgs, ...result.msgs],
+  );
 }
 
 function fullscreen(model: Model, id: TabId, entering: boolean): Result {
@@ -479,6 +507,7 @@ function replaceSettingsView(model: Model, id: TabId, history: SavedHistory | nu
     fullscreenId: leavingFullscreen ? null : model.fullscreenId,
     snapshots: new Map(model.snapshots).set(id, { ...snapshot, loading: true }),
     busy: membership(model.busy, id, false),
+    edited: membership(model.edited, id, false),
     frozen: membership(model.frozen, id, false),
     editable: without(model.editable, id),
     finds: without(model.finds, id),
@@ -499,6 +528,15 @@ function replaceSettingsView(model: Model, id: TabId, history: SavedHistory | nu
 }
 
 export function update(msg: Msg, model: Model): Result {
+  const result = handle(msg, model);
+  const after = result.model;
+
+  if (after.used || after.order.length === 0 || onlyHomepage(after) !== null) return result;
+
+  return { ...result, model: { ...after, used: true } };
+}
+
+function handle(msg: Msg, model: Model): Result {
   return Msg.match(msg, {
     SessionTabsRestored: (request) => restore(model, request),
     TabWindowClosed: () => next({ ...init, nextId: model.nextId }),
@@ -547,14 +585,18 @@ export function update(msg: Msg, model: Model): Result {
           ? [warn("could not resume tab; select it again to retry")]
           : [],
       ),
-    TabActivityChanged: ({ id, busy }) => {
+    TabActivityChanged: (activity) => {
+      const { id } = activity;
+
       if (!model.snapshots.has(id) || model.dormant.has(id)) return next(model);
-      const updated = membership(model.busy, id, busy);
+      const busy = membership(model.busy, id, activity.busy);
+      const edited = membership(model.edited, id, activity.edited);
+      const same = busy === model.busy && edited === model.edited;
 
-      if (busy && model.frozen.has(id))
-        return next({ ...model, busy: updated }, [C.SetFrozen.make({ id, frozen: false })]);
-
-      return next(updated === model.busy ? model : { ...model, busy: updated });
+      return next(
+        same ? model : { ...model, busy, edited },
+        activity.busy && model.frozen.has(id) ? [C.SetFrozen.make({ id, frozen: false })] : [],
+      );
     },
     TabKeepToggled: () => {
       const id = model.activeId;
@@ -606,8 +648,17 @@ export function update(msg: Msg, model: Model): Result {
     },
     TabChanged: ({ id, state }) =>
       model.snapshots.has(id) && !model.dormant.has(id)
-        ? next({ ...model, snapshots: new Map(model.snapshots).set(id, state) })
+        ? next({
+            ...model,
+            snapshots: new Map(model.snapshots).set(id, state),
+            homepages:
+              model.homepages.get(id) === null && !state.loading
+                ? new Map(model.homepages).set(id, state.url)
+                : model.homepages,
+          })
         : next(model),
+    TabSent: ({ id }) =>
+      next(model.homepages.has(id) ? { ...model, homepages: without(model.homepages, id) } : model),
     TabEditableChanged: ({ id, editable, focused }) => {
       if (!model.snapshots.has(id) || model.dormant.has(id)) return next(model);
       const updated = { ...model, editable: new Map(model.editable).set(id, editable) };
@@ -745,21 +796,59 @@ export function tabPatches(before: Model, after: Model): ReadonlyArray<TabPatch>
 export const activeFind = (model: Model): FindResult | null =>
   model.activeId === null ? null : (model.finds.get(model.activeId) ?? null);
 
-/** What a relaunch restores, or null when there are no tabs. */
+function canonical(url: string): string {
+  const parsed = URL.parse(url);
+
+  if (parsed === null) return url;
+  // Node leaves the path of `kvist://newtab` empty, where Chromium reports a slash.
+  parsed.pathname ||= "/";
+
+  return parsed.href;
+}
+
+export const isHomepage = (model: Model, url: string): boolean =>
+  canonical(url) === canonical(model.homepage);
+
+/** The only tab, while it has gone nowhere but the homepage it was opened on. */
+function onlyHomepage(model: Model): TabId | null {
+  const [id, ...others] = model.order;
+  const landed = id === undefined ? undefined : model.homepages.get(id);
+
+  if (id === undefined || landed === undefined || others.length > 0) return null;
+  const { url, canGoBack, canGoForward } = model.snapshots.get(id)!;
+
+  return !canGoBack && !canGoForward && (landed === null || landed === url) ? id : null;
+}
+
+/** The homepage, while it is the only tab and nobody has used it. */
+export function untouchedHomepage(model: Model): TabId | null {
+  const id = onlyHomepage(model);
+
+  return id !== null && model.edited.has(id) ? null : id;
+}
+
+/**
+ * What a relaunch restores. Without `capture`, only addresses and titles:
+ * reading the history of every page is too slow to repeat while running.
+ */
 export function sessionTabs(
   model: Model,
-  capture: (id: TabId, url: string) => SavedHistory | null,
-) {
-  if (model.order.length === 0) return null;
+  capture?: (id: TabId, url: string) => SavedHistory | null,
+): Pick<SessionState, "tabs" | "activeIndex"> {
+  // A page that never got an address has nothing to restore, and the save would reject it.
+  const saveable = (id: TabId) => model.snapshots.get(id)!.url !== "";
 
-  const tabs = model.order.map((id): SessionTab => {
+  const tabs = model.order.filter(saveable).map((id): SessionTab => {
     const { url, title, favicon } = model.snapshots.get(id)!;
+
+    if (capture === undefined) return { url, title, favicon: null, history: null };
     const history = model.dormant.has(id) ? model.dormant.get(id)! : capture(id, url);
 
     return { url, title, favicon, history };
   });
 
-  const activeIndex = model.activeId === null ? 0 : model.order.indexOf(model.activeId);
+  const active = model.activeId === null ? 0 : model.order.indexOf(model.activeId);
+  const before = model.order.slice(0, active).filter(saveable).length;
 
-  return { tabs, activeIndex };
+  return { tabs, activeIndex: Math.max(0, Math.min(before, tabs.length - 1)) };
 }

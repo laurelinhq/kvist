@@ -52,7 +52,7 @@ adblock-cosmetics = "specific"
 | Key                         | Type     | Default  | Notes                                                                                                            |
 | --------------------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
 | `focus-page`                | boolean  | `true`   | Hands the keyboard to the page after a tab action.                                                               |
-| `restore`                   | string   | `"lazy"` | Load only the selected tab on session restore. Use `"eager"` to load all tabs.                                   |
+| `restore`                   | string   | `"lazy"` | How restored tabs load, not whether Kvist asks. `"lazy"` loads only the selected tab, `"eager"` loads them all.  |
 | `unload-after`              | duration | `"30m"`  | Unload eligible background tabs after this much inactivity.                                                      |
 | `freeze-after`              | duration | `"off"`  | Pause eligible background pages without releasing memory.                                                        |
 | `unload-on-memory-pressure` | boolean  | `false`  | Check available system memory every 15 seconds. Below 5%, unload one eligible least recently used tab per check. |

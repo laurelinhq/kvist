@@ -6,6 +6,7 @@ import * as Library from "../features/library/library.program";
 import * as Messages from "../features/messages/messages.program";
 import * as Palette from "../features/palette/palette.program";
 import * as Prompts from "../features/prompts/prompts.program";
+import * as Session from "../features/session/session.program";
 import * as Setup from "../features/setup/setup.program";
 import * as Settings from "../features/settings/settings.program";
 import * as Tabs from "../features/tabs/tabs.program";
@@ -21,6 +22,7 @@ export interface Model {
   readonly messages: Messages.Model;
   readonly palette: Palette.Model;
   readonly prompts: Prompts.Model;
+  readonly session: Session.Model;
   readonly setup: Setup.Model;
   readonly settings: Settings.Model;
   readonly tabs: Tabs.Model;
@@ -37,6 +39,7 @@ export const Msg = taggedDecoder([
   Messages.Msg,
   Palette.Msg,
   Prompts.Msg,
+  Session.Msg,
   Setup.Msg,
   Settings.Msg,
   Tabs.Msg,
@@ -52,6 +55,7 @@ export type Msg =
   | Messages.Msg
   | Palette.Msg
   | Prompts.Msg
+  | Session.Msg
   | Setup.Msg
   | Settings.Msg
   | Tabs.Msg
@@ -64,6 +68,7 @@ export type Cmd =
   | Library.Cmd
   | Messages.Cmd
   | Prompts.Cmd
+  | Session.Cmd
   | Setup.Cmd
   | Tabs.Cmd
   | Vim.Cmd;
@@ -79,6 +84,7 @@ export const program: Program<Model, Msg, Cmd> = {
     messages: Messages.init,
     palette: Palette.init,
     prompts: Prompts.init,
+    session: Session.init,
     setup: Setup.init,
     settings: Settings.init,
     tabs: Tabs.init,
@@ -93,6 +99,7 @@ export const program: Program<Model, Msg, Cmd> = {
     route("messages", Messages.Msg, Messages.update),
     route("palette", Palette.Msg, Palette.update),
     route("prompts", Prompts.Msg, Prompts.update),
+    route("session", Session.Msg, Session.update),
     route("setup", Setup.Msg, Setup.update),
     route("settings", Settings.Msg, Settings.update),
     route("tabs", Tabs.Msg, Tabs.update),
