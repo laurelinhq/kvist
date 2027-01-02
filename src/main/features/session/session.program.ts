@@ -138,14 +138,16 @@ function close(
 
   if (model.phase === "closed") return next(model);
 
-  if (!nothingOpen(tabs)) return next(closed, [C.SaveSession.make({ state, at })]);
-  const { width, height, x, y } = state;
+  // Text typed on the homepage is not worth the session it would replace.
+  if (!tabs.used && model.last !== null) {
+    const { width, height, x, y } = state;
 
-  return next(closed, [
-    tabs.used || model.last === null
-      ? C.SaveSession.make({ state: { ...state, ...NO_TABS }, at })
-      : C.MarkSessionClean.make({ bounds: { width, height, x, y } }),
-  ]);
+    return next(closed, [C.MarkSessionClean.make({ bounds: { width, height, x, y } })]);
+  }
+
+  const kept = nothingOpen(tabs) ? { ...state, ...NO_TABS } : state;
+
+  return next(closed, [C.SaveSession.make({ state: kept, at })]);
 }
 
 export function update(msg: Msg, model: Model, root: Root): Result {

@@ -216,6 +216,18 @@ describe("saving", () => {
     ]);
   });
 
+  test("typing on the homepage does not replace the last session", () => {
+    const typed = T.TabActivityChanged.make({ id: 1, busy: true, edited: true });
+    const { model, saves } = run([typed, saveDue], opened(clean));
+
+    expect(saves).toEqual([]);
+    expect(closed(model).saves).toEqual([C.MarkSessionClean.make({ bounds })]);
+
+    const first = run([typed], opened(null)).model;
+
+    expect(closed(first).saves).toMatchObject([{ state: { tabs: [{ url: "kvist://newtab" }] } }]);
+  });
+
   test("a tab closed before its first save still clears the session", () => {
     const { model } = run(
       [visit("https://new/"), ...[1, 2].map((id) => T.TabCloseRequested.make({ id }))],

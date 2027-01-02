@@ -31,8 +31,9 @@ Closing your last tab clears the session. Kvist still remembers the size and
 position of the window. There are two exceptions, where your old tabs can
 still come back:
 
-- If you close the homepage without using it or opening another tab, Kvist
-  keeps the earlier session. It also remembers the window.
+- If you close the homepage without following a link, entering an address or
+  opening another tab, Kvist keeps the earlier session. Text you only typed
+  on the homepage is not saved. Kvist still remembers the window.
 - If you close the window while Kvist asks whether to restore, Kvist saves
   nothing. The saved session stays as it was, and Kvist does not remember the
   window's current size and position.
