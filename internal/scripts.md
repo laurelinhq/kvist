@@ -68,8 +68,13 @@ pnpm drive keys tab "G"
 pnpm drive settle
 pnpm drive state main tabs.activeId
 pnpm drive shot --out /tmp/shot.png
+pnpm drive restart          # quit, then start again in the same profile
+pnpm drive restart --kill   # crash instead of quitting
 pnpm drive stop
 ```
+
+A running Kvist saves its session 3 s after a change. `settle` does not wait
+for that, so wait 4 s before `restart --kill` when you test session restore.
 
 Agent mode uses a temp profile, so your own Kvist can stay open and your
 history is not touched. The window never comes to the front and has no dock

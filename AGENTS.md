@@ -413,6 +413,7 @@ pnpm drive state main vim.mode       # loops: main, chrome, page
 pnpm drive eval chrome "getComputedStyle(document.body).color"
 pnpm drive shot --out /tmp/shot.png  # the whole window, overlays included
 pnpm drive log chrome                # Msgs, the Cmds they started, how each ended
+pnpm drive restart                   # quit and start again in the same profile; --kill to crash it
 pnpm drive stop
 ```
 
