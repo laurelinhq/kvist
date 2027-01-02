@@ -7,6 +7,7 @@ import {
   CLOSED_TABS_KEPT,
   Cmd,
   init,
+  isHomepage,
   layout,
   type Model,
   Msg,
@@ -265,13 +266,55 @@ describe("the untouched homepage", () => {
     const edit = M.TabActivityChanged.make({ id: 1, busy: true, edited: true });
 
     for (const used of [
-      changed({ url: "https://a/" }),
+      changed({ url: "https://a/", loading: false, canGoBack: true }),
       changed({ canGoBack: true }),
       changed({ canGoForward: true }),
       run([open()], fresh).model,
       run([edit], fresh).model,
     ])
       expect(untouchedHomepage(used)).toBeNull();
+  });
+
+  test("may redirect during its first load, and counts as used when it moves later", () => {
+    const at = (url: string, loading: boolean) =>
+      M.TabChanged.make({ id: 1, state: { ...fresh.snapshots.get(1)!, url, loading } });
+
+    const landed = run([at("https://a/", true), at("https://a/en", false)], fresh).model;
+
+    expect(untouchedHomepage(landed)).toBe(1);
+    expect(landed.used).toBe(false);
+    const moved = run([at("https://a/other", false)], landed).model;
+
+    expect(untouchedHomepage(moved)).toBeNull();
+    expect(moved.used).toBe(true);
+  });
+
+  test("ends when the user types an address before the first page arrives", () => {
+    const sent = run([M.TabSent.make({ id: 1 })], fresh).model;
+
+    expect(untouchedHomepage(sent)).toBeNull();
+    expect(sent.used).toBe(true);
+  });
+
+  test("is not a page the user opened at the same address", () => {
+    expect(untouchedHomepage(run([open(fresh.homepage)], ready).model)).toBeNull();
+  });
+
+  test("stays remembered as used once another tab has been open", () => {
+    const back = run([open("https://a/"), M.TabCloseRequested.make({ id: 2 })], fresh).model;
+
+    expect(untouchedHomepage(back)).toBe(1);
+    expect(back.used).toBe(true);
+    expect(run([M.TabWindowClosed.make({})], back).model.used).toBe(false);
+  });
+
+  test("a saved address must match it, but for the slash Chromium gives a bare host", () => {
+    const model = { ...fresh, homepage: "https://a/work" };
+
+    expect(isHomepage(fresh, "kvist://newtab/")).toBe(true);
+    expect(isHomepage(model, "https://a/work")).toBe(true);
+    expect(isHomepage(model, "https://a/work/")).toBe(false);
+    expect(isHomepage(model, "https://a/work?q=1")).toBe(false);
   });
 
   test("still counts while the page loads", () => {

@@ -19,11 +19,9 @@ export interface Model {
   readonly phase: "closed" | "asking" | "open";
   /** What the last run left, until it is restored. */
   readonly last: SessionState | null;
-  /** Whether this run has replaced the saved row. */
-  readonly wrote: boolean;
 }
 
-export const init: Model = { phase: "closed", last: null, wrote: false };
+export const init: Model = { phase: "closed", last: null };
 
 export const Msg = Schema.TaggedUnion({
   /** The chrome is up, and `saved` is what the last run left. */
@@ -64,9 +62,10 @@ function worthRestoring({ tabs: saved }: SessionState, tabs: TabsModel): boolean
   return others.length > 0 || visited > 1 || !isHomepage(tabs, only.url);
 }
 
-/** Nothing opened in this run, so the row still describes the last one. */
-const idle = (model: Model, tabs: TabsModel): boolean =>
-  !model.wrote && (tabs.order.length === 0 || untouchedHomepage(tabs) !== null);
+const nothingOpen = (tabs: TabsModel): boolean =>
+  tabs.order.length === 0 || untouchedHomepage(tabs) !== null;
+
+const NO_TABS = { tabs: [], activeIndex: 0 };
 
 /** A refusal keeps `last`, so the command can still undo a mistaken key. */
 const refuse = (model: Model): Result =>
@@ -85,7 +84,7 @@ function open(saved: SessionState | null, { tabs }: Root): Result {
   });
 
   return next(
-    { phase: asking ? "asking" : "open", last, wrote: false },
+    { phase: asking ? "asking" : "open", last },
     [],
     asking
       ? [homepage, PromptsMsgs.cases.SessionRestoreAsked.make({ tabCount: last.tabs.length })]
@@ -117,12 +116,13 @@ function save(
   msg: Extract<Msg, { _tag: "SessionSaveDue" }>,
   tabs: TabsModel,
 ): Result {
-  if (model.phase !== "open" || idle(model, tabs)) return next(model);
-  const state = { ...sessionTabs(tabs), ...msg.bounds, cleanExit: false };
+  // Until a page is opened, the row still describes the last run.
+  if (model.phase !== "open" || !tabs.used) return next(model);
+  const open = nothingOpen(tabs) ? NO_TABS : sessionTabs(tabs);
 
-  if (state.tabs.length === 0) return next(model);
-
-  return next({ ...model, wrote: true }, [C.SaveSession.make({ state, at: msg.at })]);
+  return next(model, [
+    C.SaveSession.make({ state: { ...open, ...msg.bounds, cleanExit: false }, at: msg.at }),
+  ]);
 }
 
 function close(
@@ -138,12 +138,12 @@ function close(
 
   if (model.phase === "closed") return next(model);
 
-  if (!idle(model, tabs)) return next(closed, [C.SaveSession.make({ state, at })]);
+  if (!nothingOpen(tabs)) return next(closed, [C.SaveSession.make({ state, at })]);
   const { width, height, x, y } = state;
 
   return next(closed, [
-    model.last === null
-      ? C.SaveSession.make({ state: { ...state, tabs: [], activeIndex: 0 }, at })
+    tabs.used || model.last === null
+      ? C.SaveSession.make({ state: { ...state, ...NO_TABS }, at })
       : C.MarkSessionClean.make({ bounds: { width, height, x, y } }),
   ]);
 }

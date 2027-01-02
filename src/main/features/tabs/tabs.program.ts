@@ -50,6 +50,10 @@ export interface Model {
   /** Pages holding edits the user has not sent. */
   readonly edited: ReadonlySet<TabId>;
   readonly dormant: ReadonlyMap<TabId, SavedHistory | null>;
+  /** Tabs opened on the homepage, with where its first load ended: it may redirect. */
+  readonly homepages: ReadonlyMap<TabId, string | null>;
+  /** Whether this window has shown more than one untouched homepage. */
+  readonly used: boolean;
   readonly editable: ReadonlyMap<TabId, boolean>;
   readonly finds: ReadonlyMap<TabId, FindResult | null>;
   readonly contentRect: Rect;
@@ -81,6 +85,8 @@ export const init: Model = {
   busy: new Set(),
   edited: new Set(),
   dormant: new Map(),
+  homepages: new Map(),
+  used: false,
   editable: new Map(),
   finds: new Map(),
   contentRect: NOWHERE,
@@ -133,6 +139,8 @@ export const Msg = Schema.TaggedUnion({
   TabStepped: { offset: Schema.Int },
   TabSelected: { position: TabPosition },
   TabChanged: { id: TabId, state: TabState },
+  /** The user sent the tab somewhere else, perhaps before its first page arrived. */
+  TabSent: { id: TabId },
   /** `focused`: whether the page holds the keyboard, so mode should follow it. */
   TabEditableChanged: { id: TabId, editable: Schema.Boolean, focused: Schema.Boolean },
   TabFindChanged: { id: TabId, result: Schema.NullOr(FindResult) },
@@ -257,6 +265,7 @@ function forget(model: Model, id: TabId, cmds: ReadonlyArray<Cmd>, target?: TabI
     order,
     snapshots: without(model.snapshots, id),
     dormant: without(model.dormant, id),
+    homepages: without(model.homepages, id),
     busy: membership(model.busy, id, false),
     edited: membership(model.edited, id, false),
     kept: membership(model.kept, id, false),
@@ -345,6 +354,7 @@ function open(model: Model, msg: Extract<Msg, { _tag: "TabOpenRequested" }>, at?
     order,
     nextId: id + 1,
     snapshots: new Map(model.snapshots).set(id, placeholder),
+    homepages: msg.url === undefined ? new Map(model.homepages).set(id, null) : model.homepages,
   };
 
   const create = C.CreateTabView.make({ id, url });
@@ -518,6 +528,15 @@ function replaceSettingsView(model: Model, id: TabId, history: SavedHistory | nu
 }
 
 export function update(msg: Msg, model: Model): Result {
+  const result = handle(msg, model);
+  const after = result.model;
+
+  if (after.used || after.order.length === 0 || onlyHomepage(after) !== null) return result;
+
+  return { ...result, model: { ...after, used: true } };
+}
+
+function handle(msg: Msg, model: Model): Result {
   return Msg.match(msg, {
     SessionTabsRestored: (request) => restore(model, request),
     TabWindowClosed: () => next({ ...init, nextId: model.nextId }),
@@ -629,8 +648,17 @@ export function update(msg: Msg, model: Model): Result {
     },
     TabChanged: ({ id, state }) =>
       model.snapshots.has(id) && !model.dormant.has(id)
-        ? next({ ...model, snapshots: new Map(model.snapshots).set(id, state) })
+        ? next({
+            ...model,
+            snapshots: new Map(model.snapshots).set(id, state),
+            homepages:
+              model.homepages.get(id) === null && !state.loading
+                ? new Map(model.homepages).set(id, state.url)
+                : model.homepages,
+          })
         : next(model),
+    TabSent: ({ id }) =>
+      next(model.homepages.has(id) ? { ...model, homepages: without(model.homepages, id) } : model),
     TabEditableChanged: ({ id, editable, focused }) => {
       if (!model.snapshots.has(id) || model.dormant.has(id)) return next(model);
       const updated = { ...model, editable: new Map(model.editable).set(id, editable) };
@@ -768,20 +796,35 @@ export function tabPatches(before: Model, after: Model): ReadonlyArray<TabPatch>
 export const activeFind = (model: Model): FindResult | null =>
   model.activeId === null ? null : (model.finds.get(model.activeId) ?? null);
 
-const withoutSlash = (url: string): string => url.replace(/\/$/, "");
+function canonical(url: string): string {
+  const parsed = URL.parse(url);
 
-/** Chromium may add a slash to the address the config gives. */
+  if (parsed === null) return url;
+  // Node leaves the path of `kvist://newtab` empty, where Chromium reports a slash.
+  parsed.pathname ||= "/";
+
+  return parsed.href;
+}
+
 export const isHomepage = (model: Model, url: string): boolean =>
-  withoutSlash(url) === withoutSlash(model.homepage);
+  canonical(url) === canonical(model.homepage);
 
-/** The homepage Kvist opened by itself, while it is the only tab and nobody has used it. */
-export function untouchedHomepage(model: Model): TabId | null {
+/** The only tab, while it has gone nowhere but the homepage it was opened on. */
+function onlyHomepage(model: Model): TabId | null {
   const [id, ...others] = model.order;
+  const landed = id === undefined ? undefined : model.homepages.get(id);
 
-  if (id === undefined || others.length > 0 || model.edited.has(id)) return null;
+  if (id === undefined || landed === undefined || others.length > 0) return null;
   const { url, canGoBack, canGoForward } = model.snapshots.get(id)!;
 
-  return !canGoBack && !canGoForward && isHomepage(model, url) ? id : null;
+  return !canGoBack && !canGoForward && (landed === null || landed === url) ? id : null;
+}
+
+/** The homepage, while it is the only tab and nobody has used it. */
+export function untouchedHomepage(model: Model): TabId | null {
+  const id = onlyHomepage(model);
+
+  return id !== null && model.edited.has(id) ? null : id;
 }
 
 /**

@@ -418,6 +418,7 @@ export class TabViews {
         this.#forget(id);
         hooks.dispatch(Msg.cases.TabDied.make({ id }));
       },
+      sent: () => tab() && hooks.dispatch(Msg.cases.TabSent.make({ id })),
       openRequest: (url: string, background: boolean, origin: string | null) =>
         tab() &&
         hooks.dispatch(

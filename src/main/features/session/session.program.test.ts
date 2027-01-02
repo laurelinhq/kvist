@@ -216,6 +216,33 @@ describe("saving", () => {
     ]);
   });
 
+  test("a tab closed before its first save still clears the session", () => {
+    const { model } = run(
+      [visit("https://new/"), ...[1, 2].map((id) => T.TabCloseRequested.make({ id }))],
+      opened(clean),
+    );
+
+    expect(closed(model).saves).toMatchObject([{ state: { tabs: [], ...bounds } }]);
+  });
+
+  test("a homepage that redirects does not replace the last session", () => {
+    const model = opened(clean);
+    const state = { ...model.tabs.snapshots.get(1)!, url: "https://home/en", loading: false };
+    const landed = run([T.TabChanged.make({ id: 1, state }), saveDue], model);
+
+    expect(landed.saves).toEqual([]);
+    expect(closed(landed.model).saves).toEqual([C.MarkSessionClean.make({ bounds })]);
+  });
+
+  test("back on the homepage alone, a running save leaves nothing to ask about", () => {
+    const { saves } = run(
+      [visit("https://new/"), T.TabCloseRequested.make({ id: 2 }), saveDue],
+      opened(clean),
+    );
+
+    expect(saves).toMatchObject([{ state: { tabs: [], cleanExit: false } }]);
+  });
+
   test("a save that arrives after the close is dropped, and so is a second close", () => {
     const { model } = run([visit("https://new/")], opened(clean));
     const end = closed(model).model;
