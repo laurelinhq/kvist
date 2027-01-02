@@ -4,7 +4,33 @@ description: Unload background tabs, keep important pages running and tune sessi
 order: 12
 ---
 
-When you accept the restore prompt, Kvist loads only the selected tab.
+## Bring back your last session
+
+Kvist opens your homepage when it starts. To reopen the tabs you had when
+you last quit, run `:session.restore`. You can run it until you quit, but
+each session comes back only once.
+
+After a crash, a force quit or a power loss, Kvist asks whether to restore
+your tabs. You can keep browsing while it asks:
+
+- Answer `restore` to reopen the tabs. If you have not used the homepage,
+  they replace it.
+- Answer `discard` to go on without them. Until you quit, `:session.restore`
+  can still bring them back.
+- If you quit without answering, Kvist asks again next time. **It does not
+  save the tabs you opened in the meantime**, so answer first if you want to
+  keep them.
+
+Kvist saves your open tabs about three seconds after you open, close,
+select or navigate one. After a crash you can lose the changes made in those
+last seconds. Tabs saved this way come back with their address and title, but
+without back and forward history, scroll positions or form values. Those are
+saved only when you quit.
+
+Closing your last tab clears the session. Kvist still remembers the size and
+position of the window.
+
+When you restore a session, Kvist loads only the selected tab.
 Dimmed tabs are **dormant**. They have no running page. Click one, switch to
 it with the keyboard or select it in the omnibox to load it again.
 Kvist waits for the page to provide its icon instead of fetching the
@@ -43,7 +69,7 @@ when memory is low.
 
 To keep every tab running, set both timers to `"off"`, leave memory-pressure
 unloading off and set `restore = "eager"`. The restore option takes effect
-the next time you accept the prompt.
+the next time you restore a session.
 
 ## Know what stays live
 
@@ -71,8 +97,9 @@ closing the window.
 
 ## What comes back
 
-Kvist restores back and forward history and the scroll positions and
-form values Chromium saved. Chromium updates this information periodically.
+When you wake an unloaded tab, or restore a session after quitting normally,
+Kvist restores back and forward history and the scroll positions and form
+values Chromium saved. Chromium updates this information periodically.
 The most recent changes may be missing, and scripts start over. Save
 important work before quitting.
 

@@ -11,10 +11,11 @@ export class Activity {
   #dirty = false;
   #ready = false;
   #inspected = false;
-  readonly #changed: (busy: boolean) => void;
+  readonly #report: () => void;
 
-  constructor(changed: (busy: boolean) => void) {
-    this.#changed = changed;
+  /** `edited` is part of `busy`, reported apart: a page may be busy just by loading. */
+  constructor(changed: (busy: boolean, edited: boolean) => void) {
+    this.#report = () => changed(this.busy, this.#dirty);
   }
 
   get busy(): boolean {
@@ -35,32 +36,32 @@ export class Activity {
     this.#dirty = false;
     this.#ready = false;
     this.#media = 0;
-    this.#changed(true);
+    this.#report();
   }
 
   edits(dirty: boolean): void {
     this.#ready = true;
     this.#dirty = dirty;
-    this.#changed(this.busy);
+    this.#report();
   }
 
   inspected(open: boolean): void {
     this.#inspected = open;
-    this.#changed(this.busy);
+    this.#report();
   }
 
   playback(playing: boolean): void {
     this.#media = Math.max(0, this.#media + (playing ? 1 : -1));
-    this.#changed(this.busy);
+    this.#report();
   }
 
   download(): () => void {
     this.#downloads++;
-    this.#changed(true);
+    this.#report();
 
     return () => {
       this.#downloads--;
-      this.#changed(this.busy);
+      this.#report();
     };
   }
 
@@ -68,14 +69,14 @@ export class Activity {
     const document = this.#document;
 
     this.#permissions++;
-    this.#changed(true);
+    this.#report();
 
     return (allow) => {
       this.#permissions--;
 
       // Electron reports grants, not when the last microphone or camera track stops.
       if (media && allow && document === this.#document) this.#capture = true;
-      this.#changed(this.busy);
+      this.#report();
     };
   }
 }
@@ -86,7 +87,7 @@ export class TabActivity extends Context.Service<
     readonly current: (contents: PageContents) => Activity | undefined;
     readonly watch: (
       contents: WebContents,
-      changed: (busy: boolean) => void,
+      changed: (busy: boolean, edited: boolean) => void,
     ) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("kvist/TabActivity") {

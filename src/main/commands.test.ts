@@ -126,6 +126,7 @@ function createStubs(
   const recipes = { choose: vi.fn<(part: ThemePart, name: string | undefined) => void>() };
   const setup = { open: vi.fn<() => void>() };
   const settings = { open: vi.fn<() => void>() };
+  const session = { restore: vi.fn<() => void>() };
 
   // SAFETY: partial stubs — createActions only reaches the members defined above.
   const actions = createActions(
@@ -150,6 +151,7 @@ function createStubs(
     recipes,
     setup,
     settings,
+    session,
   );
 
   return {
@@ -171,6 +173,7 @@ function createStubs(
     recipes,
     setup,
     settings,
+    session,
   };
 }
 
@@ -204,6 +207,7 @@ test("every command reaches the thing it names", () => {
     recipes,
     setup,
     settings,
+    session,
   } = createStubs();
 
   // One entry per command in the table, so a mapping that points at the wrong
@@ -218,6 +222,7 @@ test("every command reaches the thing it names", () => {
     ["tab.unload-others", () => tabs.unload.mock.calls.length === 1],
     ["tab.keep-loaded", () => tabs.toggleKeep.mock.calls.length === 1],
     ["tab.select", () => true], // needs an argument; covered on its own below
+    ["session.restore", () => session.restore.mock.calls.length === 1],
     ["nav.back", () => active.goBack.mock.calls.length === 1],
     ["nav.forward", () => active.goForward.mock.calls.length === 1],
     ["nav.reload", () => active.reload.mock.calls.length === 1],

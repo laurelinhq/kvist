@@ -182,21 +182,10 @@ export const restore50: Scenario = {
 
     await kvist.relaunch((profile) => verifySavedTabs(profile, expected));
 
-    let prompt: number | undefined;
-
-    await kvist.until(async () => {
-      const queue = await kvist.state("main", "prompts.queue");
-
-      prompt = Array.isArray(queue)
-        ? queue.find((pending) => pending?.kind === "session-restore")?.id
-        : undefined;
-
-      return prompt !== undefined;
-    });
     await kvist.perf(true);
     const started = performance.now();
 
-    await kvist.dispatch("main", { _tag: "PromptAnswered", id: prompt, allow: true });
+    await kvist.command("session.restore");
     await kvist.settle(180_000);
     const restore = performance.now() - started;
     const probe = await kvist.perf();

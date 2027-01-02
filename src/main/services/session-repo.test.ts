@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
-import { readTab, savedHistory } from "../session-state";
+import { readTab, savedHistory, type WindowBounds } from "../session-state";
 import { repoRunner, type RepoRunner } from "../db/test-repos";
 import { SessionRepo, type SessionState } from "./session-repo";
 
@@ -16,7 +16,7 @@ const plant: RepoRunner<SessionRepo["Service"]>["sql"] = (statement) => runner.s
 
 const session = {
   save: (state: SessionState, savedAt: number) => runner.run((repo) => repo.save(state, savedAt)),
-  clear: () => runner.run((repo) => repo.clear),
+  markClean: (bounds: WindowBounds | null) => runner.run((repo) => repo.markClean(bounds)),
   load: () => runner.run((repo) => repo.load),
 };
 
@@ -27,6 +27,7 @@ const baseState: SessionState = {
   height: 800,
   x: 100,
   y: 50,
+  cleanExit: true,
 };
 
 test("load returns null when no session has been saved", () => {
@@ -120,12 +121,12 @@ test("save overwrites the previous row on a second call", () => {
   expect(loaded?.activeIndex).toBe(0);
 });
 
-test("save drops input with an empty tab list rather than throwing", () => {
-  const empty: SessionState = { ...baseState, tabs: [] };
-  // The closed-window path runs without a try/catch around it; an
-  // exception there would tear down the window with nothing to restore.
-  expect(session.save(empty, 1)).toBe(false);
-  expect(session.load()).toBeNull();
+test("a session with no tabs keeps the window's place", () => {
+  const empty: SessionState = { ...baseState, tabs: [], activeIndex: 0 };
+
+  expect(session.save(empty, 1)).toBe(true);
+  expect(session.load()).toEqual(empty);
+  expect(session.save({ ...empty, activeIndex: 1 }, 1)).toBe(false);
 });
 
 test("save drops input with a negative activeIndex", () => {
@@ -179,12 +180,6 @@ test("load returns null when the JSON column decodes to a non-array", () => {
   expect(session.load()).toBeNull();
 });
 
-test("load returns null when the URL list decodes to an empty array", () => {
-  expect(session.save(baseState, 1)).toBe(true);
-  plant((sql) => sql`UPDATE session SET tabs_json = ${"[]"}`);
-  expect(session.load()).toBeNull();
-});
-
 test("load returns null when the URL list contains an empty string", () => {
   expect(session.save(baseState, 1)).toBe(true);
   plant((sql) => sql`UPDATE session SET tabs_json = ${'["https://ok.example", ""]'}`);
@@ -198,17 +193,41 @@ test("a state with a null position survives the round-trip", () => {
   expect(session.load()).toEqual(headless);
 });
 
-test("clear removes the row so the next load is null", () => {
-  expect(session.save(baseState, 1)).toBe(true);
-  expect(session.load()).not.toBeNull();
-  session.clear();
+test("the clean flag round-trips, and marking a session clean keeps its tabs", () => {
+  const url = "https://a/";
+  const history = savedHistory(url, { entries: [{ url, title: "A" }], index: 0 });
+
+  const crashed = {
+    ...baseState,
+    tabs: [{ ...readTab(url), history }],
+    activeIndex: 0,
+    cleanExit: false,
+  };
+
+  session.save(crashed, 1);
+  expect(session.load()).toEqual(crashed);
+
+  session.markClean(null);
+  expect(session.load()).toEqual({ ...crashed, cleanExit: true });
+
+  const moved = { width: 640, height: 480, x: null, y: 7 };
+  session.save(crashed, 2);
+  session.markClean(moved);
+  expect(session.load()).toEqual({ ...crashed, ...moved, cleanExit: true });
+});
+
+test("marking clean without a saved session does nothing", () => {
+  session.markClean(null);
   expect(session.load()).toBeNull();
 });
 
-test("clear is a no-op when there is no row", () => {
-  // The close handler runs `clear()` regardless of whether `save` ever ran
-  // (a window that opened and closed without any tabs) — the call must not
-  // throw on an empty table.
-  expect(() => session.clear()).not.toThrow();
-  expect(session.load()).toBeNull();
+test("a row from a build that does not know the flag counts as clean", () => {
+  session.save({ ...baseState, cleanExit: false }, 1);
+  plant(
+    (sql) => sql`
+      INSERT OR REPLACE INTO session (id, tabs_json, active_index, width, height, saved_at)
+      VALUES (1, '["https://a/"]', 0, 1280, 800, 2)
+    `,
+  );
+  expect(session.load()?.cleanExit).toBe(true);
 });

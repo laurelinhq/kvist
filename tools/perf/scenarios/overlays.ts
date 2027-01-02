@@ -19,7 +19,7 @@ async function open(kvist: Kvist, name: Surface, stage: "cold" | "warm"): Promis
   if (stage === "warm") await kvist.evaluate(name, 'performance.clearMarks("kvist-surface")');
   const start = epochNow();
 
-  if (name === "setup") await kvist.openSetup();
+  if (name === "setup") await kvist.command("setup");
   else if (name === "palette") await kvist.keys("o", "tab");
   else await kvist.keys("z", "chrome");
 

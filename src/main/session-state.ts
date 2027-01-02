@@ -46,7 +46,7 @@ const metadata = {
 };
 
 const StoredTab = Schema.Struct({ ...metadata, history: Schema.optionalKey(Schema.Unknown) });
-export const StoredTabs = Schema.NonEmptyArray(Schema.Union([Schema.NonEmptyString, StoredTab]));
+export const StoredTabs = Schema.Array(Schema.Union([Schema.NonEmptyString, StoredTab]));
 export const SessionTab = Schema.Struct({ ...metadata, history: Schema.NullOr(SavedHistory) });
 
 export type SessionTab = typeof SessionTab.Type;
@@ -61,13 +61,22 @@ export function storeTab(tab: SessionTab): typeof StoredTab.Type {
   return { ...tab, history: tab.history === null ? null : Redacted.value(tab.history) };
 }
 
-export const SessionState = Schema.Struct({
-  tabs: Schema.Array(SessionTab),
-  activeIndex: Schema.Int,
+export const WindowBounds = Schema.Struct({
   width: Schema.Int,
   height: Schema.Int,
   x: Schema.NullOr(Schema.Int),
   y: Schema.NullOr(Schema.Int),
+});
+
+export type WindowBounds = typeof WindowBounds.Type;
+
+/** No tabs means the user closed them all: only the window's place is worth keeping. */
+export const SessionState = Schema.Struct({
+  tabs: Schema.Array(SessionTab),
+  activeIndex: Schema.Int,
+  ...WindowBounds.fields,
+  /** False while Kvist runs, so a row that still says so was left by a crash. */
+  cleanExit: Schema.Boolean,
 });
 
 export type SessionState = typeof SessionState.Type;

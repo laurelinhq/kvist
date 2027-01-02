@@ -76,7 +76,7 @@ export const Msg = Schema.TaggedUnion({
     watched: Schema.Boolean,
   },
   SessionRestoreAsked: { tabCount: Schema.Int },
-  /** A window closed mid-prompt: that is not a decision, so the saved session must survive. */
+  /** The question is moot: the window closed, or the command answered it. */
   SessionRestoreAbandoned: {},
   PromptAnswered: { id: Schema.Int, allow: Schema.Boolean },
   /** `y`, `n` or Escape: whatever is up, without the chrome naming an id. */
@@ -330,9 +330,6 @@ export function head(model: Model): PromptWire | null {
 
   return first === undefined ? null : { id: first.id, state: stateOf(first) };
 }
-
-export const sessionRestorePending = (model: Model): boolean =>
-  model.queue.some((entry) => entry.kind === "session-restore");
 
 /** A permission Chromium grants, asks about, or denies, before anything is remembered. */
 const GRANT = new Set(["fullscreen", "pointerLock", "clipboard-sanitized-write"]);

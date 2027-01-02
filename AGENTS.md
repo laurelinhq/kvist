@@ -92,7 +92,7 @@ Where things are, with the _why_ living next to the code it constrains.
   `Requesters`, released when answered or when their tab dies. A pending
   question captures normal mode as `prompt` mode (`y`/`n`).
 - **`LegacyWindow` is transitional.** It lets main's Cmds reach the window
-  glue in `src/main/app/window.ts` (commands, session restore, tab views).
+  glue in `src/main/app/window.ts` (commands, tab views).
   Shrink it; do not grow it.
 
 ## Resource lifetimes
@@ -129,6 +129,23 @@ with `effect/Schema`.
 - `src/main/db/validation.ts` adapts a Schema failure to the `Problem`
   shape from `shared/config.ts`, so config-style `reportProblems` flows read
   validation errors from any boundary.
+
+### The saved session
+
+`features/session` decides when to save, when to ask and what to restore.
+
+- **`clean_exit` records how the last run ended.** Saves while running set it
+  to false, and the save on `close` sets it to true. Kvist asks only when it
+  is false.
+- **Nothing writes to the row while the question waits.** It is the only copy
+  of the crashed session. Tabs opened meanwhile are saved after the answer.
+- **The save while running is a projection, not a Cmd.** `delaySaves` waits
+  3 s from the first change. A Cmd would hold up every `settle`, and a
+  debounce would never fire on a page that keeps changing its URL.
+- **It leaves out history.** Reading it from every page is slow. The save on
+  `close` has it.
+- **Windows needs `session-end`.** Electron sends no quit events there when
+  the user logs out.
 
 ## Completion overlay
 

@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 import type { Interpret } from "../../../shared/tea/store";
 import { Desktop } from "../../services/desktop";
-import { LegacyWindow } from "../../services/legacy-window";
 import { Requesters } from "../../services/requesters";
 import { type Msg as MessagesMsg, warn } from "../messages/messages.program";
+import { type Msg as SessionMsg, Msg as SessionMsgs } from "../session/session.program";
 import { Cmd } from "./prompts.program";
 
-export const interpret: Interpret<MessagesMsg, Cmd, never, Requesters | Desktop | LegacyWindow> = (
+export const interpret: Interpret<MessagesMsg | SessionMsg, Cmd, never, Requesters | Desktop> = (
   cmd,
   dispatch,
 ) =>
@@ -22,5 +22,5 @@ export const interpret: Interpret<MessagesMsg, Cmd, never, Requesters | Desktop 
           ),
       ),
     SessionRestoreDecided: ({ allow }) =>
-      Effect.map(Effect.service(LegacyWindow), (window) => window.current?.restoreSession(allow)),
+      Effect.sync(() => dispatch(SessionMsgs.cases.SessionRestoreAnswered.make({ allow }))),
   });

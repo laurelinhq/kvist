@@ -2,12 +2,11 @@ import { Effect } from "effect";
 import type { Interpret } from "../../../shared/tea/store";
 import { BookmarksRepo } from "../../services/bookmarks-repo";
 import { HistoryRepo } from "../../services/history-repo";
-import { SessionRepo } from "../../services/session-repo";
 import { ZoomRepo } from "../../services/zoom-repo";
 import { type Msg as MessagesMsg, say, warn } from "../messages/messages.program";
 import { Cmd, Msg } from "./library.program";
 
-type Services = HistoryRepo | BookmarksRepo | SessionRepo | ZoomRepo;
+type Services = HistoryRepo | BookmarksRepo | ZoomRepo;
 
 const reloadBookmarks = (dispatch: (msg: Msg) => void) =>
   Effect.flatMap(Effect.service(BookmarksRepo), (repo) =>
@@ -53,9 +52,4 @@ export const interpret: Interpret<Msg | MessagesMsg, Cmd, never, Services> = (cm
       }),
     SaveZoom: ({ origin, level }) =>
       Effect.flatMap(Effect.service(ZoomRepo), (repo) => repo.set(origin, level)),
-    SaveSession: ({ state, at }) =>
-      Effect.flatMap(Effect.service(SessionRepo), (repo) =>
-        Effect.asVoid(repo.save({ ...state, tabs: [...state.tabs] }, at)),
-      ),
-    ClearSession: () => Effect.flatMap(Effect.service(SessionRepo), (repo) => repo.clear),
   });

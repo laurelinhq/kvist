@@ -8,7 +8,6 @@ import type { TabViews } from "../tab-views";
  */
 export interface WindowHooks {
   tabs: TabViews;
-  restoreSession: (allow: boolean) => void;
   /** Runs a command by name; an unknown one is reported in the echo area. */
   runCommand: (name: string, arg: string | undefined) => void;
   /** A download started from this tab, which may have opened it just for that. */

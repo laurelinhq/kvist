@@ -40,6 +40,10 @@ export interface SettingsAccess {
   open(): void;
 }
 
+export interface SessionAccess {
+  restore(): void;
+}
+
 export interface TabsAccess {
   /** The tab every "do this to the page" verb belongs to, if there is one. */
   readonly active: Tab | undefined;
@@ -118,6 +122,10 @@ export interface Actions {
     unload: Action;
     unloadOthers: Action;
     toggleKeep: Action;
+  };
+  session: {
+    /** Bring back the last run's tabs; while Kvist is asking about them, that is a yes. */
+    restore: Action;
   };
   nav: {
     back: Action;
@@ -248,6 +256,7 @@ export function createActions(
   theme: ThemeAccess,
   setup: SetupAccess,
   settings: SettingsAccess,
+  session: SessionAccess,
 ): Actions {
   const focusChrome = (): void => {
     if (!win.isDestroyed()) win.webContents.focus();
@@ -334,9 +343,6 @@ export function createActions(
   return {
     tabs: {
       create: (arg) => {
-        // Discard the returned id — the `Action` contract is `void`, and
-        // the only caller that needs an id is session restore, which
-        // reaches `tabs.create` directly rather than through this layer.
         tabs.create(arg ? resolveUrl(arg, getSearchUrl()) : undefined);
       },
       close: () => tabs.closeActive(),
@@ -347,6 +353,9 @@ export function createActions(
       unload: atPosition((position) => tabs.unload(position)),
       unloadOthers: () => tabs.unload(null),
       toggleKeep: () => tabs.toggleKeep(),
+    },
+    session: {
+      restore: () => session.restore(),
     },
     nav: {
       back: () => tabs.active?.goBack(),

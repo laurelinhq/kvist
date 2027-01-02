@@ -66,13 +66,15 @@ test("activity blocks manual unload, pressure, idle unloading and freezing", () 
     );
   }
 
-  const activity = new Activity((busy) => {
-    model = update(M.TabActivityChanged.make({ id: 1, busy }), model).model;
+  const activity = new Activity((busy, edited) => {
+    model = update(M.TabActivityChanged.make({ id: 1, busy, edited }), model).model;
   });
 
   activity.edits(true);
   protectedNow();
+  expect(model.edited.has(1)).toBe(true);
   activity.edits(false);
+  expect(model.edited.has(1)).toBe(false);
   activity.playback(true);
   activity.playback(true);
   activity.playback(false);
@@ -195,7 +197,7 @@ test("reactivation, protection and disabling freeze thaw a frozen view", () => {
 
   for (const msg of [
     M.TabActivated.make({ id: 2 }),
-    M.TabActivityChanged.make({ id: 2, busy: true }),
+    M.TabActivityChanged.make({ id: 2, busy: true, edited: false }),
     M.TabsConfigured.make({ homepage: "https://a/", focusPage: true, timers: init.timers }),
   ]) {
     const result = update(msg, model);

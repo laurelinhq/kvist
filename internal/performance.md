@@ -115,7 +115,7 @@ not retain those strings.
 | `tabs-10`      | Open 10 light pages, all but the last in the background.          |
 | `tabs-50`      | The same with 50.                                                 |
 | `tab-events`   | Retitle one live tab 500 times at each of 10, 50 and 200 tabs.    |
-| `restore-50`   | Open 50 tabs, quit, relaunch, and answer yes to restoring.        |
+| `restore-50`   | Open 50 tabs, quit, relaunch, and run `:session.restore`.         |
 | `history-100k` | Seed 100k history rows, then type two words in the omnibox.       |
 | `keys`         | 200 × `j` on a long page in one burst, then 30 × `i` / `<Esc>`.   |
 | `churn-500`    | Open and close 500 tabs, 10 at a time.                            |
@@ -130,7 +130,8 @@ history suggestion. An empty index cannot pass by answering quickly.
 Before measuring `restore-50`, the runner checks that Kvist saved the tab order
 and selection on quit. A missing or mismatched snapshot fails the scenario
 before relaunch. The fixture closes the initial homepage before saving so the
-session has exactly 50 tabs. After restore it checks the order, selection,
+session has exactly 50 tabs. The restored tabs replace the homepage the
+relaunch opened. After restore it checks the order, selection,
 49 dormant tabs, one tab view creation and a single live tab target. Count
 views rather than renderer processes: several views can share one process.
 

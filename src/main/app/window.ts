@@ -17,11 +17,11 @@ import { SessionRepo, type SessionState } from "../services/session-repo";
 import type { WindowControl } from "../../shared/schema/browser";
 import { type CommandName, completeCommand, createCommands, keyMode, modeAfter } from "../commands";
 import { Msg as DownloadsMsg } from "../features/downloads/downloads.program";
-import { openingSize, projectWindow, throttleDownloads } from "./projections";
+import { delaySaves, openingSize, projectWindow, throttleDownloads } from "./projections";
 import { say, warn } from "../features/messages/messages.program";
 import type { Messenger } from "../messenger";
 import { interceptKeys } from "../keys";
-import { Msg as PromptsMsg, sessionRestorePending } from "../features/prompts/prompts.program";
+import { Msg as PromptsMsg } from "../features/prompts/prompts.program";
 import { PromptsGate } from "../services/prompts-gate";
 import { LegacyWindow, type WindowHooks } from "../services/legacy-window";
 import { settingsOwner, TabViews } from "../tab-views";
@@ -59,6 +59,7 @@ import { acceptOmnibox } from "../../shared/omnibox-action";
 import { resolveUrl } from "../../shared/url";
 import { isPalette, urlFocusOpensPalette } from "../../shared/layout";
 import { serve } from "../services/surface";
+import { Msg as SessionMsg } from "../features/session/session.program";
 import { Msg as SetupMsg } from "../features/setup/setup.program";
 import { Msg as SettingsMsg } from "../features/settings/settings.program";
 import { activeSetupChoices } from "../setup-files";
@@ -267,9 +268,9 @@ export function createWindow(saved: SessionState | null): void {
       const scope = Scope.forkUnsafe(windowScope);
       runtime.runSync(
         Scope.provide(scope)(
-          activity.watch(contents, (busy) => {
+          activity.watch(contents, (busy, edited) => {
             if (tabViews.tab(id)?.contents === contents)
-              mainStore().dispatch(TabsMsg.cases.TabActivityChanged.make({ id, busy }));
+              mainStore().dispatch(TabsMsg.cases.TabActivityChanged.make({ id, busy, edited }));
           }),
         ),
       );
@@ -507,6 +508,7 @@ export function createWindow(saved: SessionState | null): void {
         else mainStore().dispatch(TabsMsg.cases.TabActivated.make({ id: settings }));
       },
     },
+    { restore: () => mainStore().dispatch(SessionMsg.cases.SessionRestoreRequested.make({})) },
   );
 
   const commands = createCommands(actions);
@@ -514,7 +516,6 @@ export function createWindow(saved: SessionState | null): void {
   /** How the store's Cmds reach this window's code until it moves onto the store. */
   const windowHooks: WindowHooks = {
     tabs: tabViews,
-    restoreSession: () => {},
     tabDownloaded: (contents) => tabViews.closeEmptyDownloadTab(contents),
     runCommand: (name, arg) => {
       if (!commands.execute(name, arg)) messages.warn(`unknown command ${name}`);
@@ -580,7 +581,24 @@ export function createWindow(saved: SessionState | null): void {
     Scope.provide(windowScope)(throttleDownloads((items) => chrome.downloads(items))),
   );
 
+  const windowBounds = () => {
+    const { width, height, x, y } = win.getBounds();
+
+    return { width, height, x, y };
+  };
+
+  const saveSoon = runtime.runSync(
+    Scope.provide(windowScope)(
+      delaySaves(() =>
+        mainStore().dispatch(
+          SessionMsg.cases.SessionSaveDue.make({ bounds: windowBounds(), at: Date.now() }),
+        ),
+      ),
+    ),
+  );
+
   const project = projectWindow({
+    session: saveSoon,
     chrome,
     downloads: publishDownloads,
     reconcile: (view) => tabViews.reconcile(view),
@@ -656,61 +674,27 @@ export function createWindow(saved: SessionState | null): void {
 
   runtime.runSync(Scope.provide(windowScope)(mainStore().subscribe(project)));
 
-  // Saves before `closed` because `getBounds` on a destroyed window is
-  // undefined. `close` fires on every close path (user click, app quit,
-  // macOS reopen-by-relaunch) — last-write-wins on the singleton row, so the
-  // most recently closed window is what the next launch restores.
-  win.on("close", () => {
-    if (win.isDestroyed()) return;
-    recovery.close();
-    children.disconnect();
-
-    // A window closed mid-prompt, with no answer, is not a decision.
-    // The chrome rendered the prompt, the user dismissed the window
-    // without clicking restore or discard, and the saved row must
-    // survive — the next launch should re-prompt. Cancelling removes
-    // the entry without firing its callback, so the queue stops showing
-    // a question that nobody answered.
-    const promptStillPending = sessionRestorePending(mainStore().get().prompts);
-
-    mainStore().dispatch(PromptsMsg.cases.SessionRestoreAbandoned.make({}));
-
-    const snapshot = sessionTabs(mainStore().get().tabs, (id, url) => tabViews.capture(id, url));
-
-    if (snapshot === null) {
-      // No tabs at close time has two meanings now: the user closed
-      // every tab they had open, or the prompt was never answered
-      // (no tabs were ever created). Distinguish by asking the queue —
-      // a still-pending session-restore means the user closed mid-
-      // prompt, and the saved row must survive so the next launch can
-      // ask again.
-      if (!promptStillPending) {
-        // The prompt was answered and the user closed what they had —
-        // either their only tab (the discard branch's homepage) or
-        // every tab of a restored session. Wiping the row makes the
-        // next launch look like a fresh first launch, which is what
-        // closing everything means.
-        library(LibraryMsg.cases.SessionEmptied.make({}));
-      }
-
-      return;
-    }
-
-    const bounds = win.getBounds();
-    library(
-      LibraryMsg.cases.SessionClosed.make({
+  const endSession = () =>
+    mainStore().dispatch(
+      SessionMsg.cases.SessionWindowClosing.make({
         state: {
-          tabs: snapshot.tabs,
-          activeIndex: snapshot.activeIndex,
-          width: bounds.width,
-          height: bounds.height,
-          x: bounds.x,
-          y: bounds.y,
+          ...sessionTabs(mainStore().get().tabs, (id, url) => tabViews.capture(id, url)),
+          ...windowBounds(),
+          cleanExit: true,
         },
         at: Date.now(),
       }),
     );
+
+  // Not `closed`: the window's bounds and its pages' history are gone by then.
+  win.on("close", () => {
+    if (win.isDestroyed()) return;
+    recovery.close();
+    children.disconnect();
+    endSession();
   });
+  // Windows sends no `close` and no quit events when the user logs out or shuts down.
+  win.on("session-end", endSession);
 
   const maximizedChanged = (maximized: boolean) => () =>
     mainStore().dispatch(WindowMsg.cases.WindowMaximizedChanged.make({ maximized }));
@@ -739,39 +723,7 @@ export function createWindow(saved: SessionState | null): void {
 
     if (config !== null) applyToWindow(config);
 
-    if (saved !== null) {
-      // Ask before restoring: a relaunch with a saved session used to
-      // resurrect tabs the user had no chance to discard, and the prompt
-      // would not be dismissed except by answering it. Asking makes
-      // "discard" reachable and gives the user a clear exit from the
-      // last session. Permission prompts go through the same queue, so the
-      // chrome line is one component and y/n/Escape one keybind set.
-      const restore = (allow: boolean): void => {
-        windowHooks.restoreSession = () => {};
-
-        if (!allow) {
-          // Same path as a fresh launch: one homepage tab.
-          tabs.create();
-
-          return;
-        }
-
-        mainStore().dispatch(
-          TabsMsg.cases.SessionTabsRestored.make({
-            tabs: saved.tabs,
-            activeIndex: saved.activeIndex,
-            lazy: currentConfig().settings.tabRestore === "lazy",
-          }),
-        );
-      };
-
-      windowHooks.restoreSession = restore;
-      mainStore().dispatch(
-        PromptsMsg.cases.SessionRestoreAsked.make({ tabCount: saved.tabs.length }),
-      );
-    } else {
-      tabs.create();
-    }
+    mainStore().dispatch(SessionMsg.cases.SessionOpened.make({ saved }));
   });
 
   const releaseChrome = serve(
